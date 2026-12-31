@@ -203,6 +203,9 @@ def test_each_line_of_the_check_can_refuse(tmp_path, monkeypatch):
     assert lines("the small shops find fewer", small={"gains": (-.005,)}) == [True] * 3 + [False, True]
     assert lines("further behind a simple method", parts={"gains": (-.005,), "simple": .1}) == [True] * 4 + [False]
     assert lines("less far behind", parts={"gains": (.04,), "simple": .1}) == [True] * 5
+    lines("customers 0, 1 and 2 gain", synerise={"gains": (3 / 800,)})
+    beside, = (line.split(" | ") for line in (tmp_path / "customers 0, 1 and 2 gain.md").read_text().split("## By")[0].split("\n") if "even IDs" in line)
+    assert beside[1] == "200" and beside[4].startswith("+0.5%")
 
 
 def test_names_as_codes_open_the_check_if_they_keep_half_of_the_gain(tmp_path, monkeypatch):

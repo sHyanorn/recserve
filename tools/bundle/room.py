@@ -1,6 +1,6 @@
 """Room for the column of likeness among the candidates that the ranker sees, and
 the strongest simple method of each shop beside it (docs/DECISIONS.md, D364 to
-D366).
+D368).
 
 usage: room.py ask WORK choose|codes|again|check [--jobs N]
        room.py choose WORK OUT [SLOW...]
@@ -30,6 +30,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
+import copy
 import csv
 import functools
 import gzip
@@ -435,6 +436,13 @@ class Found:
             self.best = SIMPLE[int(before.argmax())]
             self.simple = np.concatenate([d["simple"][:, before.argmax()] for d in judged])
 
+    def only(self, some):
+        """The same for some of the requests."""
+        part = copy.copy(self)
+        for what in ("right", "orders", "rarest", "users", "simple"):
+            setattr(part, what, np.array(getattr(self, what))[some])
+        return part
+
     def of(self, way, kinds=slice(None)):
         """The right items of each request by a way, or by "way, tested", or by the simple method."""
         if way == "simple":
@@ -551,7 +559,7 @@ def codes(work, way, out):
 
 
 def check(work, out):
-    """D364's check of the way that was taken, on the 0.7.0 of D366."""
+    """D364's check of the way that was taken, on the 0.7.0 of D366. Beside the rule stand Synerise's customers with an even ID alone (D368)."""
     at, way = asked_at(work, "check"), ALONE
     x = {name: Found(work, {name: at[name]}, "again") for name in ("synerise", "parts")}
     x["the small shops"] = Found(work, {name: ks for name, ks in at.items() if name.startswith(CATEGORY)}, "again")
@@ -562,7 +570,7 @@ def check(work, out):
             losses(by_groups({"synerise": x["synerise"]}, way) | {(name, "all"): x[name].change(way) for name in ("parts", "the small shops")}), ("the small shops together", ar.said(*few), few[0] >= 0),
             ("behind the simple method where 0.7.0 is for certain, then and now", "; ".join(f"{name} {ar.said(*a)}, {ar.said(*b)}" for name, (a, b) in behind.items()) or "nowhere", all(b[0] > a[0] for a, b in behind.values()))]
     sh.write(out, ["# Room for the column of likeness: the check", "", f"`room.py check` at {sh.head()}, of the way \"{way}\" on the 0.7.0 that is released. {HOW}", "", "| Line | | holds |", "|---" * 3 + "|", *(f"| {what} | {value} | {'yes' if ok else '**no**'} |" for what, value, ok in held), "",
-                   f"**{'Every line holds' if all(ok for *_, ok in held) else 'Refused'}.**", "", "## The shops", "", *tables_of(x)])
+                   f"**{'Every line holds' if all(ok for *_, ok in held) else 'Refused'}.**", "", "## The shops", "", *tables_of(x | {"synerise, even IDs alone": x["synerise"].only([int(who.split()[-1]) % 2 == 0 for who in x["synerise"].users])})])
 
 
 def main():

@@ -4894,6 +4894,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **New items stay few:** of 100 requests 0.43 find an item at `uci` that nobody had bought, 0.08 at `cosmetics`, and next to none at `electronics`, X5 and `jewelry`
 - **Next:** names as codes hold too (D366), so the check of D364 is asked, once, of this 0.7.0 and the same with the column
 
+## D368 The check asks all of Synerise's customers, though its largest bundle took over an hour
+- Date: 2026-12-31
+- State: a change of D364, written at 22:05 UTC while the check was being asked. No right item of the check has been read by anybody
+- **What D364 says:** "If a bundle takes over an hour, half of the customers are asked, by their ID"
+- **By the letter this has come about.** The largest of the 12 weeks, with 28,237 requests, took 87 minutes while three bundles were asked at the same time on one machine. The first of the 12, with 13,971 requests, took 28 minutes beside three others
+- **All customers are asked all the same.** The rule was there to save time, and the time suffices. Half of the customers would make the interval wider by about four tenths. The choice leans to neither side, since nobody knows a result
+- **Beside the rule the table has a row of the customers with an even ID alone,** which is the half that D364 would have asked. It decides nothing, and it is reported whichever way it points
+- **Done when this was written:** Synerise's four weeks in which the simple methods are tuned, and three of the 12 that are judged, the first two and the last. All 56 bundles of the parts, and all 961 of the small shops. Two of the 100 small shops have no week in which somebody buys who had bought before. The log says how many requests a bundle has and how long it took, and nothing else was looked at
+- **One bundle is asked again from its start.** The system stopped the week before the last, since three bundles together needed more memory than there is; a late week takes 6 GB. It had written no list. The second run has the same seed, the same settings and the same program, and two bundles at most are now asked at a time
+- The lines, the two lists and the one time that they are asked stay as D364 and D366 have them
+
 ## D370 A visitor without an order: what a page can ask for today, and what six data sets say was looked at before the first order
 - Date: 2026-12-31
 - State: a finding. Nothing in the product changes
