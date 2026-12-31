@@ -2,6 +2,7 @@
 /**
  * Plugin Name: recserve shelf
  * Description: The shortcode [recserve_shelf] shows a row of products that recserve recommends. Each paid order goes to recserve.
+ * Version: 0.5.0
  * Plugin URI: https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-the-page
  * Requires Plugins: woocommerce
  * Requires PHP: 7.4
@@ -16,10 +17,10 @@ if (!function_exists('recserve_post')) : // In plugins/ and in mu-plugins/ at on
 define('RECSERVE_GATEWAY', 'http://localhost:8080');
 
 // The gateway's answer, or why there is none as its 'error'. WordPress takes no limit below a second. If the gateway asks for a token, wp-config.php defines
-// it as RECSERVE_TOKEN.
+// it as RECSERVE_TOKEN, also as a file with a line end behind it. No redirection is followed, since the token would go to the other host too.
 function recserve_post($path, $body) {
-	$headers = ['Content-Type' => 'application/json'] + (defined('RECSERVE_TOKEN') ? ['Authorization' => 'Bearer ' . RECSERVE_TOKEN] : []);
-	$got = wp_remote_post(RECSERVE_GATEWAY . $path, ['timeout' => 1, 'headers' => $headers, 'body' => wp_json_encode($body)]);
+	$headers = ['Content-Type' => 'application/json'] + (defined('RECSERVE_TOKEN') ? ['Authorization' => 'Bearer ' . trim(RECSERVE_TOKEN)] : []);
+	$got = wp_remote_post(rtrim(RECSERVE_GATEWAY, '/') . $path, ['timeout' => 1, 'redirection' => 0, 'headers' => $headers, 'body' => wp_json_encode($body)]);
 	return is_wp_error($got) ? ['error' => $got->get_error_message()] : (array) json_decode(wp_remote_retrieve_body($got), true);
 }
 

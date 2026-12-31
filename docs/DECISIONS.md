@@ -3975,6 +3975,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The time is the order's own. An order placed at the checkout was sent, the gateway's next answer for this customer left its product out, and the next export had the same second, so `weekly.sh` found nothing that counts twice
 - WordPress has no request that does not wait: with `blocking` false cURL still runs to its end (`Curl.php`, as in D314). So a slow gateway holds the checkout for a second at most. With one that answers after 5 s the change to `Processing` took 1.19 s, and 0.13 s without the plugin
 - A gateway with `-api-token-file` refused the shelf and every order. `RECSERVE_TOKEN` in `wp-config.php` now goes with both as the bearer token. There, and not in the plugin's file, since a new version replaces that one. Tried with the right token, a wrong one and none: with the right one shelf and order came through, and no page and no line for the manager held it (2026-12-31)
+  - A token read from a file with a line end behind it broke the request in two, and the gateway refused shelf and order with `body: EOF`. The plugin cuts it off, as the gateway does with its own file
+  - An address that answered with 307 sent the token on to another host, as WordPress follows up to five. The plugin follows none. An address with `/` at its end worked by such an answer alone, so the plugin cuts that off too
 - CI runs `php -l`. All else in the file is calls of WordPress and WooCommerce. A test with stand-ins would test these, and a real shop in CI needs their servers. `test_shopify.py` holds the one thing that can go wrong without a sign, the ID, against the ID of the exports
 
 ## D316 The build says one thing of a shop's `own` "auto"
