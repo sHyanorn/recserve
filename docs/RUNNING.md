@@ -233,7 +233,7 @@ The own items still come first with `"auto"`, and since every `score` is then on
 
 Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out. Send each with the time your export will give it: the event and the export's row are then one purchase, and two if the times differ by a millisecond (D094).
 
-**Do not send a return.** There is no event for it. One with `"kind":"refund"` or `"cancelled"` is answered with 202, and with the time of the return it counts as one more purchase, as with every version so far. An export made after the return leaves the order out.
+**Do not send a return.** There is no event for it. One with `"kind":"refund"` or `"cancelled"` is answered with 202, and with the time of the return it counts as one more purchase, as it did with 0.6.0. Leave the order out of the next export, as README.md says.
 
 On a wholesale shop, offline, 5 of 10 own places made the answered items that the customer bought within the week 2.74 times as many and kept 0.57 of the hits on new items ([BENCHMARKS](BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)). The customers may have bought them without being shown them, so test it on yours. Let every request of the shelf ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
 
@@ -266,7 +266,7 @@ Somebody new orders one product. Of the first four that they are then shown, so 
 
 - **From six other customers on a list tells what it told before.** The rule counts the customers of a product and does not ask how much each of them bought. One who bought much more than the others can fill most of the list, and at worst all of the first places.
 - **Whoever orders under several addresses can open a product to the rule.** With one real customer it takes six addresses, each with an order for the product and one other product. After the next round the list tells what the real customer bought. It costs nothing where your export has orders that nobody has paid, so leave those out. It costs little where somebody sends the product back and keeps a cheap one, which an export does not show.
-- **An order that is returned or cancelled** counts until the bundle from the next export serves. With the bundle of the week before it counts again.
+- **An order that is returned or cancelled** counts until a bundle from an export without it serves. With the bundle of the week before it counts again.
 - **In a very small shop** the best sellers end with products that only one or two customers ever bought. They are the same for everybody and do not say who.
 - **Whoever opens a customer's own page** sees what is made from that customer's purchases, and with `own` the purchases.
 
