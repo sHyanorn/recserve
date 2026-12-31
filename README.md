@@ -4,24 +4,24 @@
 
 recserve recommends items to your shop's customers from the shop's own orders. You build the model files, a **bundle**, from an export. The gateway, a server in Go, serves them over HTTP: send a customer's ID, get items back.
 
-**Offline, on orders that nobody here had read, customers at four Amazon categories bought 11% to 21% more of the new items that recserve picked than of those of the best of three simple methods (counting reviews as orders). At a supermarket [BM25](https://github.com/benfred/implicit) finds 0.4% more new items than recserve, where it was 6.4% with 0.5.0, and at a grocery, on orders used before, 20% more.** A small shop starts with a [simple list](#your-own-data).
+**Offline, on orders that had no part in choosing the method, customers at three Amazon categories bought 8% to 16% more of the new items that recserve picked than of those of the best of three simple methods (counting reviews as orders), and at a fourth, sports, as many. At a supermarket [BM25](https://github.com/benfred/implicit) finds 0.4% more new items than recserve, and at a grocery, on orders used before, 20% more.** A small shop starts with a [simple list](#your-own-data).
 
 | Of 100 items shown, bought | recserve | best simple method | over it, 95% interval | best sellers |
 |---|---:|---|---|---:|
 | Supermarket, four weeks | 31.4 | own list, 31.4 | -0.1% (-0.2% to +0.0%) | 19.0 |
 | Supermarket, new items | 8.32 | BM25, 8.36 | -0.4% (-0.6% to -0.1%) | 7.94 |
-| Amazon health, new items, next review | 0.246 | weighed BM25, 0.203 | +21% (+19% to +23%) | 0.111 |
-| Amazon groceries | 0.344 | weighed BM25, 0.292 | +18% (+15% to +21%) | 0.132 |
-| Amazon sports | 0.252 | weighed BM25, 0.225 | +12% (+9% to +16%) | 0.128 |
-| Amazon pets | 0.318 | weighed BM25, 0.285 | +11% (+9% to +14%) | 0.129 |
+| Amazon health, new items, next review | 0.235 | weighed BM25, 0.203 | +16% | 0.111 |
+| Amazon groceries | 0.332 | weighed BM25, 0.292 | +14% (+11% to +16%) | 0.132 |
+| Amazon sports | 0.224 | weighed BM25, 0.225 | -0.5% (-3.6% to +2.7%) | 0.128 |
+| Amazon pets | 0.307 | weighed BM25, 0.285 | +8% | 0.129 |
 | Grocery (orders used before), four weeks | 9.77 | own list, 9.42 | +3.7% (+2.8% to +4.7%) | 3.4 |
 | Grocery (orders used before), new items | 2.65 | BM25, 3.19 | -17% (-19% to -14%) | 2.24 |
 
 The intervals are for other customers of the same shops and weeks. In other months and at other shops the lead can differ by more, so [ask on your own orders](tools/bundle/README.md#which-bundle-to-serve).
 
-The weighed BM25 has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list, the best of three, ranks what the customer buys most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written beforehand.
+The weighed BM25 has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list, the best of three, ranks what the customer buys most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written beforehand, for 0.6.0. The Amazon rows are [0.6.1's](docs/BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31), which finds as much as 0.6.0 at the supermarket. The grocery was not counted again.
 
-**Where a simple method is ahead for certain:** at the supermarket BM25 for new items, also for customers with several orders alone (0.4% each), and the own list for customers with several orders (0.2%). In small shops where 1 to 9 customers bought again recserve finds 1.6% fewer right items than the [simple list](#your-own-data), and of new items 18% fewer than the best sellers and 13% fewer than the weighed BM25, the mean of two marketplaces. At one of them, `marketplace`, recserve is ahead of that BM25 and level with the best sellers. At the other, `megamarket`, it finds fewer right items than the simple list at every size: 5.2% with 1 to 9 customers who bought again, 2.6% with 10 to 49 and 1.1% with 50 or more.
+**Where a simple method is ahead for certain:** at the supermarket BM25 for new items, also for customers with several orders alone (0.4% each), and the own list for customers with several orders (0.2%). In small shops of one marketplace, `megamarket`, `"own":"auto"` finds 8% to 25% fewer right items than the [simple list](#your-own-data), and `"own":10` is level with it, or 1.4% behind where 50 or more customers bought again. At the other, `marketplace`, `"auto"` finds 2% to 4% more. Of new items the best sellers find 2% more at two of six sizes of small shops.
 
 **New items need a second request,** without `own`: of the supermarket's 31.4 only 1.7 are new to the customer.
 
@@ -56,12 +56,12 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
  "arm":"default","ranking":"ranker","model_version":"0ebfcd2fad9a","degraded":[],"coverage":{"shards":2,"answered":2}}
 ```
 
-`"own":true` marks items the customer bought before. Send `"own":"auto"` if your customers buy the same things again. Without `own`, items bought in the last year are left out ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days.
+`"own":true` marks items the customer bought before. Send `"own":"auto"` if your customers buy the same things again, or [a number](docs/RUNNING.md#items-to-buy-again) in a small shop. Without `own`, items bought in the last year are left out ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days.
 
 - **`--timezone`** names the zone of the times in `orders.csv`: UTC for the made-up shop, yours as `Europe/Berlin`. With a wrong one a purchase that you also send as it happens counts twice. Drop it if the times carry a zone.
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. Leave out unpaid, refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all. With a column `categories` a page can ask for [one category](docs/RUNNING.md#category-pages).
-- **A small shop** starts with a simple list: what a customer bought most often, ties by current sales, then best sellers. In 1,399 shops of 200 to 3,200 customers, cut from two marketplaces, `"own":"auto"` was never better than it for certain, however many customers had bought an item again ([record](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28)). A shop can build from 500 to 1,000 orders on, and then [count on its own orders](tools/bundle/README.md#which-bundle-to-serve) whether recserve's new items beat the best sellers.
+- **A small shop** starts with a simple list: what a customer bought most often, ties by current sales, then best sellers. In 1,399 shops of 200 to 3,200 customers, cut from two marketplaces, recserve's `"own":10` finds as much, or up to 3.5% more ([record](docs/BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31)). A shop can build from 500 to 1,000 orders on, and then [count on its own orders](tools/bundle/README.md#which-bundle-to-serve) whether recserve's new items beat the best sellers.
 - **The build** takes under a minute and 1 GB RAM for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
 - **A restart forgets** events and items out of stock. To go live, run [compose.yaml](#in-production).
 
@@ -107,7 +107,7 @@ Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Val
 | How large a shop? | Made up: [1,000,000 items](docs/BENCHMARKS.md#r1-a-1000000-item-catalog-on-three-rented-machines-2026-12-12-and-13-utc) at 1,000 requests a second on 8 vCPUs; [10,000,000 order lines](docs/RUNNING.md#large-catalogs) in a weekly round of 21 minutes with 32 GB |
 | Train a [sequence model](https://github.com/sHyanorn/seqrec-lab) besides? | No. At three shops only the cosmetics shop's customers with one order gained, by 9%. There Gorse beat recserve ([figures](docs/BENCHMARKS.md#a-sequence-model-gorse-implicit-and-the-best-sellers-on-three-shops-orders-2026-12-24), 0.3.0) |
 
-**For those who run 0.5.0:** how many more right items 0.6.0 finds ([every set](bench-results/candidate-060/each-set.md)), with 95% intervals and certain losses in bold. Small shops are cut from two marketplaces, and the rule judged the mean of both: without `own` it is -1.0%, +0.6% and +2.0% in the three groups, and none of these is a certain loss. At `marketplace` alone two are, of 1.2% and 0.7%. Shops that sell to traders were not judged.
+**For those who run 0.5.0:** how many more right items 0.6.0 finds ([every set](bench-results/candidate-060/each-set.md)), with 95% intervals and certain losses in bold. Small shops are cut from two marketplaces, and the rule judged the mean of both: without `own` it is -1.0%, +0.6% and +2.0% in the three groups, and none of these is a certain loss. At `marketplace` alone two are, of 1.2% and 0.7%. Shops that sell to traders were not judged. **0.6.1 finds less than 0.6.0** at Amazon, by 3% to 12%, and in some small shops ([every one](docs/RUNNING.md#what-becomes-of-your-lists)), since its lists [read only what seven customers bought](docs/RUNNING.md#what-a-list-tells-of-another-customer).
 
 | | new items | all, `"own":"auto"` | new ones of these |
 |---|---|---|---|

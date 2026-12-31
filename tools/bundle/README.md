@@ -20,7 +20,7 @@ uv run --with openpyxl==3.1.5 python own.py WORK OUT --sheet NAME --weeks DATE..
 uv run --with openpyxl==3.1.5 python pages.py DATA WORK OUT --step choice  # what an item page and a customer without a history are best shown, on that shop and on Musical_Instruments (D099, make bench-pages); pages_posthoc.py reads its bundles again
 uv run --with openpyxl==3.1.5 python pages_people.py -h  # what an item page tells about one customer, and what the rule against it costs (D415, make bench-pages-people)
 uv run --with openpyxl==3.1.5 python shelf_people.py WORK OUT  # what a customer's own shelf tells of the one other buyer of a product (D417); needs bin/gateway
-uv run --with openpyxl==3.1.5 python shelf_rules.py -h  # what a list tells of another buyer under each rule against it, and what each finds (D420 to D422); needs bin/gateway
+uv run --with openpyxl==3.1.5 python shelf_rules.py -h  # what a list tells of another buyer under each rule against it, and what each finds (D420 to D423); needs bin/gateway
 uv run --with openpyxl==3.1.5 python sellers.py WORK OUT  # best sellers counted by events and by customers, on that shop and on a site's clicks (D107, make bench-sellers)
 uv run --with openpyxl==3.1.5 python short_histories.py -h  # what the length of a user vector and the rerank for diversity cost customers with one order, on three shops, and the check on two Amazon categories (D140 to D142)
 uv run --with openpyxl==3.1.5 python bundle_age.py -h  # what a bundle's age costs, and the check of the bundle of every order (D145 to D147); bundle_age_posthoc.py asks its answers again

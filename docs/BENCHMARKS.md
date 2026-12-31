@@ -8,6 +8,7 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 
 | What | Result | Section |
 |---|---|---|
+| Right items among ten of 0.6.1, whose lists read only what seven customers bought, against 0.6.0; registered, on the orders on which 0.6.0 was judged | New items, without `own`: X5 +0.1%, Health_and_Household -4.5%, Grocery_and_Gourmet_Food -3.5%, Pet_Supplies -3.4%, Sports_and_Outdoors -12.0%, small shops -7.8% to +136% by marketplace and size. With `own` "auto", bought before or not: X5 +0.1%, small shops of `marketplace` -0.6% to +1.8%, of `megamarket` -21.1% to -7.3%, and there `own` 10 -0.5% to +5.9% of 0.6.0's "auto" | [what the rule of seven costs](#what-the-rule-of-seven-costs-2026-12-31) |
 | Right items among ten of 0.6.0 against 0.5.0; registered, on orders nobody here had read: ten shops of the supermarket X5, 190,127 requests, four Amazon categories, 1,025,394, and 1,399 small shops of two marketplaces | New items, without `own`: X5 +6.02%, 95% interval +5.57% to +6.48%, Amazon's mean +10.04%, +8.65% to +11.43%, small shops -0.99% to +2.01% by size. With `own` "auto", bought before or not: X5 +1.95%, +1.87% to +2.02%, small shops -0.17% to +7.67%, and of these new items X5 -1.32%, small shops -6.43% to +3.31%. BM25 finds 0.4% more new items at X5 at the start of the 28 days. At Amazon 0.6.0 finds 11% to 21% more than the best of three simple methods | [the lists of 0.6.0](#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) |
 | Right items among ten with the ranker of trees against the linear one before it, new items alone; registered: Cell_Phones_and_Accessories and Patio_Lawn_and_Garden, 618,967 requests, 28 days of the supermarket X5, 18,969, and of the grocery Ta-Feng, read before, 13,255 | Amazon, built anew every 28 days +20.1%, 95% interval +18.6% to +21.6%, X5 +13.0%, +12.2% to +13.8%, Ta-Feng +16.5%, +14.1% to +18.8%. With `own` "auto", bought before or not, 3.0732 at X5 and 0.9441 at Ta-Feng | [the ranker of trees on new data](#the-ranker-of-trees-on-new-data-2026-12-25) |
 | Right items among ten, bought before or not, with `own` "auto" against five places for own items (`own` 5) and implicit's BM25 with bought items allowed; registered: 28 days of the supermarket X5, 18,968 requests, and of the grocery Ta-Feng, 13,255 | X5 3.0175 against 2.3263 and 2.5786, Ta-Feng 0.7962 against 0.6623 and 0.8121. Over BM25 +17.0%, 95% interval +16.4% to +17.7%, and -2.0%, -3.3% to -0.7%. Right new items fall to 0.1323 from 0.4140 and to 0.0649 from 0.1307. With the linear ranker of before; with the one of now, [here](#the-ranker-of-trees-on-new-data-2026-12-25) | [Items to buy again](#items-to-buy-again-2026-12-24) |
@@ -35,6 +36,66 @@ How each figure is measured is in [BENCHMARK_PROTOCOL.md](BENCHMARK_PROTOCOL.md)
 | seqrec-lab's bundle minus the baseline, 680d27400738, in reference recall@10 on 43,249 Video_Games test events, exploratory | +0.0188, 95% interval over events +0.0173 to +0.0202; recall@20 +0.0263 and NDCG@10 +0.0103, their intervals also above 0 | [M7, seqrec-lab's bundle](#m7-seqrec-labs-bundle-against-the-baseline-2026-11-28) |
 
 ## Results
+
+### What the rule of seven costs (2026-12-31)
+
+**At the supermarket X5 0.6.1 finds as much as 0.6.0, at four Amazon categories 3.4% to 12.0% fewer new items. In small shops it goes both ways.** Since 0.6.1 a list reads of a customer's purchases only what at least seven customers bought, so that it does not show what one of them bought ([D420](DECISIONS.md#d420-a-list-reads-of-a-customers-history-only-what-seven-customers-bought-registered-before-its-runs)). The runs were registered there before any of them and stand in [judged.md](../bench-results/recommend-people/judged.md). What follows from them is [D423](DECISIONS.md#d423-the-rule-of-seven-closes-the-leak-and-costs-the-supermarket-nothing-amazons-categories-3-to-12-of-their-new-items-and-some-small-shops-with-auto-up-to-a-fifth-of-all-right-ones).
+
+The orders are those on which [0.6.0 was judged](#the-lists-of-060-on-orders-nobody-had-read-2026-12-28), asked in the same way. 0.6.0 is counted again here, with one seed of ALS, which moves its figures a little. A change in bold is a loss for certain, by the 95% interval over the customers.
+
+New items alone, without `own`, of ten. The best sellers are 0.6.1's own:
+
+| | Requests | 0.6.0 | 0.6.1 | 0.6.1 over 0.6.0 | over the best sellers |
+|---|---:|---:|---:|---|---|
+| X5 | 190,127 | 0.8307 | 0.8315 | +0.1% (+0.0% to +0.2%) | +6.2% (+5.9% to +6.6%) |
+| Health_and_Household | 408,201 | 0.0246 | 0.0235 | **-4.5%** (-5.2% to -3.8%) |  |
+| Sports_and_Outdoors | 148,801 | 0.0254 | 0.0224 | **-12.0%** (-13.7% to -10.4%) |  |
+| Pet_Supplies | 264,525 | 0.0318 | 0.0307 | **-3.4%** (-4.1% to -2.6%) |  |
+| Grocery_and_Gourmet_Food | 203,867 | 0.0344 | 0.0332 | **-3.5%** (-4.3% to -2.7%) |  |
+| `marketplace`, 216 shops of 400 customers | 9,835 | 0.1446 | 0.1599 | +10.6% (+7.3% to +14.1%) | **-2.2%** (-4.4% to -0.1%) |
+| `marketplace`, 450 shops of 800 customers | 41,468 | 0.1746 | 0.1788 | +2.4% (+1.3% to +3.5%) | +0.8% (-0.2% to +1.9%) |
+| `marketplace`, 42 shops of 3,200 customers | 15,498 | 0.1898 | 0.1886 | -0.6% (-1.9% to +0.6%) | +1.7% (-0.2% to +3.6%) |
+| `megamarket`, 201 shops of 200 customers | 12,737 | 0.0092 | 0.0217 | +135.9% (+95.1% to +190.7%) | -0.4% (-1.2% to +0.0%) |
+| `megamarket`, 450 shops of 800 customers | 113,985 | 0.0286 | 0.0302 | +5.8% (+2.0% to +9.6%) | **-2.4%** (-4.5% to -0.4%) |
+| `megamarket`, 40 shops of 3,200 customers | 40,416 | 0.0485 | 0.0447 | **-7.8%** (-11.0% to -4.5%) | +48.3% (+41.2% to +56.0%) |
+
+At Amazon the best of three simple methods is the BM25 with recent purchases and sales weighed more, asked again at the same events after the result was known. 0.6.1 finds more at three categories, Health_and_Household +15.5%, Grocery_and_Gourmet_Food +13.7% (+11.4% to +16.1%), Pet_Supplies +7.7%, and is level with it at Sports_and_Outdoors -0.5% (-3.6% to +2.7%). 0.6.0 found 21%, 18%, 11% and 12% more there.
+
+Bought before or not, with `own` "auto" and with a number. `own` 10 was counted after the result was known:
+
+| | 0.6.0, "auto" | 0.6.1, "auto" | 0.6.1 over 0.6.0 | of these new, 0.6.1 over 0.6.0 | 0.6.1, `own` 5 | 0.6.1, `own` 10 | `own` 10 over 0.6.0's "auto" |
+|---|---:|---:|---|---|---:|---:|---|
+| X5 | 3.1418 | 3.1436 | +0.1% (+0.0% to +0.1%) | +1.5% (+1.4% to +1.7%) | 2.4325 |  |  |
+| `marketplace`, 216 shops of 400 customers | 0.3288 | 0.3346 | +1.8% (+0.1% to +3.4%) | +13.9% (+9.7% to +18.6%) | 0.3359 | 0.3418 | +4.0% (+2.3% to +5.6%) |
+| `marketplace`, 450 shops of 800 customers | 0.3731 | 0.3734 | +0.1% (-0.5% to +0.8%) | +4.7% (+3.2% to +6.3%) | 0.3692 | 0.3765 | +0.9% (+0.3% to +1.6%) |
+| `marketplace`, 42 shops of 3,200 customers | 0.3836 | 0.3811 | -0.6% (-1.4% to +0.1%) | -0.4% (-2.1% to +1.3%) | 0.3717 | 0.3776 | **-1.6%** (-2.5% to -0.6%) |
+| `megamarket`, 201 shops of 200 customers | 0.3255 | 0.2569 | **-21.1%** (-22.8% to -19.3%) | +613.6% (+391.7% to +1083.3%) | 0.2564 | 0.3448 | +5.9% (+4.3% to +7.5%) |
+| `megamarket`, 450 shops of 800 customers | 0.3298 | 0.2809 | **-14.8%** (-15.4% to -14.3%) | +97.4% (+82.3% to +114.2%) | 0.2598 | 0.3379 | +2.4% (+1.9% to +3.0%) |
+| `megamarket`, 40 shops of 3,200 customers | 0.3388 | 0.3143 | **-7.3%** (-8.1% to -6.4%) | -6.9% (-15.5% to +2.8%) | 0.2664 | 0.3372 | -0.5% (-1.3% to +0.3%) |
+
+- **Why `megamarket` loses with "auto":** nearly all that its customers buy of the ten they had bought before, and few of its products have seven customers. Where nothing of a customer's purchases is read, "auto" gives their own products at most half of the places
+- **With `own` 10** 0.6.1 finds 5.9% and 2.4% more at `megamarket` than 0.6.0 with "auto", at 200 and 800 customers, and is level with it at 3,200. At `marketplace` it finds 2.2% and 0.8% more than its own "auto" at 400 and 800 customers and 0.9% fewer at 3,200. Fewer of these items are new, at `marketplace` by 8.5% to 10.5%
+- All of these small shops have few order lines per item, 1.6 to 2.9 at `marketplace` and 1.1 to 1.6 at `megamarket`
+
+X5's ten parts, each a shop by itself, 0.6.1 over 0.6.0:
+
+| X5's part | Requests | New items, without `own` | All items, "auto" | New items, "auto" |
+|---:|---:|---|---|---|
+| 5 | 19,028 | -0.2% (-0.4% to +0.1%) | +0.0% (-0.1% to +0.1%) | +0.9% (+0.4% to +1.4%) |
+| 6 | 19,057 | +0.2% (-0.0% to +0.4%) | +0.1% (-0.0% to +0.1%) | +1.6% (+1.1% to +2.2%) |
+| 7 | 18,955 | +0.2% (-0.1% to +0.4%) | +0.1% (-0.0% to +0.1%) | +1.5% (+1.0% to +2.0%) |
+| 8 | 19,310 | +0.5% (+0.2% to +0.7%) | +0.1% (-0.0% to +0.2%) | +1.1% (+0.7% to +1.6%) |
+| 9 | 18,700 | +0.1% (-0.1% to +0.4%) | +0.1% (+0.0% to +0.2%) | +1.5% (+1.0% to +2.0%) |
+| 10 | 19,131 | +0.0% (-0.2% to +0.2%) | +0.0% (-0.1% to +0.1%) | +1.4% (+0.9% to +1.9%) |
+| 11 | 19,135 | +0.0% (-0.2% to +0.2%) | +0.1% (+0.0% to +0.2%) | +1.1% (+0.7% to +1.6%) |
+| 12 | 18,848 | -0.1% (-0.3% to +0.1%) | +0.1% (+0.0% to +0.2%) | +1.7% (+1.2% to +2.2%) |
+| 13 | 18,818 | +0.3% (+0.0% to +0.5%) | +0.0% (-0.0% to +0.1%) | +1.9% (+1.3% to +2.6%) |
+| 14 | 19,145 | +0.1% (-0.1% to +0.3%) | +0.0% (-0.0% to +0.1%) | +2.6% (+2.0% to +3.2%) |
+
+Against the simple lists, small shops by how many customers bought an item again, are the last tables of [judged.md](../bench-results/recommend-people/judged.md). With "auto" 0.6.1 finds 10.2%, 7.3% and 3.3% fewer right items than list a where 1 to 9, 10 to 49 and 50 or more did, the mean of the two marketplaces. At `marketplace` it finds 4.5%, 2.6% and 1.5% more, at `megamarket` 24.9%, 17.2% and 8.1% fewer. Without `own` it finds 29.7% and 9.4% more new items than the weighed BM25 in the first two groups, where 0.6.0 found 12.8% fewer and 5.2% more, and is level with it in the third.
+
+- **Its own best sellers find more** new items for certain at 400 customers of `marketplace`, by 2.2%, and at 800 of `megamarket`, by 2.4%
+- Offline. A customer may have bought these items without being shown them, which only an A/B test tells
 
 ### The lists of 0.6.0 on orders nobody had read (2026-12-28)
 

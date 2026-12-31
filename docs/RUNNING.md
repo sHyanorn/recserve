@@ -209,7 +209,11 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":5}'
 
 They come first, each with `"own": true`, and the others follow as they do without `own`. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. The own items take places from the others: to keep all ten of `"k":10`, ask for `"k":15,"own":5`. A user with fewer own items than places gets the other items in their stead, and a stranger only those. [Items out of stock](#items-out-of-stock) and those in `exclude` are in neither. When the stored history cannot be read, the own items are those of the request's `recent`.
 
-**If your customers buy again, send `"own":"auto"`,** from about 10 order lines per item on. Under that a simple list was as good or better at most shops, offline: what the customer bought most often, of equals what sold more in the last 14 days, then best sellers ([D249](DECISIONS.md#d249-what-050s-own-auto-gets-in-small-shops-a-simple-list-is-as-good-or-better-until-an-item-has-about-10-order-lines)). 0.6.0 was asked in 1,399 small shops whose orders nobody had read. At no size did it do better than that list for certain, and it did 1.6% worse where 1 to 9 customers had bought an item again ([record](BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28)). With `"auto"` the bundle decides, for each customer, how many places go to such items and to which: those that are likelier to be bought than the other items that would stand there. It learns this from your export, so build a bundle with this release first. Some customers get ten, others one or two. Offline, of ten items by 0.5.0, customers bought this many within 28 days ([record](BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25), D164). The last three columns were counted with the ranker before 0.5.0's (`bench-results/again/confirm.md`, D194):
+**If your customers buy again, send `"own":"auto"`,** from about 10 order lines per item on. The split prints both numbers. **With fewer send as many `own` as the shelf has places,** as `"k":10,"own":10`. That comes close to the simple list that was as good as `"auto"` or better at most such shops, offline: what the customer bought most often, of equals what sold more in the last 14 days, then best sellers ([D249](DECISIONS.md#d249-what-050s-own-auto-gets-in-small-shops-a-simple-list-is-as-good-or-better-until-an-item-has-about-10-order-lines)).
+
+A list reads only products that [seven customers bought](#what-a-list-tells-of-another-customer), and a shop with few order lines per item has few of these. Of a customer who has none `"auto"` gives their own products at most half of the places. It was asked in 1,399 small shops of two marketplaces, with 1.1 to 2.9 order lines per item. At one of them, `megamarket`, customers bought 7% to 21% fewer of the ten items with `"auto"` than with 0.6.0. With `"own":10` they bought 6% and 2% more than with 0.6.0's `"auto"` at 200 and 800 customers, and as many at 3,200. At the other, `marketplace`, the two differ by about 2% at most ([record](BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31), D423).
+
+With `"auto"` the bundle decides, for each customer, how many places go to such items and to which: those that are likelier to be bought than the other items that would stand there. It learns this from your export, so build a bundle with this release first. Some customers get ten, others one or two. Offline, of ten items by 0.5.0, customers bought this many within 28 days ([record](BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25), D164). The last three columns were counted with the ranker before 0.5.0's (`bench-results/again/confirm.md`, D194):
 
 | | `"own":5` | `"own":"auto"` | of these new to them, `"own":5` | of these new to them, `"auto"` | answers with 8 or more own items, `"auto"` |
 |---|---:|---:|---:|---:|---:|
@@ -227,7 +231,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}'              
 
 No item is on both, since an answer without `own` holds none of the customer's own. If the first shelf shows the other items of its answer too, send the second request after it with their IDs in `exclude`. Leave the first shelf out for a customer without own items.
 
-The own items still come first with `"auto"`, and since every `score` is then on one scale, a page that wants one list sorts the answer by `score`. Ask for as many items as the shelf shows, or the new ones are hidden behind the own. Build a new bundle each week: at an electronics shop `"auto"` had nothing over `"own":5` with one 28 days old (D193). Where fewer than 50 customers of your newest orders bought an item again, that says too little of what people buy again in your shop, so what five other shops taught decides with it; the build says which it was (D190, D191, D259).
+The own items still come first with `"auto"`, and since every `score` is then on one scale, a shop that wants one list sorts the answer by `score`. Do that on your server and give the page the IDs alone, since the scores [tell of others' purchases](#what-a-list-tells-of-another-customer). Ask for as many items as the shelf shows, or the new ones are hidden behind the own. Build a new bundle each week: at an electronics shop `"auto"` had nothing over `"own":5` with one 28 days old (D193). Where fewer than 50 customers of your newest orders bought an item again, that says too little of what people buy again in your shop, so what five other shops taught decides with it; the build says which it was (D190, D191, D259).
 
 **Leave out what nobody buys twice,** such as a coffee grinder, on the page that shows these items: `own` does not know which goods last, and neither does the bundle. Take them from your shop's categories and send their IDs in `exclude`.
 
@@ -248,7 +252,7 @@ A page that sends no `own` gets the same answers in both arms. The exposure log 
 
 ## What a list tells of another customer
 
-**A list reads of a customer's purchases only the products that at least seven customers bought, this one among them.** Each of the seven bought something else too. What fewer bought changes nothing in the list. It stays the customer's own: it is not shown as new, and `own` still shows it. A customer of whom nothing can be read gets the best sellers. These take a product of the last 14 days only once five customers have bought it (D420, D421).
+**A list reads of a customer's purchases only the products that at least seven customers bought, this one among them.** Each of the seven bought something else too. What fewer bought brings no other product into the list. The product itself stays the customer's own: it is not shown as new, and `own` still shows it, with `"auto"` at a place that others' purchases of it move, as said below. A customer of whom nothing can be read gets the best sellers. These take a product of the last 14 days only once five customers have bought it (D420, D421).
 
 **0.6.0 and before had no such rule.** Whoever ordered a product that only one or two others bought was shown mostly what those others bought. No name was shown, but somebody who knew that a friend had the product learned what else the friend bought. Move to 0.6.1 [with a round today](#from-060-to-061), and clear the pages that your shop keeps in a cache.
 
@@ -267,13 +271,14 @@ The highest figures of the last three rows, but for the 1.3, are of a whole shop
 **What somebody can still learn,** with figures from [this record](../bench-results/recommend-people/reader/README.md):
 
 - **From six other customers on a list tells what it told before.** The rule counts the customers of a product and does not ask how much each of them bought. One customer who bought much more than the others can fill most of the list: at the cosmetics shop a product had eight customers, and all of the first four came from one of them.
-- **Six or seven addresses open a product to the rule.** Each orders the product and one same popular one, beside the one real customer who had bought it. After the next round 65% of the first four were what this customer had bought at a cosmetics shop, 54% at an electronics shop and 76% at made-up ones. With another customer in that place it was 4% and 1% at the first two. A short `RETENTION` does not help: the bundle learns from the whole export, so a purchase of more than a year ago is told too. What you can see of it is several new customers who bought the same two products.
+- **Six or seven addresses open a product to the rule.** Each orders the product and one same popular one, beside the one real customer who had bought it. One mailbox is enough for all of them: `jane+1@example.com` and `jane+2@example.com` are two addresses, and each is a customer. After the next round 65% of the first four were what this customer had bought at a cosmetics shop, 54% at an electronics shop and 76% at made-up ones. With another customer in that place it was 4% and 1% at the first two. A short `RETENTION` does not help: the bundle learns from the whole export, so a purchase of more than a year ago is told too. What you can see of it is several new customers who bought the same two products.
 - **Such orders can cost nothing or little:**
   - one that nobody has paid yet. Leave these out of the export.
   - one with cash on delivery on WooCommerce, which is `Processing` at once. Export `Completed` orders alone ([how](SHOPS.md#woocommerce)).
   - one for a free product, or with a coupon for the whole price, on either shop system. The export has it as any other.
   - one on Shopify whose payment is only `authorized`, and which is cancelled before you take the money. It counts until the round after that.
   - one whose product is sent back while a cheap one is kept, which an export does not show.
+- **The `score` tells when others bought a product, however few they are.** With `"own":"auto"` the score of a customer's own product weighs its latest orders, its first one and how many buy it again. Whoever knows that one other customer has the product sees at once that somebody bought it again, and from two looks a week apart the day of that customer's first purchase. After the next round it can often say too whether it was that customer or somebody new. The other products' scores move with each purchase as well. So sort on your server, and give the page the IDs without `score`. The order still tells a little: such a product can come in or move up. A number, as `"own":5`, goes by the customer's own purchases alone.
 - **An order that is returned or cancelled** counts until a bundle from an export without it serves. With the bundle of the week before it counts again.
 - **In a shop of a few hundred orders** the best sellers end with products that only one customer ever bought, and the shelf of a small category can hold little else. With 700 orders these were 43% of the products on the categories' shelves of a cosmetics shop that had four to show, and 74% at an electronics shop. They are the same for everybody and do not say who bought them.
 - **Whoever opens a customer's own page** sees what is made from that customer's purchases, and with `own` the purchases.
@@ -551,7 +556,7 @@ Offline, on orders that nobody here had read, the right items among ten over tho
 
 A bold change is a loss for certain. The small shops are cut from the orders of two marketplaces, and what was judged is the mean of the two ([every set](../bench-results/candidate-060/each-set.md)).
 
-So with `"own":"auto"` the supermarket, and small shops where fewer than 50 customers bought an item again, show fewer new items that are bought. Ask for new items in [a second request](#items-to-buy-again), without `own`. At `marketplace` that finds fewer than with 0.5.0 too, 1.25% where 1 to 9 customers bought an item again and 0.68% where 10 to 49 did. No shop whose customers are traders themselves was judged.
+What 0.6.1 changes in the lists again is [below](#what-becomes-of-your-lists). With `"own":"auto"` the supermarket, and small shops where fewer than 50 customers bought an item again, show fewer new items that are bought. Ask for new items in [a second request](#items-to-buy-again), without `own`. At `marketplace` that finds fewer than with 0.5.0 too, 1.25% where 1 to 9 customers bought an item again and 0.68% where 10 to 49 did. No shop whose customers are traders themselves was judged.
 
 ### With the compose.yaml of SHOPS.md
 
@@ -650,6 +655,30 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 - **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
 - **If the round stops or takes the new bundle back,** for whatever reason, `.env` names the new version with the old bundle. Your old gateway goes on as before, but `docker compose up -d` would now start the new one, and everybody would see the best sellers alone. So mend what the last lines name and run the round again soon, or set `TAG` back to that of your old version. Then write `0.6.1` there again before the next round: with the old one it goes through, says nothing, and the lists go on showing what single customers bought.
 - **Do not use the line `To go back:`** that this one round prints. It would start the new version with the bundle of 0.6.0, and everybody would see the best sellers alone. The way back is [below](#back-to-060).
+
+### What becomes of your lists
+
+Offline, the right items among ten over those of 0.6.0, with 95% intervals ([record](BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31), D423). A bold change is a loss for certain:
+
+| | new items, without `own` | all items, `"own":"auto"` | new items, `"own":"auto"` | all items, `"own":10`, over 0.6.0's `"auto"` |
+|---|---|---|---|---|
+| X5, a supermarket | +0.1% (+0.0% to +0.2%) | +0.1% (+0.0% to +0.1%) | +1.5% (+1.4% to +1.7%) |  |
+| Amazon Health_and_Household | **-4.5%** (-5.2% to -3.8%) |  |  |  |
+| Amazon Sports_and_Outdoors | **-12.0%** (-13.7% to -10.4%) |  |  |  |
+| Amazon Pet_Supplies | **-3.4%** (-4.1% to -2.6%) |  |  |  |
+| Amazon Grocery_and_Gourmet_Food | **-3.5%** (-4.3% to -2.7%) |  |  |  |
+| `marketplace`, 216 shops of 400 customers | +10.6% (+7.3% to +14.1%) | +1.8% (+0.1% to +3.4%) | +13.9% (+9.7% to +18.6%) | +4.0% (+2.3% to +5.6%) |
+| `marketplace`, 450 shops of 800 customers | +2.4% (+1.3% to +3.5%) | +0.1% (-0.5% to +0.8%) | +4.7% (+3.2% to +6.3%) | +0.9% (+0.3% to +1.6%) |
+| `marketplace`, 42 shops of 3,200 customers | -0.6% (-1.9% to +0.6%) | -0.6% (-1.4% to +0.1%) | -0.4% (-2.1% to +1.3%) | **-1.6%** (-2.5% to -0.6%) |
+| `megamarket`, 201 shops of 200 customers | +135.9% (+95.1% to +190.7%) | **-21.1%** (-22.8% to -19.3%) | +613.6% (+391.7% to +1083.3%) | +5.9% (+4.3% to +7.5%) |
+| `megamarket`, 450 shops of 800 customers | +5.8% (+2.0% to +9.6%) | **-14.8%** (-15.4% to -14.3%) | +97.4% (+82.3% to +114.2%) | +2.4% (+1.9% to +3.0%) |
+| `megamarket`, 40 shops of 3,200 customers | **-7.8%** (-11.0% to -4.5%) | **-7.3%** (-8.1% to -6.4%) | -6.9% (-15.5% to +2.8%) | -0.5% (-1.3% to +0.3%) |
+
+The last column was counted after the others were known.
+
+- **In a shop with fewer than about 10 order lines per item** send as many `own` as the shelf has places in place of `"auto"` ([why](#items-to-buy-again)).
+- **For new items** send [a second request](#items-to-buy-again) without `own`, or `"k":15,"own":5`, which keeps ten places for them. In shops of 2,000 orders cut from a cosmetics shop `"auto"` found 10.4% fewer new items than with 0.6.0 ([record](../bench-results/recommend-people/measured.md)).
+- **What is lost comes from closing the leak.** No setting brings it back.
 
 ### From 0.5.0
 
