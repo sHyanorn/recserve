@@ -1,6 +1,7 @@
 """What rules against a list that shows one other customer's purchases close, and what they cost in right items (docs/DECISIONS.md, D417).
 
 usage: shelf_rules.py tells|finds|auto|bulk|helpers|sellers WORK [--shop NAME...] [--rule NAME...] [--jobs N]
+       shelf_rules.py table WORK --out OUT
 
 A trial in this process: nothing of the product is changed, and what a gateway reads is replayed with build.py's own functions. tells asks, for a
 known buyer of a product, for the list of somebody new who ordered it too, and counts how many of the products there the buyer had, with the
@@ -9,7 +10,7 @@ on periods from before the shops' validation cuts, which runs before have used f
 rules under which the ranker learns as today. bulk has one customer of a small shop buy a product
 on five days and counts who else sees it. helpers opens a gate with orders of accounts that somebody holds, and sellers counts in small shops what the
 best sellers alone tell of one customer and find for new ones. WORK gets the downloads and what the steps count, and
-the same command goes on after a stop.
+the same command goes on after a stop. table writes all of it to OUT, sums and shares alone.
 """
 
 import pathlib
@@ -22,6 +23,7 @@ import argparse
 import functools
 import json
 import os
+import re
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -36,6 +38,7 @@ import short_histories as sh
 import small_shops as ss
 import split
 import together
+from hits import RESAMPLES, SEED
 
 import numpy as np
 
@@ -554,14 +557,99 @@ BULKS = [f"{n} {orders} {k}" for n in PUBLIC for orders in BULK for k in range(1
 FINDS = [*(f"{n}@{k}" for n in PUBLIC for k in range(2)), *(f"{n} small {k}" for n in PUBLIC for k in range(SMALLS))]  # and with own_auto.py's file in WORK "X5-0@0", "X5-0@1"
 
 
+def kept_of(work, step):
+    """What a step has counted: {a shop: {its cuts, periods or parts: what was kept of them}}."""
+    out = defaultdict(dict)
+    for f in sorted((work / step).glob("*.json")):
+        out[re.sub(r"@.*| #.*|\.-?\d+$|(?<= small) \d+| \d+$", "", f.stem)][f.stem] = json.loads(f.read_text())
+    return out
+
+
+CHIEF = "0.6.0", "gate 6", "gate 11", *(r for r in RULES if "in all" in r)  # the rules that every case is told of; the first is told of all
+
+
+def lines_of(names, rows):
+    """A table's lines: the names of its columns and its rows."""
+    return ["| " + " | ".join(names) + " |", "|---" + "|---:" * (len(names) - 1) + "|", *("| " + " | ".join(row) + " |" for row in rows), ""]
+
+
+def told(by, case, at):
+    """For each rule and group how many points more of the products shown are the buyer's with everybody's orders than without the buyers', and the asks of the groups."""
+    sums = defaultdict(lambda: np.zeros(5))
+    for name, rules in by.items():
+        for r, groups in rules.items():
+            for key, x in groups.items():
+                kind, g = key.split("/")
+                for to in {g, "3 to 5" if g in ("3 to 4", "5") else g}:
+                    sums[r, kind, to, name.endswith(".-1")] += x
+    def cell(r, g):
+        a, b = sums[r, case, g, True], sums[r, case, g, False]
+        if case == "today":  # and the other way round, of those who ask the share who are shown what was ordered with it
+            return f"{100 * (a[1] - a[2] if at == FIRST else a[3] - a[4]) / max(a[0], 1):+.1f}"
+        hit, shown = (1, 2) if at == FIRST else (3, 4)
+        return f"{100 * (a[hit] / max(a[shown], 1) - b[hit] / max(b[shown], 1)):+.1f}"
+    return cell, lambda g: int(sums["0.6.0", case, g, True][0])
+
+
+def over(a, b):
+    """The change of a's sum over b's and its 95% interval over the customers."""
+    pairs, n = np.unique(np.stack([a, b], 1), axis=0, return_counts=True)  # few, so a draw of the customers is one of these
+    drawn = np.random.default_rng(SEED).multinomial(len(a), n / len(a), RESAMPLES) @ pairs
+    lo, hi = np.percentile(drawn[:, 0] / drawn[:, 1], [2.5, 97.5])
+    return f"{a.sum() / b.sum() - 1:+.1%} ({lo - 1:+.1%} to {hi - 1:+.1%})"
+
+
+def table(work, out):
+    text, cases = ["# Rules against a list that shows another customer's purchases: small trials", "", f"`shelf_rules.py table` at {sh.head()}. What each rule is stands at `RULES` there. 95% intervals over {RESAMPLES:,} draws of the customers.", ""], kept_of(work, "tells")
+    groups = [*list(GROUPS)[:4], "3 to 5", *list(GROUPS)[4:]]
+    for case, at, what in (("one", FIRST, "Somebody new orders a product that so many customers have. How many of the first four are other products of one of those buyers, in points over the same without that buyer's orders"),
+                           ("one", K, "The same among the first ten"), ("eight more", FIRST, "The same for somebody with eight more products of their own, first four"),
+                           ("two", FIRST, "The same for somebody who orders two products that only this buyer has both, first four"),
+                           ("today", FIRST, "Somebody orders the product today and with it one that nobody had with it. How many points more of those who ask are shown that one among the first four")):
+        text += [f"## {what}", ""]
+        for name, by in cases.items():
+            cell, asked = told(by, case, at)
+            of = ["all"] if case == "two" else groups
+            text += [f"### {name}", "", *lines_of(["rule", *(f"{g}, {asked(g)} asked" for g in of)], [[r, *(cell(r, g) for g in of)] for r in (RULES if (case, at) == ("one", FIRST) else CHIEF) if all(r in x for x in by.values())])]
+    text += ["## Right new products among ten, of customers with a history", ""]
+    for name, by in kept_of(work, "finds").items():
+        cells = {r: np.concatenate([np.reshape(x[r], (-1, 4)) for x in by.values()]) for r in RULES if all(r in x for x in by.values())}
+        old = cells["0.6.0"]
+        text += [f"### {name}", "", f"{len(old):,} asked in {len(by)} {'shops' if 'small' in name else 'periods'}.", "",
+                 *lines_of(["rule", "right", "over 0.6.0", "over best sellers", "shown best sellers alone"], [[r, f"{x[:, 0].mean():.4f}", over(x[:, 0], old[:, 0]), over(x[:, 0], old[:, 2]), f"{x[:, 3].mean():.0%}"] for r, x in cells.items()])]
+    text += ['## Right products among ten with `own` "auto"', "", f"Of a customer of whom nothing is read the own products are placed in three ways: {', '.join(OWN)}.", ""]
+    for name, by in kept_of(work, "own").items():
+        cells = {r: np.concatenate([np.reshape(x[r], (-1, 2 * len(OWN))) for x in by.values()]) for r in RULES if all(r in x for x in by.values())}
+        text += [f"### {name}", "", *lines_of(["rule", "right", *(f"{way}, over 0.6.0" for way in OWN), *(f"new ones, {way}" for way in OWN)],
+                                             [[r, f"{x[:, 0].mean():.4f}", *(over(x[:, 2 * w + c], cells["0.6.0"][:, c]) for c in (0, 1) for w in range(len(OWN)))] for r, x in cells.items()])]
+    text += ["## What the ten best sellers of a small shop tell of a customer of the last 14 days, and find for new ones", "",
+             "Extra is how many more of their products stand there with their orders than without. Floor 5 takes the products that five customers bought in the 14 days, then those that most bought ever.", ""]
+    for name, by in kept_of(work, "sellers").items():
+        x = list(by.values())
+        text += [f"### {name} orders", "", f"{len(x)} shops with {min(s['customers'] for s in x)} to {max(s['customers'] for s in x)} customers in the 14 days, and {min(s['products of five customers'] for s in x)} to "
+                 f"{max(s['products of five customers'] for s in x)} products that five of them bought.", "",
+                 *lines_of(["way", "extra", "most for one customer", "right for a new customer"], [[way, f"{np.mean(more := sum((s[way]['more'] for s in x), [])):.2f}", str(max(more)), f"{np.mean(sum((s[way]['right'] for s in x), [])):.4f}"] for way in ("0.6.0", "floor 1", "floor 3", "floor 5")])]
+    text += ["## One customer buys a product on five days: the share of the others who see it, and without those orders", ""]
+    for name, by in kept_of(work, "bulk").items():
+        cells = {r: np.mean([np.reshape(x[r], (-1, 4)).mean(0) for x in by.values()], 0) for r in RULES if all(r in x for x in by.values())}
+        text += [f"### {name} orders", "", *lines_of(["rule", "first four", "without", "ten", "without"], [[r, *(f"{c:.1%}" for c in x)] for r, x in cells.items()])]
+    text += [f"## Accounts that open the gate: the share of the first four that are the one buyer's other products, by {', '.join(map(str, HELPERS))} accounts besides the one that asks", ""]
+    for name, by in kept_of(work, "helpers").items():
+        text += [f"### {name}", "", *lines_of(["rule", "none", *map(str, HELPERS)], [[r, *(f"{c:.0%}" for c in np.concatenate([np.reshape(x[r], (-1, 3, 2)) for x in by.values()]).mean(0)[:, 0])] for r in RULES if all(r in x for x in by.values())])]
+    out.write_text("\n".join(text))
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What rules against a list that shows one other customer's purchases close, and what they cost.")
-    p.add_argument("step", choices=("tells", "finds", "auto", "bulk", "helpers", "sellers"))
+    p.add_argument("step", choices=("tells", "finds", "auto", "bulk", "helpers", "sellers", "table"))
     p.add_argument("work", type=lambda x: pathlib.Path(x).resolve())
     p.add_argument("--shop", nargs="+")
     p.add_argument("--rule", nargs="+", choices=RULES, default=list(RULES))
     p.add_argument("--jobs", type=int, default=os.cpu_count())
+    p.add_argument("--out", type=lambda x: pathlib.Path(x).resolve())
     a = p.parse_args()
+    if a.step == "table":
+        sys.exit(table(a.work, a.out))
     shops_ = a.shop or {"tells": TELLS, "helpers": TELLS, "finds": FINDS, "auto": FINDS, "bulk": BULKS, "sellers": SELLERS}[a.step]
     todo = [(a.work, s, part, a.rule) for s in shops_ for part in (range(-1, 24) if a.step == "tells" else (0,))]
     with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
