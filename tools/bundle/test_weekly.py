@@ -200,7 +200,25 @@ def test_the_same_export_again(tmp_path):
     assert r.returncode == 0 and steps(calls) == ["split", "build"], r.stderr
     said, note = r.stdout.splitlines()[-2:]
     assert "orders.csv gives the bundle that is served, day1/bundle/old, so there is nothing to swap" in said and note.startswith("note: 3 items")
-    assert (tmp_path / ".env").read_text() == ENV and not (tmp_path / ".env.before").exists()
+    assert not (tmp_path / ".env.before").exists()
+
+
+def test_a_new_list_that_gives_the_same_bundle(tmp_path):
+    """An owner takes an item off the list for sale that nobody has bought yet, so the bundle stays as it is. The next round without an export goes by this list
+    all the same, or the item would be in with its first purchase. BUNDLE stays, since the gateway runs on it, and the files are on the disk first (D186)."""
+    shop_that_sends(tmp_path)
+    placed_, log = placed(tmp_path, BUILT="old"), tmp_path / "log"
+    r = subprocess.run([SCRIPT, "--for-sale", "for-sale.csv"], **placed_, capture_output=True, text=True)
+    calls = log.read_text().splitlines()
+    assert r.returncode == 0 and steps(calls) == ["split", "build"], r.stderr
+    week = next(p for p in next(c for c in calls if " split " in c).split() if p.startswith("week-") and not p.endswith(".csv"))
+    env = (tmp_path / ".env").read_text()
+    assert env == f"COMPOSE_PROFILES=app\nBUNDLE=day1/bundle/old\nTAG=9.9.9\nPRELOAD={week}/Shop.train.csv.gz,{week}/Shop.valid.csv.gz,{week}/Shop.test.csv.gz\n"
+    assert [c for c in calls if c.startswith("sync")] == ["sync  with BUNDLE=day1/bundle/old", "sync .env with BUNDLE=day1/bundle/old"]
+    (tmp_path / week / "Shop.exported").write_text(f"{T} Australia/Melbourne\n")  # as the split hands it on
+    log.unlink()
+    r = subprocess.run([SCRIPT], **placed_, capture_output=True, text=True)
+    assert f" --last {week} --since {T} " in log.read_text(), r.stderr
 
 
 @pytest.mark.parametrize("knows", [False, True])

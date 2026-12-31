@@ -178,7 +178,13 @@ long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker 
   broke $? build
 new=$week/bundle/$(tail -n 1 "$out")
 if [ "${new##*/}" = "${old##*/}" ]; then
-  echo "$csv gives the bundle that is served, $old, so there is nothing to swap, as after the same export twice. The gateway and .env are as they were. You can delete $week."
+  # The next round goes by these files all the same: their list for sale may lack an item that nobody has bought yet (D430).
+  grep -v '^PRELOAD=' .env > "$out" || true
+  echo "PRELOAD=$files" >> "$out"
+  sync # as below
+  cat "$out" > .env
+  sync .env
+  echo "$csv gives the bundle that is served, $old, so there is nothing to swap, as after the same export twice. The next round goes by the files of $week, which .env names now."
   exit
 fi
 
