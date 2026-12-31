@@ -353,6 +353,13 @@ def test_other_notes_of_the_split_are_named_again_at_the_end(tmp_path, note):
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
 
 
+def test_a_count_that_asks_for_nothing_stays_out_of_the_last_lines(tmp_path):
+    """The split counts the customers with best sellers alone each week. The mail has the line only if they are most of them."""
+    note = "9 of the 100 customers of the last 365 days bought no product that 7 customers bought, so their lists are the best sellers"
+    r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
+    assert r.returncode == 0 and r.stdout.count(note) == 1, r.stderr
+
+
 @pytest.mark.parametrize("retention, built", [("4380h", None), ("26280m", None), ("4368h", "--recency --retention 182"), ("0", "--recency")])
 def test_a_retention_that_no_bundle_is_built_for(tmp_path, retention, built):
     """A bundle is built for whole days, so with another span a gateway would refuse each: the round stops before its first step."""
