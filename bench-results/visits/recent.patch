@@ -1,0 +1,12 @@
+--- a/internal/recommend/recommend.go
++++ b/internal/recommend/recommend.go
+@@ -823,6 +823,9 @@
+ 		d.add(HistoryUnavailable, err)
+ 		return internalIDs(p.Bundle, req.Recent), nil, len(req.Recent), nil
+ 	}
++	if len(raw) == 0 {
++		return internalIDs(p.Bundle, req.Recent), nil, len(req.Recent), nil
++	}
+ 	known = make([]int32, 0, len(raw))
+ 	for i, r := range raw {
+ 		if id, ok := p.Bundle.Lookup(r); ok {

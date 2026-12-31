@@ -4661,6 +4661,98 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: one line in the report of that week, with both numbers. In the other weeks there is none
 - Not done: a border that a shop has to pass by more than one customer. By 0.6.0, which had no such border, 0.7 to 3.3 of ten items stayed in every one of these weeks, so the lists above 10 are as restless as they were, and those below it are calmer
 
+## D370 A visitor without an order: what a page can ask for today, and what six data sets say was looked at before the first order
+- Date: 2026-12-31
+- State: a finding. Nothing in the product changes
+- **No request takes the products that a visitor looked at or has in the basket.** Each was tried on a gateway with the made-up shop of `sample_orders.py`:
+  1. `/v1/recommend` gives a visitor without an order the best sellers of 14 days. `recent`, the latest item IDs from the page, changes nothing in it: it is read only when the stored history cannot be (SPEC §6). A field `basket` is a 400
+  2. `/v1/similar` takes one product, so it answers a product's page and no basket. It knows neither what was looked at before nor a product that nobody bought, which is a 404
+  3. `category` gives such a visitor the best sellers of one category (D306). The plugin for WooCommerce sends it on a category's page and not on a product's, where it would serve too
+  4. Views sent to `/v1/events` under a made-up customer give that customer a list of their own. But they are stored, and they count as purchases among the best sellers and in the gateway's state, since no kind is held (D092, D094). So this is no way
+- **The data** ([table](../bench-results/visits/ceiling.md), `visits.py ceiling`), views, baskets and purchases on one time line. Counted is the period that chooses, the 28 days before the last 28, at `otto` a week. `electronics` holds purchases alone, so `events` of the same vendor, which D261 read for its purchases, stands in for it:
+
+  | set | what it is | terms | first orders, of all orders | their products, of all bought | looked at in the visit before, median | nothing looked at | bought products that this visit had looked at | pages with a product to find | products to find that anybody had bought before |
+  |---|---|---|---:|---:|---:|---:|---:|---:|---:|
+  | `cosmetics` | [Cosmetics](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-cosmetics-shop), REES46 | "You can use this dataset for free. Just mention the source of it" | 64.1% | 58.6% | 5 | 9.6% | 60.9% | 73.1% | 98.4% |
+  | `events` | [Electronics](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-electronics-store), REES46 | the same | 90.1% | 89.9% | 1 | 4.0% | 90.7% | 17.9% | 77.0% |
+  | `retailrocket` | [Retailrocket](https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset) | CC BY-NC-SA 4.0 | 88.5% | 70.1% | 1 | 6.6% | 84.2% | 22.8% | 41.0% |
+  | `marketplace` | [Multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store), REES46 | as `cosmetics` | 37.2% | 34.7% | 2 | 0.2% | 87.6% | 40.7% | 87.7% |
+  | `megamarket` | [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket) | CC BY 4.0 | 22.1% | 17.0% | 0 | 92.1% | 6.2% | 57.7% | 81.5% |
+  | `otto` | [OTTO](https://www.kaggle.com/datasets/otto/recsys-dataset), a department store | CC BY 4.0 | 56.3% | 57.5% | 3 | 8.1% | 76.2% | 56.6% | 69.9% |
+
+- **The ceiling is the last but one column.** Most of what a first order holds was looked at in the same visit. At `events` and `retailrocket` most visitors look at one product and buy it, so only at about every fifth page there is another one to find. At `marketplace`, where an order holds one product too but more pages are opened before it, it is two in five. At `cosmetics` and `otto`, whose orders hold several products, it is more than half
+- **The last column is the ceiling of a build from orders:** a product that nobody has bought is in no list
+- `megamarket` cannot answer the question. Nine first orders in ten have no product looked at in the file: its orders are whole and its views are not
+- The shares of first orders are too high, since a customer from before a file begins counts as new: the files begin 21 to 156 days before the period
+
+## D371 What a visitor without an order is shown from the products they looked at: the plan and its rule, written before any table that compares ways
+- Date: 2026-12-30
+- State: a rule. `tools/bundle/visits.py` holds it as code. So far it has run on right products drawn by lot alone
+- **Sets:** `cosmetics`, `events` and `retailrocket` whole, one visitor in eight of `marketplace` and `otto`. `megamarket` is out, since most of its buyers never look at anything in its file
+- **The moment** is a product's page that a visitor without an order opens, the first time in this visit, in the period and the seven days before their first order. Up to five pages of a visitor and 20,000 visitors of a set are drawn by lot. A visitor counts once, by the mean over their pages. Those who buy nothing have no right product in any way, so they are not asked
+- **The request names** the products of this visit, looked at or put into the basket, the page's own last. No list shows them again
+- **Right** is what the visitor buys in the seven days after the page. What decides is the right ones among ten that they had never looked at. Those that they had are counted in a table of their own
+- **The build learns** once, from what lies before the period. The best sellers follow the purchases up to the page, as the gateway's do
+- **The ways,** the simplest first:
+  1. today's requests: (a) the best sellers of 14 days, (b) those of the category of the page's product, then (a), (c) `/v1/similar` of the page's product, or (a) where the bundle does not hold it. `otto` names no categories, so its (b) is (a)
+  2. the visit as the history: recserve's whole path, by a gateway that reads `recent` where a customer has none ([patch](../bench-results/visits/recent.patch))
+  3. from orders: the rows "bought together" of the last 1, 3 or 10 products joined, one r places before the last counting 1 / (r + 1), a pair by its place, its share or the cosine: 9 settings
+  4. the same from views: pairs looked at in one visit, or looked at and then bought, of 28 days or of all: 36 settings
+  5. the strongest rival, VMIS-kNN on the visits (Kersbergen, Sprangers and Schelter, SIGMOD 2022): 8 settings
+
+  Places that 3 to 5 leave empty go to (b)
+- **The choice** is made on the 28 days before the last 28, at `otto` on the week before the last. 3, 4 and 5 get one setting each for all sets: the highest geometric mean of right products, or the first in the order above within 1% of it. **Then one look at the last 28 days,** at `otto` the last week
+- **Rule for 2 and 3, which take orders alone,** beside the best of (a), (b) and (c) at each set. A way is worth building if at every set it finds at least 10% more with the whole 95% interval above 0. It is refused if at any set the whole interval lies below 0 or if the geometric mean of the changes is under 10%. Anything else is undecided. If both are worth building the better takes it, or 2 if they are within 5%
+- **Rule for views.** The build needs them if 4 or 5 finds at least 20% more than the better of 2 and 3 at every set, with the whole interval above 0: few shops keep their views. If at some sets alone, orders do, and the table says where they fall short
+- **In no rule:** the first four places, a row of WooCommerce, the places that a way fills by itself, and a shelf of the last products looked at
+- **Read before:** the last 28 days' purchases of `cosmetics` but one day (docs/registration/shop-comparison.md) and of `marketplace` (0.6.0), and `retailrocket`'s events of nearly all these weeks, for two counts of best sellers (D107). So (a) is no news there. The periods of `events` lie after its first judged day (D261), and neither they nor `otto` were read. No way that uses views was ever compared here
+- 95% intervals over 10,000 draws of the visitors, each over its own base
+
+## D372 What a visitor without an order is shown from the products they looked at: what the last period says
+- Date: 2026-12-31
+- State: the outcome of D371. Nothing in the product changes
+- **What a build learns from orders is not enough for these visitors. The shop's views are what helps.** Of 100 products shown, those that the visitor buys within seven days and had not looked at before, with the change over the best of today's requests at the set and its 95% interval ([table](../bench-results/visits/last.md), `visits.py last`):
+
+  | set | today | 2, the visit as the history | 3, rows from orders | 4, rows from views | 5, VMIS-kNN on the visits |
+  |---|---:|---|---|---|---|
+  | `cosmetics` | 1.862 | 2.289, +22.9% (+20.3% to +25.5%) | 2.106, +13.1% (+11.6% to +14.6%) | 2.398, +28.8% (+25.7% to +31.8%) | 2.429, +30.4% (+27.2% to +33.6%) |
+  | `events` | 0.672 | 0.577, -14.1% (-21.2% to -6.6%) | 0.698, +3.9% (-3.3% to +11.6%) | 0.945, +40.6% (+30.2% to +52.1%) | 0.955, +42.0% (+31.1% to +54.0%) |
+  | `retailrocket` | 0.283 | 0.250, -11.8% (-37.3% to +20.7%) | 0.269, -4.9% (-22.8% to +17.3%) | 0.634, +124.0% (+86.0% to +177.4%) | 0.586, +107.0% (+71.1% to +157.1%) |
+  | `marketplace` | 0.877 | 0.950, +8.2% (+4.5% to +12.1%) | 0.835, -4.8% (-8.1% to -1.5%) | 1.247, +42.1% (+37.8% to +46.5%) | 1.343, +53.1% (+48.5% to +57.9%) |
+  | `otto` | 0.281 | 0.367, +30.8% (+25.9% to +36.1%) | 0.338, +20.4% (+17.2% to +23.7%) | 1.094, +289.6% (+268.8% to +312.1%) | 1.103, +292.8% (+271.8% to +315.4%) |
+
+- **The rule refuses both ways that take orders alone.** At `events` the whole interval of 2 lies below 0, and at `marketplace` that of 3. The geometric mean of their changes is 5.7% and 5.0%, under the 10% asked for
+- **By the rule the views are not needed at every shop,** since at `cosmetics` 4 and 5 find 4.8% and 6.1% more than the better way from orders, where 20% is asked for. At the other four it is 31.3% to 200.2%. The rule then hands the work to orders, whose ways it refuses. It foresaw no such case, so it builds nothing. Beside today's requests, which it does not ask about, 4 finds 28.8% to 289.6% more, and no set's interval begins below 25.7%
+- **Where orders fall short.** At `events` and `retailrocket` their rows fill 4.0 and 3.3 of ten places, since few orders there hold two products. And a build from orders cannot know 23% and 59% of the products to find (D370)
+- **The simple rows do as well as the rival.** 5 finds 7.6% less to 7.7% more than 4. 4 is the count that `build.py` makes of orders, made of visits
+- **Four weeks of views give most of it:** 1.037 of 100 where all days give 1.105, by the geometric mean of [the choice](../bench-results/visits/choice.md)
+- **Two things need nothing new in the build or the gateway.** The best sellers of the page's category find more than those of the shop, which is what the plugin for WooCommerce shows a visitor on a product's page: 1.502 and 0.876 at `cosmetics`, 0.672 and 0.419 at `events`, 0.283 and 0.214 at `retailrocket`, 0.877 and 0.600 at `marketplace`. And of 100 products in a row of the last ten looked at in the visit, 6 to 19 are then bought. A shop can show such a row by itself
+- **What this cannot say.** The visitors found and bought these products without the shelf, and the shop's own shelves and lists led them to some, which favours rows from views. Whether a shelf sells more only a test on a live shop shows. Visitors who bought nothing are not counted. `marketplace` and `otto` are one visitor in eight, so their tables are thinner than a whole shop's. The files are of 2015 to 2022
+- **Read before,** as D371 says: `cosmetics`, `marketplace` and `retailrocket`. `events` and `otto` were not. `events` alone refuses 2, and at both the views find at least 35% more than orders
+- **The last period was counted twice.** At the first look the lists of a category held products first bought in the period, which no gateway can show. Without them the same settings are chosen and no verdict differs. The first table is the one of commit b1f2d29
+
+## D373 A visitor without an order sees the product's category on a product's page
+- Date: 2026-12-31
+- State: for 0.7.0. Built in `deploy/recserve-shelf.php`
+- **On a product's page the shelf shows a visitor without an order the best sellers of the product's category.** It showed those of the whole shop. A customer with a completed order still sees their own list, of the whole shop. The page of a category, and a shelf that names a `category`, stay as they were
+- Why: of 100 products shown, those that the visitor buys within seven days and had not looked at were 1.502 by the category and 0.876 by the shop at `cosmetics`, 0.672 and 0.419 at `events`, 0.283 and 0.214 at `retailrocket`, 0.877 and 0.600 at `marketplace` ([table](../bench-results/visits/last.md)). At `retailrocket` it may be chance: the interval of the difference holds 0
+- **The server decides who has no order,** when the browser asks for the shelf. The page names the product alone, so it is the same for everybody and a cache may keep it
+- **Of several categories it is the one in WooCommerce's breadcrumb,** which the visitor sees at the top of the page. An owner who chooses another by the filter `woocommerce_breadcrumb_main_term` changes the shelf with it
+- **If the category does not fill a row, the plugin asks once more, for the whole shop,** and shows that row alone. Without this a shop whose bundle has no categories would lose the shelf on every product's page, since the gateway answers 404. A small category would take it from some pages in every shop
+- **A gateway that hangs is waited for once:** the first request ends after a second, and for 30 seconds nobody asks. One that takes 0.8 seconds for each answer holds a page's shelf for 1.65, since WordPress takes no limit below a second for a request
+- Tried in a browser on WordPress 7.2 with WooCommerce 11.4.1 and its theme Ipsum, 30 made-up products in six categories, with and without WP Super Cache 3.1.7 keeping the pages of customers too:
+
+  | who | the product's page | the shelf |
+  |---|---|---|
+  | a visitor, a customer who is logged in without an order, one whose order is not completed | in a category with 13, 9 or 6 products | four of the category |
+  | the same | in `Toys` and `Clothing > Hoodies`, with the second in the breadcrumb | four hoodies |
+  | the same | the only one of its category, one of a category that nobody bought from, one without a category, one with two of its five neighbours sold out | the whole shop's |
+  | the same | any, with a bundle without categories | the whole shop's |
+  | a customer with a completed order | any | their own, as before |
+  | everybody | a shelf with `category=""` or `category="Toys"` | as named |
+
+- Left out: filling the category's row with the whole shop's products, as the study's list did beyond the category's own. A row is then of one kind
+
 ## D390 `compare-bundles` judges by Student's t in place of customers drawn again
 - Date: 2026-12-31
 - State: in for 0.7.0. Changes D123, D156 and D187. The line and [the program](../bench-results/compare-bundles/verdicts.py) were pushed before the first run (9011791), and the line stands as it was

@@ -29,15 +29,20 @@ function recserve_customer($order) {
 	return $order->get_billing_email() ? hash('sha256', strtolower(trim($order->get_billing_email()))) : '';
 }
 
+// A category as the export names it, with those above it.
+function recserve_category($id) {
+	return html_entity_decode(substr(get_term_parents_list($id, 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3), ENT_QUOTES);
+}
+
 // The page holds an empty place, the same for everybody, so that a cache may keep it. The browser then asks for the shelf by POST.
 // On the page of a category the shelf is of that category. category="Clothing > Hoodies" names another, and category="" the whole shop.
-// On the page of a product the browser says which one it is, and the shelf leaves it out.
+// On the page of a product the browser says which one it is, and the shelf leaves it out. A visitor without an order sees what sells best in its category.
 // What stands between [recserve_shelf] and [/recserve_shelf] is given back, or two reviews could hide those between them.
 add_shortcode('recserve_shelf', function ($given, $content = '') {
 	if (!function_exists('WC')) { // switched off, and this plugin not with it, as wp-cli does it
 		return $content;
 	}
-	$category = html_entity_decode($given['category'] ?? (is_product_category() ? substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3) : ''), ENT_QUOTES);
+	$category = isset($given['category']) ? html_entity_decode($given['category'], ENT_QUOTES) : (is_product_category() ? recserve_category(get_queried_object_id()) : null);
 	// WooCommerce's own script keeps the visitor on the page at a click on Add to cart. A block theme's product buttons, which have another, take it out of the head.
 	if (get_option('woocommerce_enable_ajax_add_to_cart') === 'yes') {
 		add_action('wp_footer', fn() => wp_enqueue_script('wc-add-to-cart'));
@@ -47,7 +52,7 @@ add_shortcode('recserve_shelf', function ($given, $content = '') {
 	// too, and is asked for again when the page is back. The address is the page's own, so that a shop in several languages answers in that of the page.
 	return '<div id="' . $id . '" class="woocommerce"></div>' . wp_get_inline_script_tag(
 		'(() => { let asked = 0; const put = shelf => { document.getElementById("' . $id . '").innerHTML = shelf; }; const ask = () => { const mine = ++asked; '
-		. 'fetch("?wc-ajax=recserve_shelf", {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . ', item: ' . (is_product() ? get_queried_object_id() : 0) . '})}).then(r => r.ok ? r.text() : "")'
+		. 'fetch("?wc-ajax=recserve_shelf", {method: "POST", body: new URLSearchParams(' . wp_json_encode(['item' => is_product() ? get_queried_object_id() : 0] + (isset($category) ? ['category' => $category] : []), JSON_HEX_TAG) . ')}).then(r => r.ok ? r.text() : "")'
 		. '.then(shelf => { if (mine === asked) put(shelf); }); }; '
 		. 'addEventListener("pagehide", () => { asked++; put(""); }); addEventListener("pageshow", e => { if (e.persisted) ask(); }); ask(); })();'
 	) . $content;
@@ -75,22 +80,31 @@ add_filter('the_content', function ($html) {
 add_action('wc_ajax_recserve_shelf', function () {
 	// The address of the last order that the shop has completed. Anybody can write another person's into their account or a new order.
 	$orders = is_user_logged_in() ? wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1]) : [];
-	// A gateway that hangs would hold one process of PHP for a second for each shelf. After one that waited in vain nobody asks for 30 seconds. Orders are sent all the same.
-	$got = get_transient('recserve_waited');
-	if (!$got) {
-		$asked = microtime(true);
-		// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
-		$got = recserve_post('/v1/recommend', ['user_id' => ($orders ? recserve_customer($orders[0]) : '') ?: 'visitor', 'k' => 20]
-			+ array_filter(['category' => filter_input(INPUT_POST, 'category')])); // false if somebody sends a list
-		if (isset($got['error']) && microtime(true) - $asked > 0.9) {
-			set_transient('recserve_waited', $got, 30);
+	$customer = $orders ? recserve_customer($orders[0]) : '';
+	$item = (int) filter_input(INPUT_POST, 'item'); // the product of the page; WordPress would take the name product for a request of its own
+	$category = filter_input(INPUT_POST, 'category'); // null if the page names none, false if somebody sends a list
+	// Of a product's categories the one that WooCommerce's breadcrumb shows (D373).
+	$terms = $item && !$customer && $category === null ? wc_get_product_terms($item, 'product_cat', ['orderby' => 'parent', 'order' => 'DESC']) : [];
+	$ask = function ($category) use ($customer, $item, &$got) {
+		// A gateway that hangs would hold one process of PHP for a second for each shelf. After one that waited in vain nobody asks for 30 seconds. Orders are sent all the same.
+		$got = get_transient('recserve_waited');
+		if (!$got) {
+			$asked = microtime(true);
+			// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
+			$got = recserve_post('/v1/recommend', ['user_id' => $customer ?: 'visitor', 'k' => 20] + array_filter(['category' => $category]));
+			if (isset($got['error']) && microtime(true) - $asked > 0.9) {
+				set_transient('recserve_waited', $got, 30);
+			}
 		}
-	}
-	// The product in the language of the page, by the filter of WPML, which Polylang has too. Without either the ID stays.
-	$ids = array_unique(array_map(fn($id) => apply_filters('wpml_object_id', (int) $id, 'product', true), array_column($got['items'] ?? [], 'id')));
-	$ids = array_diff($ids, [(int) filter_input(INPUT_POST, 'item')]); // the page's own; WordPress would take the name product for a request of its own
-	$products = array_filter(array_map('wc_get_product', $ids), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
+		// The product in the language of the page, by the filter of WPML, which Polylang has too. Without either the ID stays.
+		$ids = array_unique(array_map(fn($id) => apply_filters('wpml_object_id', (int) $id, 'product', true), array_column($got['items'] ?? [], 'id')));
+		return array_filter(array_map('wc_get_product', array_diff($ids, [$item])), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
+	};
 	$row = wc_get_default_products_per_row();
+	$products = $ask($terms ? recserve_category(apply_filters('woocommerce_breadcrumb_main_term', $terms[0], $terms)->term_id) : $category);
+	if ($terms && count($products) < $row) { // a small category, or one that the bundle does not know
+		$products = $ask('');
+	}
 	if (count($products) >= $row) {
 		wc_get_template('single-product/up-sells.php', ['upsells' => array_slice($products, 0, $row)]);
 	} elseif (current_user_can('manage_woocommerce')) {
