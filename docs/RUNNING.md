@@ -337,7 +337,7 @@ An item page shows what customers bought, so somebody can still guess a part of 
 - **Where customers buy hundreds of items,** the page of an item with 6 to 20 buyers tells more of one of them than with 0.5.0. At a wholesaler 1.35 of its ten items, on average, were there because of a known buyer's own orders, where it was 0.89. At two retail shops, cut to 2,000 and to 10,000 orders, it was under 0.1, where it had been about 1 or more. Single pages tell far more: a second reader found, at the wholesaler with 2,000 of its orders, one with all ten such items, and one with 7 at the cosmetics shop with all of its orders ([their figures](BENCHMARKS.md#a-second-readers-figures)).
 - **Who compares a page with the one of the week before** sees which items came in. Of those that came in in the week in which a certain person bought the asked item, this person had bought 30% to 61%. Without their orders it would have been 8% to 29%.
 - **Who knows two purchases of a person** can look for the items that go with both. At the wholesaler with 2,000 orders the person had bought 26% of these, and 16% where their orders were not counted.
-- **Who orders under nine addresses** can test dozens of products at once. Four of them order the asked item and all the products in question, and five order the asked item alone. Once a bundle is built from an export with these orders, the item's list holds those of the products that at least one other customer bought with it, and none of the rest. One week is enough. It costs nothing where your export has orders that nobody has paid yet, as with cash on delivery.
+- **Who orders under nine addresses** can test dozens of products at once. Four of them order the asked item and all the products in question, and five order the asked item alone. Once a bundle is built from an export with these orders, the item's list holds those of the products that at least one other customer bought with it, and none of the rest. One week is enough. It costs nothing where your export has orders that nobody has paid yet, as with cash on delivery. A [round without an export](#a-round-without-an-export) has them also if you have cancelled them since.
 - **The best sellers of a small shop** can tell which products were bought together of late, though not by whom. They follow each order that you send, so the products of one order may come together onto many pages, also of items that have nothing to do with them.
 
 The products that you leave out of the list for sale, as said above, are on none of these pages.
@@ -642,6 +642,7 @@ docker compose up -d
   { echo item_id; sed -nE 's/^([0-9]+),("([^"]|"")*"|[^",]*),1,.*/\1/p' wc-product-export.csv; } > for-sale.csv
   bash weekly.sh orders.csv --for-sale for-sale.csv --timezone Europe/Berlin
   ```
+  If you [keep products out](SHOPS.md#products-that-people-keep-to-themselves), leave that line of `awk` above them, let it write `kept.csv`, and write `kept.csv` for `wc-product-export.csv` in the first of the two. Otherwise these products are back.
   A 0.5.0 gateway knows no categories, so the plugin's shelf stays empty on their pages.
 
 ## From 0.6.0 to 0.7.0
@@ -874,7 +875,7 @@ docker rmi $(docker images -q 'ghcr.io/shyanorn/recserve-*')
 rm -r day1 week-*/                  # the split orders and the bundles
 ```
 
-Your exports, `weekly.log` and `.env` are left, and for Shopify the directories `in-<time>`. All but `.env` name customers.
+Your exports, `weekly.log` and `.env` are left, and for Shopify `shelf.key` and the directories `in-<time>`. All but `.env` and `shelf.key` name customers.
 
 ## Limits in detail
 
