@@ -283,6 +283,8 @@ The own items still come first with `"auto"`, and since every `score` is then on
 
 **Leave out what nobody buys twice,** such as a coffee grinder, on the page that shows these items: `own` does not know which goods last, and neither does the bundle. Take them from your shop's categories and send their IDs in `exclude`.
 
+**`"auto"` also shows what a customer bought days ago, even on the same day,** if people buy it again: it does not wait until something is used up. If that looks wrong on your page, send in `exclude` what the customer bought in the last days too, as many days as your goods last.
+
 Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out. Send each with the time your export will give it: the event and the export's row are then one purchase, and two if the times differ by a millisecond (D094).
 
 On a wholesale shop, offline, 5 of 10 own places made the answered items that the customer bought within the week 2.74 times as many and kept 0.57 of the hits on new items ([BENCHMARKS](BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)). The customers may have bought them without being shown them, so test it on yours. Let every request of the shelf ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
@@ -790,6 +792,19 @@ Prometheus asks only the gateways that `deploy/prometheus/prometheus.yml` names,
 | `ValkeyEvictingKeys` | Valkey has evicted a key since it was started. Customers whose histories went are strangers and are offered what they have bought | Valkey's `maxmemory` ([Kafka and Valkey](#kafka-and-valkey)): raise `VALKEY_MEMORY` and run `docker compose up -d`. The alert ends within a minute, and the histories are still missing: [replay](#replaying-the-histories-after-valkey-loses-writes) with `--to-earliest` in place of `--to-datetime` and its time, and restart the gateways, which write their `-preload` files again |
 
 With ingest stopped `/v1/events` still answers 202, since Kafka has the events, and no answer is degraded; the histories stand still until ingest runs again and applies what waited. `IngestNotApplying` counts over all partitions. It does not see one partition that stands still while others move: the customers whose events go to that partition then keep an old history. `kafka-consumer-groups.sh --describe --group ingest`, as in [Replaying the histories](#replaying-the-histories-after-valkey-loses-writes), shows each partition's lag. It also fires on a gateway without `-kafka-brokers`, which stores the events itself and has no ingest: leave the rule out there.
+
+## Taking it away
+
+Take the shelf off your pages first, and the round out of cron. Then, in the directory of `.env`:
+
+```bash
+docker compose down -v --rmi all    # with a compose.yaml: the containers, the volumes with every purchase, and the images
+docker rm -f recserve               # with README.md's docker run
+docker rmi $(docker images -q 'ghcr.io/shyanorn/recserve-*')
+rm -r day1 week-*/                  # the split orders and the bundles
+```
+
+Your exports, `weekly.log` and `.env` are left, and for Shopify the directories `in-<time>`. All but `.env` name customers.
 
 ## Limits in detail
 
