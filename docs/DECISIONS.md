@@ -4577,3 +4577,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The rule of seven would have to stand before any of this** ([ways.md](../bench-results/baskets/ways.md)): a neighbours' score is made of what single customers bought, and a customer with common items alone can still have one neighbour far nearer than the rest
 - **README.md stays as it is.** It names the rivals after one more count, by the released code, with the customers whom D382 left for it and a second program by somebody who had no part in this. What it could say by these tables: "Beside TIFU-KNN and UP-CF, two open methods for customers who buy again, recserve finds 2.4% to 15.3% more right items of ten at five shops. At a grocery, Ta-Feng, both find more new items than recserve, which has 10% to 15% fewer."
 - All of these days had been read before, and X5's shops, the marketplaces' and Ta-Feng had judged 0.6.0
+
+## D385 The shelf to buy again keeps its order: the score of "auto" is taken and is out, because of a supermarket
+- Date: 2026-12-31
+- State: D383's rule on its table ([shelf.md](../bench-results/baskets/shelf.md)). `"own":5` goes on putting first what the customer bought most often
+- **The choice:** in the days before, (a), the score of `"own":"auto"`, gains 8.4% on the mean of the seven sources, and (b), list c with one pair of h and p, 7.6%. (b) is not one point ahead, so (a) is taken
+- **The judged days:** (a) gains 5.4% on the mean (4.7% to 6.1%), 14% to 27% at Ta-Feng, `uci` and `cosmetics`. It finds fewer for certain in four of the 17 cells, where none is allowed: X5 whole -16.5%, its small shops -4.1%, small shops of `uci` -8.7%, and `marketplace` with 10 to 49 customers who bought again -1.1%. So it is out, and the time of an answer was not measured
+- **Why X5 falls:** the general values of D383 were a poor choice, and the program does what D383 says. An item with fewer than seven customers has 0 for every feature. For `item_age` that means first sold today, and at X5 the weights of the judged days put new items first. Looked at afterwards in one of the ten shops, by a script that is not kept: such items are 3.5% of what customers had and 29.3% of the first five. Its weight for `item_age` is -0.233, and -0.046 in the days before, where they are 2.7% of the first five. The other three cells were not looked into
+- **Nothing is rescued by it:**
+  1. With every item read (a) finds 2.0042 at X5 for today's 1.9215. But at `megamarket` it finds 0.2373 for 0.2418, and it would tell of single customers what D420 closes
+  2. (b) is above today at five of the seven sources and was not taken. In X5's small shops it finds 1.2% fewer, 1.8942 for 1.9164, and its interval was not counted
+- Another order, or other general values, would be a new plan, written first and judged on customers whom nobody has read. None is begun
+- `score` of an own item stays the number of its purchases, and no document changes
+- **The tests** in `test_baskets.py` count (b) and today's order again in plain loops, hold (a) to the replay of `"auto"` where every item is read, and hold the rule to made-up tables. Twelve faults were planted, among them eight customers in place of seven, sales of 28 days, a source that teaches itself, and the choice made on the judged days. Three went unseen at first, and the tests now fail for each
