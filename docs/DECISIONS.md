@@ -4041,10 +4041,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision:
   1. `weekly.sh` with no CSV reads the purchases with `ingest -purchases MS`, in the image of ingest, which has the Kafka client and stands in the network of compose already. It is `Tail` of `internal/events` up to the ends that it lists at its start, so that it knows whether it has read all. Kafka's own console consumer needs no code, but it ends by a time limit, with the same status whether it is through or not. It took 10.7 s for 1,000,000 events and 26 s for 10,000,000, and this takes 2.9 s and 33 s
   2. `split --since MS` puts them after the rows of the last round's files and goes on as with an export. So everything after the split is as it was
-  3. The new files keep what only an export brings: the items that its list for sale left out (`ids` in `Shop.left-out.json`), its categories, names and the list's checksum. Without the first, a fee that the list had left out came back into the bundle with its next purchase
+  3. The new files keep what only an export brings: its list for sale (`listed` in `Shop.left-out.json`, D430), its categories, names and the list's checksum. Without the first, a fee that the list had left out came back into the bundle with its next purchase
   4. Purchases are events of the kind `purchase` alone. Until now nothing read the kind (D094), and a history still counts every kind
   5. `--last` compares nothing here, since the last files are part of the new ones
-  6. No list for sale goes with such a round. One that is a week older than the purchases would take out what is new
+  6. No list for sale goes with such a round. That of the last export holds on, and what is new waits for the next one (D430)
 - Checked on `uci` and five parts of X5, four rounds each ([record](../bench-results/weekly/events.md)): with the same orders in both, the three files are the same to the byte in each of the 24 rounds, and so is the bundle in each of the nine pairs that were built. `scripts/readme-images.sh` holds it on the images, through the gateway and Kafka
 - What it leaves out: sending again what the plugin could not send, and telling made-up purchases from real ones. The report gives the purchases a week beside those of the export, and the next export is free of them
 
@@ -4067,7 +4067,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **An event that no row can hold** is left out and counted: one without a customer or an item, or with a time over 30 days before E. The gateway takes a time in 1980, and Kafka keeps it for two years, so to refuse it as in an export would stop each round until the next one
 - Seen on compose with a made-up shop of 20 orders a day in Melbourne: with `--timezone Australia/Melbourne` the bundle was that of the export (038860b41146). With `--timezone UTC` the round said 11 hours, without a zone it said that `Shop.exported` is missing, with a new Kafka volume it found 0 of 320 lines, and with records deleted it said so. Each time the old bundle went on. A round killed in the split, and then run again, gave the bundle of the export
 - Limits: if Kafka lost data within those 7 days the round may stop though all since E is there, and one export mends it. A loss after E of a part of the events, as after a gateway was down for hours, is seen by the days without an order alone (D300)
-- Amended 2026-12-31: the messages of the round name WooCommerce's three statuses. An export without `Processing` lacks the orders of the last days, and they came as events before its end, so no round without an export takes them. Orders that are `On hold` are in the export and not yet among the events, which counts against the half
+- Amended 2026-12-31: the messages of the round name WooCommerce's two statuses of a paid order. An export without `Processing` lacks the orders of the last days, and they came as events before its end, so no round without an export takes them. Orders that are `On hold` are in no export any more (D172) and are sent once they are paid. In an older export they count against the half
 
 ## D322 A round from events stops if the shop sends no more
 - Date: 2026-12-27
@@ -4086,7 +4086,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - After one to four weeks 8.1 to 8.7 of ten items are the same as from an export. A week more of orders alone changes more: 4.2 to 7.0 are the same. The right items stay level: 0.770 a customer from exports and 0.775 from events over UCI's four rounds, 0.293 and 0.295 over the five parts of X5
 - The next lines are of UCI alone, since X5's orders span four months
 - After 13 weeks there are 6% fewer right items than with an export, and after 26 weeks 10%
-- Items that are new since the export have no name and no category, so they are on no page of a category: 2% of the purchases after four weeks, 11% after 13 and 21% after 26. That comes first, so it sets the four weeks
+- Items that are new since the export have no name and no category, and with a list for sale they wait for the next one (D430): 2% of the purchases after four weeks, 11% after 13 and 21% after 26. That comes first, so it sets the four weeks
 - An export after four weeks of events passes `--last` with 2% and with 10% of the orders sent back
 
 ## D324 A start writes the preload files to Valkey beside its other work
@@ -4639,8 +4639,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-30
 - State: in for 0.7.0. Amends D302, D308 and D320
 - Problem, found where the round without an export meets the small shops: the split kept the name and the categories of an item only if it had sold by the export. An item of the list that sold for the first time in the weeks after it was recommended without a name in the report and stood on no category's page, though the last list has both. In a made-up shop with 1,400 items, of which it sells about 20 a week, 7 of 18 purchases in the first week were of such items and 29 of 74 after four ([record](../bench-results/weekly/whole.md#seven-weeks-in-three-shops)). At UCI, a wholesaler by which D323 was counted, it was 2%. The bundle was then another one than that of an export with the same orders and the same list, by `categories.json` alone
-- Decision: `Shop.categories.json` and `Shop.names.tsv` hold every item of the list for sale. The build takes of each category the items that have sold, as before, so the bundle of a round with an export is the same to the byte. The report counts as `new since, without a name or a category` only items that the last list does not name
-- What stays: an item that went on sale after the last list has neither until the next export
+- Decision: `Shop.categories.json` and `Shop.names.tsv` hold every item of the list for sale. The build takes of each category the items that have sold, as before, so the bundle of a round with an export is the same to the byte. In a shop without a list the report counts as `new since, without a name or a category` the items that have none
+- What stays: an item that went on sale after the last list waits for the next export (D430)
 
 ## D358 One way to 0.7.0, from 0.6.0 and from 0.5.0
 - Date: 2026-12-30
@@ -4972,7 +4972,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - `category` needs no signature. Without one the answer hangs on it alone and is that category's best sellers. The product whose page it is does not go to the gateway
 - **A signature does not run out.** Whoever gets hold of a signed list can send it again for as long as the key is the same. The list itself says in plain text what was bought, so all they gain are the products that go with it
 - **Who can still learn it:** whoever has the key, which is staff who may edit or export the theme's code, and apps with `read_themes`; and whoever buys such a product and pays, also if they send it back. The second is so for the WooCommerce plugin too (D313)
-- The signature closes this route and not the cause. `/v1/similar` names the same products, and is not part of this decision
+- The signature closes this route and not the cause. `/v1/recommend` still goes by it (D417), and `/v1/similar` no longer does (D415)
 
 ## D412 On Shopify an order counts for the shelf once it is paid
 - Date: 2026-12-31
@@ -5079,3 +5079,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - Who has bought other things besides is shown less of it. That was not counted here
 - docs/SHOPS.md has the way out in a section of its own, with a line of awk for WooCommerce that takes the products out by their numbers. It leaves the other lines of the export as they are, since 0.6.0 reads the names and categories there, and stops without a list if a number is not in the export. The line for 0.5.0 reads the second column as `Published`, which is `Name` in the export that 0.6.0 asks for
 - Next, and not in 0.6.0: a study of what `/v1/recommend` loses if a pair counts only with several customers behind it
+
+## D430 A round without an export takes only items that the last list for sale has
+- Date: 2026-12-31
+- State: in for 0.7.0. Amends D320, D323 and D357
+- Problem, found where the round without an export meets the products that people keep to themselves (D417): the split remembered the items whose rows the last list for sale had left out. A product that the shop keeps off the list and that nobody had bought by the last export has no such row. Its first purchase came as an event and took it into the bundle, where it stood on shelves and beside others, without a word
+- Decision: `Shop.left-out.json` holds the items that the list for sale has, in place of those that it left out, and a round from events takes no others. The report counts the purchases that wait
+- **Nothing tells a product kept out from a new one,** since the line of docs/SHOPS.md takes it out of the export of the products, and there a new one is missing too. So a new product waits for the next export. At UCI that is 2% of the purchases after four weeks (D323). Before, they were recommended without a name, on no page of a category
+- A shop that gives no list keeps nothing out, and there a new item is in at its first purchase, as before
+- The next export's list then has items without a row in the last round's files, though they sold. They are no sign of an old list, so D225's note counts only rows from before the end of the last export
+- Held: `test_rounds_from_events` has a product that the list does not have and that sells only after the export
