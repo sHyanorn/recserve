@@ -17,6 +17,8 @@ recserve recommends items to your shop's customers from the shop's own orders. Y
 | Grocery (orders used before), four weeks | 9.77 | own list, 9.42 | +3.7% (+2.8% to +4.7%) | 3.4 |
 | Grocery (orders used before), new items | 2.65 | BM25, 3.19 | -17% (-19% to -14%) | 2.24 |
 
+The intervals are for other customers of the same shops and weeks. In other months and at other shops the lead can differ by more, so [ask on your own orders](tools/bundle/README.md#which-bundle-to-serve).
+
 The weighed BM25 has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list, the best of three, ranks what the customer buys most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written beforehand.
 
 **Where a simple method is ahead for certain:** at the supermarket BM25 for new items, also for customers with several orders alone (0.4% each), and the own list for customers with several orders (0.2%). In small shops where 1 to 9 customers bought again recserve finds 1.6% fewer right items than the [simple list](#your-own-data), and of new items 18% fewer than the best sellers and 13% fewer than the weighed BM25, the mean of two marketplaces. At one of them, `marketplace`, recserve is ahead of that BM25 and level with the best sellers. At the other, `megamarket`, it finds fewer right items than the simple list at every size: 5.2% with 1 to 9 customers who bought again, 2.6% with 10 to 49 and 1.1% with 50 or more.
