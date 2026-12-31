@@ -5225,7 +5225,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D432 On a product's page a customer of whose purchases nothing is read sees what a visitor sees there
 - Date: 2026-12-31
-- State: in for 0.7.0, on Shopify. Amends D443
+- State: in for 0.7.0, for Shopify. Amends D443
 - Problem, found where D443 meets D420: on the page of a product somebody without purchases sees what goes with the product, and a customer sees their own list. Of a customer who bought only what fewer than seven customers did nothing is read, and their own list is the best sellers of the whole shop. So their first order took the page's row away. In a made-up shop of 1,000 customers with many products of few buyers that was so for 436 of the 894 who had bought within a year. Of the 1,744 products in their rows 39 were of the category of the product on the page, where a visitor saw 1,744 ([table](../bench-results/shelf/seven.md))
 - Decision: `/v1/shelf` with an `item` gives such a customer the 20 items of `/v1/similar`, as a visitor, without what they bought. It tells nothing new, since everybody can see the page of a product
 - A customer of whom something is read keeps their own list, as D443 says
@@ -5239,6 +5239,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Not known: how many items of a real shop it concerns. The four sets of D441 have one category for an item, and there nothing changes but the scores of an item alone in it
 - A category with two or three items still goes before a larger one, as D441 says
 - Test: `TestProperty14Similar` compares with a plain reading that says the same, and failed without the change
+
+## D434 On WooCommerce too a customer of whose purchases nothing is read sees what a visitor sees on a product's page
+- Date: 2026-12-31
+- State: in for 0.7.0. Amends D442, for the reason of D432
+- **The plugin sees it by `coverage`.** If the answer to a customer's request on a product's page has none, it goes the way of a visitor (D442) and takes out what the customer bought, by WooCommerce's `wc_customer_bought_product`. The gateway needs no field for it, and with one of 0.6.0 nothing changes for a customer whom it knows
+- **It costs such a customer one request more,** and two to four where the bundle does not know the product. If too little time is left for them, or too few products, the shelf holds the customer's own list, as before
+- Alternative: a field `item` in `/v1/recommend`, as `/v1/shelf` has. It saves the request and is one more thing in the API, which a page of one's own would not need
+- Tried on WordPress 7.2 with WooCommerce 11.4.2, 300 products in 12 kinds, by the request that the page's script sends:
+
+  | who | on a product's page | requests |
+  |---|---|---|
+  | a visitor, a customer without an order | what goes with it | 1, or 2 if the bundle does not know it |
+  | a customer who bought one product that few others did | the same, without what they bought | 2, or 3 |
+  | the same, a gateway that takes 0.15 or 0.3 seconds | the same, after 0.4 to 1.05 seconds | 2, or 3 |
+  | the same, a gateway that takes 0.7 seconds | their own list, after 0.8 seconds | 1 |
+  | the same, no gateway | none | |
+  | the same, with a gateway of 0.6.0 | their own list | 1 |
+  | a customer with purchases that are read | their own list | 1 |
+- No test is new, since CI reads the plugin's syntax alone (D315)
 
 ## D440 The best sellers of a category take a product of the last 14 days only from five customers on, and the end of the list keeps no such number
 - Date: 2026-12-31
