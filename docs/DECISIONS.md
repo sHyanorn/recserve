@@ -5244,7 +5244,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-31
 - State: in for 0.7.0. Amends D442, for the reason of D432
 - **The plugin sees it by `coverage`.** If the answer to a customer's request on a product's page has none, it goes the way of a visitor (D442) and takes out what the customer bought, by WooCommerce's `wc_customer_bought_product`. The gateway needs no field for it, and with one of 0.6.0 nothing changes for a customer whom it knows
-- **It costs such a customer one request more,** and two to four where the bundle does not know the product. If too little time is left for them, or too few products, the shelf holds the customer's own list, as before
+- **It costs such a customer one request more,** and two or three where the bundle does not know the product. If too little time is left for them, or too few products, the shelf holds the customer's own list, as before
 - Alternative: a field `item` in `/v1/recommend`, as `/v1/shelf` has. It saves the request and is one more thing in the API, which a page of one's own would not need
 - Tried on WordPress 7.2 with WooCommerce 11.4.2, 300 products in 12 kinds, by the request that the page's script sends:
 

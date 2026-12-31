@@ -658,7 +658,7 @@ docker compose up -d
 
 ## From 0.6.0 to 0.7.0
 
-A 0.7.0 gateway serves the bundle that you have. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.7.0. In a small shop its lists of new items are others ([more](#items-to-buy-again)).
+A 0.7.0 gateway serves the bundle that you have. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.7.0. In a small shop its lists of new items are others ([more](#items-to-buy-again)). Two things change at once with the gateway, whatever the bundle: an [item page](#item-pages) fills up from the item's category, and a customer's list reads only what at least seven customers bought.
 
 With Valkey nothing has to be loaded again. A gateway without it, as SHOPS.md and `docker run` start one, forgets at its start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it.
 
