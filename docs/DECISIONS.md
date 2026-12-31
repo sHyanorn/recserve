@@ -4875,6 +4875,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. The replay takes the bundle's encoder and the sums of ONNX Runtime, for two items whose scores differ in the last digit alone
 - **Names as codes** ([table](../bench-results/new-items/room-codes.md)): with codes for names the column gains +3.4% (+2.1% to +4.6%) at `uci`, and +4.8% (+3.5% to +6.1%) with words. That is 70% of the gain, so this line holds
 
+## D367 On the 0.7.0 that will be released the column still brings 2.1%, so the check is opened
+- Date: 2026-12-31
+- State: a result by the line of D366. Nothing of the check but its shape was read when this was written. The table is `bench-results/new-items/room-again.md`
+- **Every line holds, the first by a tenth of a point.** Beside them stand the same figures on the 0.7.0 that read whole histories (D365)
+
+  | Line | on the released 0.7.0 | D365 | asked for |
+  |---|---|---|---|
+  | the mean of five shops | +2.1% (+1.4% to +2.8%) | +2.2% (+1.6% to +2.9%) | 2%, the interval above 0 |
+  | `uci` | +4.5% (+3.2% to +5.8%) | +4.8% (+3.5% to +6.1%) | 2% |
+  | over the strongest simple method, the mean of five | +26.6% (+24.2% to +29.3%) | +27.0% (+24.5% to +29.6%) | above 0 |
+  | 24 small shops together | +14.5% (+12.3% to +16.7%) | +17.9% (+15.3% to +20.5%) | no loss of 1% for certain |
+  | a loss of 1% for certain, in 24 groups | nowhere | nowhere | nowhere |
+
+- **It is no second proof of the gain.** The shops, the weeks and the orders are those of D365, so chance that helped there helps here. What it shows is that the rule of seven takes next to nothing from the column. The check is there for the proof
+- **The shops:** `electronics` +4.8%, X5 +1.6%, `cosmetics` +1.3%, each with the interval above 0, and `jewelry` -1.7% (-4.3% to +1.0%), 13 right items fewer of 753. `pakistan`, in no line of the rule, has +10.4% (+8.9% to +11.9%)
+- **It does not make up for the rule of seven where that rule takes most.** Where the history holds an item that at most two others had bought, the gain is +3.4% (-2.3% to +9.7%) at `uci` against +4.8% where all had more than five other buyers, +7.9% (+3.0% to +13.1%) against +4.3% at `electronics`, +0.9% against +1.4% at `cosmetics`, +2.4% against +1.7% at X5, and -3.2% (-7.1% to +0.9%) against +0.9% at `jewelry`. The intervals overlap at each of the five. At the small shops it is +16.1% (+13.7% to +18.6%) against +2.0% (-1.3% to +5.7%), but nine in ten of their requests are of the first kind
+- **New items stay few:** of 100 requests 0.43 find an item at `uci` that nobody had bought, 0.08 at `cosmetics`, and next to none at `electronics`, X5 and `jewelry`
+- **Next:** names as codes hold too (D366), so the check of D364 is asked, once, of this 0.7.0 and the same with the column
+
 ## D370 A visitor without an order: what a page can ask for today, and what six data sets say was looked at before the first order
 - Date: 2026-12-31
 - State: a finding. Nothing in the product changes
