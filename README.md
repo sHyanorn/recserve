@@ -29,7 +29,7 @@ The weighed BM25 has [recent purchases and sales weighed more](bench-results/par
 
 **Take [Gorse](https://github.com/gorse-io/gorse) instead** for a system that trains itself, reads items' texts and images, and has a dashboard.
 
-**Do your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** They can show everybody what else the few buyers of an item bought. 0.6.0 ends that: change the gateway, then clear your cached pages. Until you can, [take it off your pages](docs/RUNNING.md#item-pages).
+**Do your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** They can show everybody what else the few buyers of an item bought. From 0.6.0 on at least five customers stand behind that, though not behind each best seller on a small shop's page: change the gateway, then clear your cached pages. Until you can, [take it off your pages](docs/RUNNING.md#item-pages).
 
 **If your pages ask `/v1/recommend` for a customer, that customer can learn what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought, though no name. No version mends this yet. If you sell what people keep to themselves, [leave those products out](docs/SHOPS.md#products-that-people-keep-to-themselves) of the list for sale, each week.
 
