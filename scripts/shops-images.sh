@@ -9,14 +9,15 @@
 # Then the shop deletes 8 of its 31 products: week.sh stops, and goes through with
 # --whole-list on its two lines. Before that round the shop moves from 0.5.0 to
 # 0.6.0 and on to 0.7.0 by docs/RUNNING.md, and must run the gateway of each and
-# nothing else. All versions are this tree's images.
-# Nothing else may use ports 8080 and 8081.
+# nothing else. All versions are this tree's images. Last it takes the
+# compose.yaml with Kafka and Valkey, and must serve the bundle that it had.
+# Nothing else may use compose's ports.
 # usage: scripts/shops-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/shops-images.sh TAG}
 root=$(cd "$(dirname "$0")/.." && pwd)
 page=$root/docs/SHOPS.md
-for name in gateway bundle; do
+for name in gateway ingest bundle; do
   for version in "$(sed -n 's/^echo "TAG=\(.*\)" > .env$/\1/p' "$page")" 0.5.0 0.6.0 0.7.0; do
     docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:$version"
   done
@@ -26,7 +27,7 @@ cleanup() {
   status=$?
   for compose in "$dir"/*/compose.yaml; do
     [ $status = 0 ] || docker compose -f "$compose" logs --no-color --tail 50
-    docker compose -f "$compose" down
+    docker compose -f "$compose" down -v
   done
   rm -r "$dir"
 }
@@ -67,5 +68,9 @@ for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|ton
   bash week.sh
   gone=$(sed -n 's/^BUNDLE=//p' .env)
   [ "$gone" != "$bundle" ] && ! grep -qxE '(thing-|1)0[0-7]' "$gone/items.ids" || fail "$gone is served, and want a new bundle without the products deleted"
-  docker compose down
+  # The way to Kafka and Valkey, which needs none of the shop's files but .env.
+  "$root/scripts/readme-check.sh" "$page" 'Three weeks of four without an export'
+  [[ $(curl -fs localhost:8080/metrics) = *"model_version=\"${gone##*/}\""* && $(docker compose ps --services | sort | xargs) = "gateway ingest kafka valkey" ]] ||
+    fail "with Kafka the shop does not serve $gone, or runs $(docker compose ps --services | xargs)"
+  docker compose down -v
 done

@@ -440,7 +440,11 @@ A wrong address looks like a broker that is down, so it shows in the same places
 
 ## Kafka and Valkey in Docker
 
-[deploy/compose.yaml](../deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the released images, with the [production settings](#production-settings), and needs no other file of this repository. In the directory of [README.md](../README.md#your-own-data), with the `day1` that `split` and `build` made there and no other container on ports 8080 and 8081 (`docker rm -f recserve`):
+[deploy/compose.yaml](../deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the released images, with the [production settings](#production-settings), and needs no other file of this repository.
+
+**If your directory has a `.env`,** as with the `compose.yaml` of SHOPS.md or after a round of `weekly.sh`, keep it and go by [these commands](SHOPS.md#three-weeks-of-four-without-an-export). If you have no `compose.yaml` yet, `docker rm -f recserve` stands for the first of them.
+
+Without a `.env`, in the directory of [README.md](../README.md#your-own-data), with the `day1` that `split` and `build` made there and no other container on ports 8080 and 8081 (`docker rm -f recserve`):
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/compose.yaml
