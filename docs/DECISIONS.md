@@ -5490,3 +5490,42 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - **Point 4 is now three cases,** each asked 3, 7, 14 and 21 days after the export: one test order, the last ten orders that the shop had, and all of the last 24 hours. In each 1, by the ages 3 and 7, and 2 have to hold. `five since` is expected to fail the second and the third
   - **Between two rules that break nothing** the one is taken that gains more with nothing sent, over the ages 1, 3, 5 and 7, as the mean over the kinds and both measures, if that is so for certain. If it is not, it is `half full`
   - `between.py` now has SHA-256 5467034d0d103eebde2461464fa174c732b70ed81b514ebad38bc7f20bc381c4
+
+## D464 The 14 days go on ending at the request, also at a shop that sends no purchases
+- Date: 2026-12-31
+- State: settled by D463's line. Nothing of the product is changed by it
+- Decision: the gateway counts its 14 days back from the request, as in 0.7.0, and no rule moves them back to the export. Each of the five rules breaks D463's line, and then nothing goes in
+- **What such a shop loses,** new ones without `own`, right of 100 shown, ten products (bench-results/between/lose.md, with the other days and the intervals):
+
+  | shop | 7 days after the export: nothing sent | all sent | loss | 14 days after: nothing sent | all sent | loss | best sellers of that day |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | Online Retail II | 7.36 | 7.86 | 6% | 5.17 | 6.98 | 26% | 4.59 |
+  | electronics | 0.44 | 0.68 | 36% | 0.38 | 0.65 | 42% | 0.51 |
+  | cosmetics | 2.67 | 3.34 | 20% | 2.28 | 3.29 | 31% | 2.71 |
+  | Ta-Feng | 1.24 | 1.59 | 22% | 1.06 | 1.67 | 36% | 1.73 |
+  | Online Retail II, 2,000 orders | 5.43 | 5.91 | 8% | 4.46 | 5.19 | 14% | 3.64 |
+  | electronics, 2,000 orders | 0.36 | 0.40 | 8% | 0.31 | 0.38 | 18% | 0.38 |
+  | cosmetics, 2,000 orders | 2.33 | 2.58 | 10% | 1.74 | 2.62 | 34% | 2.79 |
+
+- **Where it comes from.** By the new ones it is mostly the sales of the last days that the ranker reads of each item, and at Online Retail II and the electronics shop the list of best sellers too. With `"own":"auto"` most of the loss at the electronics shop, and half of it at the cosmetics shop, is the customer's own purchases that never came. No window brings these back
+- **From which day on the best sellers of the day find more** new ones, there and on each later day up to the 14th (bench-results/between/days.md): the electronics shop from the 5th, the cosmetics shop and Ta-Feng from the 3rd, the small electronics shops from the 6th. That is certain from the 7th day on, the 8th, the 3rd and the 7th, but for the 10th day at Ta-Feng. At the small cosmetics shops they find more on the day of the export already, with every purchase sent too. At Online Retail II they never do, and with `"own":"auto"` at none of the seven
+- **The way.** By the earlier half of the bundles `window` alone gains 7.5% over 0.7.0, and no other way is certainly better: with the item's age as well it gains 0.2% more (-0.1% to +0.5%), with the customer's weights 0.0%. So `window` was judged. The item's age alone gains 0.4%, the weights alone nothing (bench-results/between/rules.md)
+- **The line, by the later half** (the same file). The change against 0.7.0 as the mean over the seven kinds, new ones without `own` / all with `"own":"auto"`:
+
+  | | `five since` | `newest` | `fifth last` | `half` | `half full` |
+  |---|---:|---:|---:|---:|---:|
+  | nothing sent, 1 to 7 days | +5.0% / +2.9% | +5.0% / +2.9% | +5.0% / +2.9% | +5.0% / +2.9% | +0.5% / +0.2% |
+  | nothing sent, 14 days | +15.5% / +9.8% | +15.5% / +9.8% | +15.5% / +9.6% | +15.5% / +9.8% | +15.5% / +9.8% |
+  | one test order, 14 days | +14.6% / +9.3% | +0.6% / +0.1% | +14.5% / +9.2% | +14.6% / +9.3% | +14.6% / +9.3% |
+  | ten orders, 14 days | +0.5% / -0.1% | +1.0% / +0.6% | +0.7% / -0.1% | +13.4% / +8.5% | +13.4% / +8.5% |
+  | the last day sent, 14 days | +0.5% / +0.1% | -0.3% / -0.1% | +0.5% / +0.1% | +0.9% / +0.8% | +0.9% / +0.8% |
+  | 20% of the orders sent | +0.4% / +0.1% | +0.2% / +0.2% | +1.0% / +0.4% | +2.6% / +1.8% | +1.5% / +1.1% |
+  | points of the line that it breaks | 2, 4 | 2, 4 | 2, 4 | 2, 3, 4, 5 | 2, 4, 5 |
+
+  - **Point 2 falls at Ta-Feng for each of them:** 14 days after the export, with nothing sent, 26% fewer new ones (-38% to -13%), and by all four of its bundles 11.5% fewer (-21% to -1%). With `"own":"auto"` it gains 8%
+  - **Point 4:** one test order ends what `newest` gives, and ten orders what `five since` and `fifth last` do. `half` and `half full` stand up to ten orders, but where the last whole day was sent they lose 30% of the new ones at Ta-Feng, and 6.5% of all at the electronics shop with `"own":"auto"`
+  - **Point 5:** with a fifth of the orders sent `half` and `half full` lose 13% and 11% of the new ones at Ta-Feng
+- **Why at Ta-Feng.** Its exports of the later half are of 18 and 25 January 2001, and the lunar New Year was on the 24th. Of the 50 items that sold best before the export 10 and 8 were still among the 50 two weeks later, and at Online Retail II 22 to 38. An empty window does less harm there than one full of what sold before the holiday. It can come in the first week too: the export of 25 January loses 13% over the days 1 to 7, and Online Retail II's of 15 April 2011, nine days before Easter, 15% (bench-results/between/by-export.md). These were looked at after the result, so they explain and prove nothing
+- **What would bring more than any of the rules:** the purchases themselves, or a new export. At 14 days `window` finds 6.44 at Online Retail II and 2.85 at the cosmetics shop, and with all purchases it is 6.98 and 3.29
+- **By a replay** that gives 10,076 of 10,076 lists of bin/gateway item by item, at seven of the shops, the scores at most 4e-15 apart (bench-results/between/gateway.txt)
+- **What it does not say.** All these weeks had been read before, the halves of the cosmetics shop and Ta-Feng share weeks, and Ta-Feng has four exports, all within two months around one New Year. A line that asked only for the mean of the seven kinds with nothing sent would have let four of the five rules in at any age, and `half full` from 14 days on. It was not the line, and another one needs weeks that no question has read
