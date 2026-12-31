@@ -40,7 +40,7 @@ type ShelfRequest struct {
 	Signature string  `json:"signature,omitempty"`
 	Category  *string `json:"category,omitempty"`
 	// Item is the one whose page the shelf is on. It needs no signature, since
-	// it counts only for somebody without purchases (D443).
+	// it counts only if nothing is read of the purchases (D443, D432).
 	Item string `json:"item,omitempty"`
 }
 

@@ -256,6 +256,10 @@ func TestShelfNeedsTheShopsSignature(t *testing.T) {
 			t.Errorf("%s: %s, want %s", what, x[0], x[1])
 		}
 	}
+	b.Behind = make([]float32, len(ids)) // too few for any purchase to be read (D420): nobody's shelf beside the lamp, without what they bought (D432)
+	if got := beside(signedText(t, shelfKey, rare+" best-1:1690000000"), "lampe-à-huile"); got != `{"items":["羊毛","best-2"]}` {
+		t.Errorf("signed purchases of which nothing is read, beside the lamp: %s", got)
+	}
 	for _, key := range []string{shelfKey, ""} {
 		if got := ask(server(""), signedText(t, key, rare)); got != nobodys {
 			t.Errorf("signed with %q, at a gateway without a key: %s, want %s", key, got, nobodys)
