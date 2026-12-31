@@ -3832,7 +3832,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: in for 0.6.0
 - Problem: three lists of item IDs tell an owner little, and the three files of the split hold no names
 - Decision: the split reads them where they already are. An export often has a column such as `Description` or `Product name`, and the list for sale a column `Name`. The list's go first. A column called `Name` in the export is not taken, since it may hold a customer's name, or an order's number as at Shopify
-- They go to `Shop.names.tsv` beside the split's files, cut to 25 characters, so that five stand in one line of a mail
+- They go to `Shop.names.tsv` beside the split's files, cut to 80 characters. It was 25, so that five stood in one line of a mail, and then `Gartenmöbel Klassisch Nr.` did not say which product it was (2026-12-31)
 - Shopify's IDs are handles, as `red-wool-scarf`, and need no name. For WooCommerce docs/SHOPS.md has one more column ticked in the export of the products. Its columns are named in the shop's language, so `list_columns` knows the four that the page names by their places (D308). An item without a name shows its ID
 - Alternatives: names in the bundle (the gateway has no use for them); an export of its own (one more thing to forget each week)
 
