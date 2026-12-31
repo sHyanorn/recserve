@@ -4540,3 +4540,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **A language model is not needed.** all-MiniLM-L6-v2 in place of the words gives +0.3% (-1.3% to +1.8%) at `uci` and -7.5% (-10.3% to -4.8%) at Children's Books
 - **What the texts of 2023 know of the future is little where it can be measured.** At Children's Books in August 2018 the column gains +17.4% by the texts of 2018 and +18.4% by those of 2023, on the 64% of items that both crawls have. Women's Accessories cannot say it: 19% of the items have words there, and no way finds one that nobody had bought
 - The check is asked of the column alone, once
+
+## D363 Texts do not go into the product: the column of likeness fails the check
+- Date: 2026-12-31
+- State: refused by D361's rule. Nothing is built. The check was read once, for the column that D362 took. The table is `bench-results/new-items/check.md`
+- **The answer.** The text of an export does not make lists better at every kind of shop. The column gains where many items are new or names say much, and it costs sales where customers come back to the same goods
+
+  | Point of the rule | Found | Holds |
+  |---|---|---|
+  | 1. Mean change at `electronics` and `jewelry`, 1% or more | -0.8% (-3.3% to +1.7%) | no |
+  | 1, for `pakistan` by itself | +7.1% (+5.1% to +9.3%) | yes |
+  | 2. No shop loses for certain by 1% or more | `cosmetics` -5.1% (-6.4% to -3.8%), X5 -7.0% (-7.8% to -6.3%) | no |
+  | 3. More never bought items right than by the tenth place and by items in the bundle | all four comparisons | yes |
+
+- **The gain at `electronics` did not come back in full:** +5.7% in the half that chose, +2.0% (-0.1% to +4.2%) here. At `jewelry` the interval is -8.0% to +0.9%, so a small gain there is not shown and cannot be ruled out
+- **Why the column loses,** counted afterwards in `limit.md`. The ranker sees 512 candidates at most (D202), and the likest 200 push others out. At `cosmetics`, X5 and `jewelry` fewer right items are left among the 512, by 5.3%, 2.6% and 6.1%. At `uci`, `electronics` and `pakistan` there are more, by 13.2%, 6.5% and 9.6%. These are the shops where the column loses and gains. X5 loses more than this count says, so it may not be the whole reason
+- **Items in the bundle, by themselves**
+  1. At five of the six shops there is no gain worth 1%: `uci` -0.1% (-0.6% to +0.5%), `electronics` -0.4% (-1.3% to +0.6%), `cosmetics` +0.1% (-0.5% to +0.6%), `jewelry` +0.3% (-0.4% to +0.9%) and X5 +0.1% (-0.2% to +0.4%). The intervals are narrow enough to say so
+  2. At `pakistan`, where over a third of the purchases go to items that nobody had bought, it is +5.2% (+3.7% to +6.6%). Never bought items take 5.7 of 100 places there. Customers without an order see best sellers with +7.2% (+5.6% to +8.9%) more right items, since a new item counts from its first sale on
+  3. It takes places from what sells: items bought more than 4 times lose 1.3% of all right items at `pakistan` and 8.4% at Amazon's CDs, where the never bought get 17.5 of 100 places
+- **The borrowed vector** is worse for certain at `electronics`, -3.1% (-4.7% to -1.5%), `cosmetics`, -1.5% (-2.4% to -0.5%), and X5, -0.7% (-1.1% to -0.2%). At `jewelry`, +1.6% (-0.8% to +4.1%), it cannot be told. At `pakistan` it gains +7.6% (+5.3% to +9.9%)
+- **What stays open:** whether items in the bundle are worth a few lines for places like `pakistan`. It is one shop, and no rule was set for this way there. Its list of items for sale held those that sell within 91 days, and made-up ones that never sell at its end alone. A real list has more that never sell, and they would take places
+- **What was not tried:** the column without candidates of its own, or with room for them. The count makes it the next question, and it needs a rule and orders that this check has not read

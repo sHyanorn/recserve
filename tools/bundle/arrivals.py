@@ -34,7 +34,7 @@ for a month of 2018, with the texts of 2023 and with those of 2018, and texts
 writes what that changes. limit counts how many right items the column's
 candidates push out of those that the ranker sees.
 
-OUT must not exist. It needs three packages more: uv run --with pyarrow==22.0.0
+It needs three packages more: uv run --with pyarrow==22.0.0
 --with openpyxl==3.1.5 --with orjson==3.11.4. None of what WORK holds enters the
 repository.
 """
