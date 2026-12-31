@@ -1,6 +1,8 @@
 """What rules against a list that shows one other customer's purchases close, and what they cost in right items (docs/DECISIONS.md, D417).
 
 usage: shelf_rules.py tells|finds|auto|bulk|helpers|sellers WORK [--shop NAME...] [--rule NAME...] [--jobs N]
+       shelf_rules.py orders WORK --set NAME...
+       shelf_rules.py judged WORK --old TREE --new TREE [--jobs N]
        shelf_rules.py table WORK --out OUT
 
 A trial in this process: nothing of the product is changed, and what a gateway reads is replayed with build.py's own functions. tells asks, for a
@@ -10,7 +12,8 @@ on periods from before the shops' validation cuts, which runs before have used f
 rules under which the ranker learns as today. bulk has one customer of a small shop buy a product
 on five days and counts who else sees it. helpers opens a gate with orders of accounts that somebody holds, and sellers counts in small shops what the
 best sellers alone tell of one customer and find for new ones. WORK gets the downloads and what the steps count, and
-the same command goes on after a stop. table writes all of it to OUT, sums and shares alone.
+the same command goes on after a stop. orders gets the shops on which 0.6.0 was judged, by candidate.py, and judged
+builds each one's bundle with the builder of either tree and asks its gateway, bin/gateway there, for the shop's own customers. table writes all of it to OUT, sums and shares alone.
 """
 
 import pathlib
@@ -22,9 +25,11 @@ sys.path.insert(0, str(HERE))  # for python -I
 import argparse
 import bisect
 import functools
+import gzip
 import json
 import os
 import re
+import shutil
 import time
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
@@ -32,7 +37,9 @@ from typing import NamedTuple
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
+import candidate
 import fresh
+import own
 import own_auto as oa
 import pages_people as people
 import short_histories as sh
@@ -547,6 +554,72 @@ def write(path, x):
     path.with_suffix(".new").rename(path)
 
 
+# What the two versions find where 0.6.0 was judged
+
+
+LISTS = {"without own": {}, "own 5": {"own": 5}, "own auto": {"own": "auto"}}
+
+
+def orders(work, names):
+    """Downloads the sets and cuts the shops of candidate.py's registered run."""
+    some = lambda all_: {n: x for n, x in all_.items() if n in names}
+    candidate.downloaded(work, some(candidate.FULL), some(candidate.SMALL), [c for c in candidate.CATEGORIES if c in names])
+
+
+def judged_of(work):
+    """The shops, and the periods of the categories, whose orders are in work: what does the job, and how to name it."""
+    categories = [c for c in candidate.CATEGORIES if (work / "data" / f"{c}.test.csv.gz").exists()]
+    return [*(("of_events", c, str(at)) for c in categories for at in candidate.periods_of(work, c)), *(("of_customers", q.name.split(".")[0], "") for q in sorted((work / "orders").glob("*.csv.gz"))),
+            *(("of_customers", str(q.parent.relative_to(work / "small")), "") for q in sorted((work / "small").glob("*/*/orders.json.gz")))]
+
+
+def judged(a):
+    work, (kind, name, at), trees = a
+    out, began = work / "judged" / f"{name.replace('/', '-')}{at and '-'}{at}.json", time.time()
+    if not out.exists():
+        to = work / "tmp" / out.stem
+        shutil.rmtree(to, ignore_errors=True)
+        write(out, globals()[kind](work, name, at, trees, to))
+        shutil.rmtree(to)
+        print(out.stem, f"{time.time() - began:.0f} s", flush=True)
+
+
+def of_events(work, name, at, trees, to):
+    """For each event of a category's period whose customer had one in the 365 days before, whether its item is among the ten by either version."""
+    rows, first, starts, had = ba.of_category(work / "data", name)
+    T = starts[int(at)]
+    lo, hi = np.searchsorted([t for *_, t in rows], [T, T + ba.SPAN])
+    events, asks, data, right = rows[lo:hi], had[lo - first : hi - first], ba.split_of(to, rows, T), {}
+    for side, tree in trees.items():
+        shown = ba.replayed(tree, to / side, sh.bundle(tree, data, to / side / "bundle", "Shop", **sh.SHOP), own.preloads(data), events, asks)
+        right[f"{side}, without own"] = [[int(i in ten)] * 2 for (_, i, _), ten in zip((e for e, ask in zip(events, asks) if ask), shown, strict=True)]
+    return right
+
+
+def of_customers(work, name, _, trees, to):
+    """For each customer of a shop who buys in the 28 days and had bought before, how many of the ten they buy then, and how many of these are new to them, by each of
+    LISTS and by the best sellers, with what they had left out, of either version."""
+    if "/" in name:
+        with gzip.open(work / "small" / name / "orders.json.gz", "rt") as f:
+            shop = json.load(f)
+        rows, T = [tuple(r) for r in shop["rows"] if r[0] in set(shop["mine"])], shop["T"]
+    else:
+        rows, T = candidate.case(name, work)
+    data, users, had, bought, right = ba.split_of(to, rows, T), oa.customers_of(rows, T), defaultdict(set), defaultdict(set), {}
+    for u, i, t in rows:
+        if t < T + ba.SPAN:
+            (had if t < T else bought)[u].add(i)
+    for side, tree in trees.items():
+        (to / side).mkdir()
+        version = sh.bundle(tree, data, to / side / "bundle", "Shop", **sh.SHOP)
+        with own.gateway(to / side, version, own.preloads(data), (sh.free_port(), sh.free_port()), (), tree / "bin/gateway") as c:
+            asks = {**{how: lambda u, places=places: {"user_id": u, **places} for how, places in LISTS.items()}, "best sellers": lambda u: {"user_id": candidate.NOBODY, "exclude": sorted(had[u])}}
+            for how, body in asks.items():
+                tens = [{x["id"] for x in own.ask(c, version, "/v1/recommend", k=K, ts=T, **body(u))} for u in users]
+                right[f"{side}, {how}"] = [[len(ten & bought[u]), len(ten & bought[u] - had[u])] for u, ten in zip(users, tens)]
+    return right
+
+
 # The shops
 
 
@@ -621,8 +694,8 @@ def over(a, b):
     """The change of a's sum over b's and its 95% interval over the customers."""
     pairs, n = np.unique(np.stack([a, b], 1), axis=0, return_counts=True)  # few, so a draw of the customers is one of these
     drawn = np.random.default_rng(SEED).multinomial(len(a), n / len(a), RESAMPLES) @ pairs
-    lo, hi = np.percentile(drawn[:, 0] / drawn[:, 1], [2.5, 97.5])
-    return f"{a.sum() / b.sum() - 1:+.1%} ({lo - 1:+.1%} to {hi - 1:+.1%})"
+    lo, hi = np.percentile(drawn[:, 0] / np.maximum(drawn[:, 1], .5), [2.5, 97.5])
+    return f"{a.sum() / max(b.sum(), .5) - 1:+.1%} ({lo - 1:+.1%} to {hi - 1:+.1%})"
 
 
 def table(work, out):
@@ -664,20 +737,44 @@ def table(work, out):
     text += [f"## Accounts that open the gate: the share of the first four that are the one buyer's other products, by {', '.join(map(str, HELPERS))} accounts besides the one that asks", ""]
     for name, by in kept_of(work, "helpers").items():
         text += [f"### {name}", "", *lines_of(["rule", "none", *map(str, HELPERS)], [[r, *(f"{c:.0%}" for c in np.concatenate([np.reshape(x[r], (-1, 3, 2)) for x in by.values()]).mean(0)[:, 0])] for r in RULES if all(r in x for x in by.values())])]
-    out.write_text("\n".join(text))
+    out.write_text("\n".join(text + judged_table(work)))
+
+
+def judged_table(work):
+    """Where 0.6.0 was judged: by set, and of the small shops by size, what the new version finds over 0.6.0 and over the best sellers."""
+    by = defaultdict(list)
+    for f in sorted((work / "judged").glob("*.json")):
+        by[re.sub(r"^(X5)-.*|^([a-z]+-\d+)-.*|-\d+$", lambda m: m[1] or m[2] or "", f.stem)].append(json.loads(f.read_text()))
+    text = []
+    for name, shops_ in by.items():
+        x = {k: np.concatenate([np.reshape(s[k], (-1, 2)) for s in shops_]) for k in shops_[0]}
+        row = lambda what, a, b, c: [what, f"{x[a][:, c].mean():.4f}", f"{x[b][:, c].mean():.4f}", over(x[a][:, c], x[b][:, c])]
+        lists = [how for how in LISTS if f"new, {how}" in x]
+        text += [f"### {name.replace('-', ', shops of ')}{' customers' * ('-' in name)}", "", f"{len(shops_)} {'periods' if len(lists) == 1 else 'shops'}, {len(x['new, without own']):,} asked.", "",
+                 *lines_of(["list", "this version", "0.6.0, or the best sellers", "change"], [*(row(f"{how}, all right products", f"new, {how}", f"old, {how}", 0) for how in lists if len(lists) > 1), *(row(f"{how}, new ones", f"new, {how}", f"old, {how}", 1) for how in lists),
+                                                                                             *([row("without own, over the best sellers", "new, without own", "new, best sellers", 1), row("the best sellers, this version's over 0.6.0's", "new, best sellers", "old, best sellers", 1)] if len(lists) > 1 else [])])]
+    return ["## Where 0.6.0 was judged, by the two versions' own builders and gateways", "", "Right products among ten, a customer, or an event of a category.", "", *text] if by else []
 
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What rules against a list that shows one other customer's purchases close, and what they cost.")
-    p.add_argument("step", choices=("tells", "finds", "auto", "bulk", "helpers", "sellers", "table"))
+    p.add_argument("step", choices=("tells", "finds", "auto", "bulk", "helpers", "sellers", "table", "orders", "judged"))
     p.add_argument("work", type=lambda x: pathlib.Path(x).resolve())
     p.add_argument("--shop", nargs="+")
     p.add_argument("--rule", nargs="+", choices=RULES, default=list(RULES))
     p.add_argument("--jobs", type=int, default=os.cpu_count())
+    p.add_argument("--set", nargs="+")
+    for tree in ("--old", "--new"):
+        p.add_argument(tree, type=lambda x: pathlib.Path(x).resolve())
     p.add_argument("--out", type=lambda x: pathlib.Path(x).resolve())
     a = p.parse_args()
     if a.step == "table":
         sys.exit(table(a.work, a.out))
+    if a.step == "orders":
+        sys.exit(orders(a.work, a.set))
+    if a.step == "judged":
+        with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
+            sys.exit(any(ex.map(judged, [(a.work, x, {"old": a.old, "new": a.new}) for x in judged_of(a.work)])))
     shops_ = a.shop or {"tells": TELLS, "helpers": TELLS, "finds": FINDS, "auto": FINDS, "bulk": BULKS, "sellers": SELLERS}[a.step]
     todo = [(a.work, s, part, a.rule) for s in shops_ for part in (range(-1, 2 * SWAPPED) if a.step == "tells" else (0,))]
     with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
