@@ -1,15 +1,22 @@
 """Room for the column of likeness among the candidates that the ranker sees, and
 the strongest simple method of each shop beside it (docs/DECISIONS.md, D364).
 
-usage: room.py ask WORK [--jobs N]
+usage: room.py ask WORK choose|codes|check [--jobs N]
        room.py choose WORK OUT [SLOW...]
+       room.py codes WORK WAY OUT
+       room.py check WORK WAY OUT
 
 WORK is that of arrivals.py, whose shops, bundles and requests these are, after
 its steps orders and ask, for the half that chooses and the one that checks.
 ask cuts the small shops from `uci` and keeps in WORK what is right in the
 lists of each way and by each simple method; it goes on where it was. choose
 writes the table of D364's choice and applies its rule. SLOW names the ways
-that the rule on time leaves out. It needs what arrivals.py needs.
+that the rule on time leaves out.
+
+codes asks `uci` with its names as the codes of compressed vectors, as the shops
+that check have them, and check applies the rule to these. Their files lie in
+WORK/unread/synerise and WORK/unread/parts, as their pages give them. It needs
+what arrivals.py needs.
 """
 
 import pathlib
@@ -19,6 +26,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
+import csv
 import itertools
 import shutil
 import time
@@ -32,6 +40,12 @@ import short_histories as sh
 import together
 
 import numpy as np
+import scipy.cluster.vq as vq
+
+with ar.contextlib.suppress(ImportError):  # as in arrivals.py
+    import pyarrow as pa
+    import pyarrow.compute as pc
+    import pyarrow.parquet as pq
 
 TODAY = p.NEAR | p.PAIRS | p.SELLERS
 LIKELY, FREE, ROOM = p.FIRST_TABLE << 1, 1 << 29, 1 << 30  # bits of a candidate: named by likeness, and seen by the ranker of the second way and of the third
@@ -154,15 +168,91 @@ def small_shops(work):
             (at / "new.npz").rename(at / "orders.npz")
 
 
+CODES, CATEGORY = "uci by codes", "small synerise "
+
+
+def put(at, u, i, t, names, said):
+    """Keeps a shop's purchases, a customer, item and moment once, by time, and what its file says of the items, as arrivals.py keeps them."""
+    at.mkdir(exist_ok=True)
+    t, u, i = np.unique(np.stack([t, u, i]), axis=1)
+    pq.write_table(pa.table([pa.array(c, kind) for c, kind in zip(zip(*said), ar.SCHEMA.types)], schema=ar.SCHEMA), at / "texts.parquet")
+    np.savez(at / "new.npz", u=u, i=i, t=t, names=np.array(names))
+    (at / "new.npz").rename(at / "orders.npz")
+
+
+def by_code(codes):
+    """A name for the codes of an item: each in its place is a word."""
+    return " ".join(f"{chr(97 + n % 26)}{n}x{c}" for n, c in enumerate(codes))
+
+
+def names_as_codes(work):
+    """`uci` with the name of each item as 16 codes: its vector by all-MiniLM-L6-v2 in 16 parts, each by the nearest of 256 means."""
+    import content
+
+    at = work / CODES
+    if (at / "orders.npz").exists():
+        return
+    said = pq.read_table(work / "uci/texts.parquet").to_pylist()
+    vecs = content.codes({n: r["name"] for n, r in enumerate(said)}, len(said), content.Encoder(work / "minilm", 4)).astype(np.float64)
+    codes = np.stack([vq.kmeans2(part, 256, seed=1, minit="++")[1] for part in np.split(vecs, 16, axis=1)], 1)
+    at.mkdir(exist_ok=True)
+    pq.write_table(pa.Table.from_pylist([r | {"name": by_code(row)} for r, row in zip(said, codes.tolist())], schema=ar.SCHEMA), at / "texts.parquet")
+    shutil.copy(work / "uci/orders.npz", at)
+
+
+def synerise(work):
+    """The shop, whose step of the price stands for a price of so many halves of a doubling, and up to 100 of its categories with 500 to 2,000 orders, each a shop. What a customer buys on one day is one order."""
+    at = work / "unread/synerise"
+    bought, said = (pq.read_table(at / f"product_{what}.parquet") for what in ("buy", "properties"))
+    names, i = np.unique(bought["sku"].to_numpy(), return_inverse=True)
+    u, t = bought["client_id"].to_numpy(), pc.strptime(bought["timestamp"], "%Y-%m-%d %H:%M:%S", "ms").cast(pa.int64()).to_numpy()
+    _, day = np.unique(np.stack([u, t // fresh.DAY]), axis=1, return_inverse=True)
+    first = np.full(day.max() + 1, np.iinfo(np.int64).max)
+    np.minimum.at(first, day, t)
+    said = said.take(pc.index_in(pa.array(names), said["sku"].combine_chunks()))
+    rows = [(str(n), by_code(name.strip("[]").split()), str(c), "", 2. ** (price / 2), None) for n, name, c, price in zip(names.tolist(), said["name"].to_pylist(), said["category"].to_pylist(), said["price"].to_pylist())]
+    if not (work / "synerise/orders.npz").exists():
+        put(work / "synerise", u, i, first[day], names.astype(str), rows)
+    category = said["category"].to_numpy()[i]
+    of, orders = np.unique(np.unique(np.stack([category, day]), axis=1)[0], return_counts=True)
+    some = np.random.default_rng(1).permutation(of[(orders >= 500) & (orders <= 2000)])[:100]
+    for n, c in enumerate(some.tolist(), 1):
+        if not (work / f"{CATEGORY}{n:03d}/orders.npz").exists():
+            k = category == c
+            mine, i_ = np.unique(i[k], return_inverse=True)
+            put(work / f"{CATEGORY}{n:03d}", u[k], i_, first[day][k], names[mine].astype(str), [rows[m] for m in mine.tolist()])
+
+
+def parts(work):
+    """The supplier of machine parts, each with its first price."""
+    if (work / "parts/orders.npz").exists():
+        return
+    rows, said, who = [], {}, {}
+    for path in sorted((work / "unread/parts").glob("*.csv")):
+        with open(path, encoding="utf-8-sig", newline="") as f:
+            for r in csv.DictReader(f, delimiter=";"):
+                said.setdefault(r["ITEM_ID"], (r["ITEM_ID"], by_code(r["ITEM_DESCRIPTION"].strip("[]").replace(",", " ").split()), "", "", float(r["PRICE_EXACT"].replace(",", ".")), None))
+                rows.append((who.setdefault(r["CUSTOMER_ID"], len(who)), r["ITEM_ID"], int(np.datetime64(r["REQUEST_DATE"], "ms").astype(np.int64))))
+    names = sorted(said)
+    at = {name: n for n, name in enumerate(names)}
+    u, i, t = zip(*((u, at[i], t) for u, i, t in rows))
+    put(work / "parts", np.array(u), np.array(i), np.array(t), names, [said[name] for name in names])
+
+
 def start(name, work, k):
     """Where the bundle k begins to serve; those below 0 are the weeks before the first."""
     starts = ar.starts_of(name, work)
     return starts[k] if k >= 0 else starts[0] + k * ar.WEEK
 
 
-def asked_at(work):
-    """Which bundles each shop is asked at: all weeks of D361 in which somebody buys who had bought before, and the four before them, in which the simple methods are tuned; of Amazon's the first and the last."""
-    of = {"uci": range(-4, 52), "electronics": range(-4, 22), "cosmetics": range(-4, 10), **{part: [n - 4, 2 * n] for n, part in enumerate(ar.PARTS)}, FIVE[4]: range(52), APART: range(52), **{f"{CUT}{n:02d}": range(-4, 52) for n in range(1, len(SIZES) + 1)}}
+def asked_at(work, half="choose"):
+    """Which bundles each shop is asked at: all weeks of D361 in which somebody buys who had bought before, and the four before them, in which the simple methods are tuned; of Amazon's the first and the last. The shops that check are asked in the last 12 weeks, and the supplier in the last 52."""
+    if half == "choose":
+        of = {"uci": range(-4, 52), "electronics": range(-4, 22), "cosmetics": range(-4, 10), **{part: [n - 4, 2 * n] for n, part in enumerate(ar.PARTS)}, FIVE[4]: range(52), APART: range(52), **{f"{CUT}{n:02d}": range(-4, 52) for n in range(1, len(SIZES) + 1)}}
+    elif half == "codes":
+        of = {CODES: range(-4, 52)}
+    else:
+        of = {"synerise": range(-4, 12), "parts": range(-4, 52), **{at.name: range(-4, 12) for at in sorted(work.glob(f"{CATEGORY}*"))}}
     out = {}
     for name, ks in of.items():
         u, _, t = ar.load(work, name)
@@ -171,7 +261,7 @@ def asked_at(work):
         ks = [k for k in ks if k < len(ar.starts_of(name, work))]
         begins = [start(name, work, k) for k in ks]
         out[name] = [k for k, T in zip(ks, begins) if (first[u[slice(*np.searchsorted(t, [T, T + ar.WEEK]))]] < T).any()]
-    return out | {at.name: (0, 3) for some in ("choose", "check") for at in sorted(work.glob(f"{some} *"))}
+    return out | ({at.name: (0, 3) for some in ("choose", "check") for at in sorted(work.glob(f"{some} *"))} if half == "choose" else {})
 
 
 def tuned(name, k):
@@ -227,14 +317,25 @@ def wins(c, size=0):
     return c[0] >= size and np.percentile(c[1], 2.5) > 0
 
 
+def by_groups(shops_, way):
+    """The change of a way at each shop: of all customers, of those with one order, of those with several, and of the items bought more often, over all right items."""
+    out = {}
+    for name, v in shops_.items():
+        out |= {(name, "all"): v.change(way), (name, "with one order"): v.change(way, some=v.orders == 1), (name, "with several"): v.change(way, some=v.orders > 1), (name, "items bought more often"): v.change(way, kinds=slice(2, None))}
+    return out
+
+
+def losses(changes):
+    """The line of the rule that nobody loses 1% or more for certain."""
+    those = [f"{name}, {who} {ar.said(*c)}" for (name, who), c in changes.items() if lost(c, len(changes))]
+    return "loses for certain", "; ".join(those) or "nowhere", not those
+
+
 def lines_of(x, small, way):
-    """What a way has to hold: which of the shops' groups lose, whether it gains enough over 0.7.0, by the mean and at `uci`, and more than the simple methods, and whether the small shops lose; and its mean gain."""
-    groups = {"all": {}, "with one order": {"some": 1}, "with several": {"some": 2}, "items bought more often": {"kinds": slice(2, None)}}
-    changes = {(name, who): v.change(way, **({"some": v.orders == 1 if g["some"] == 1 else v.orders > 1} if "some" in g else g)) for name, v in x.items() for who, g in groups.items()}
+    """What a way has to hold to be chosen, and its mean gain."""
+    changes, few = by_groups(x, way), small.change(way)
     gain, over = mean([changes[name, "all"] for name in FIVE]), mean([x[name].change(way, "simple") for name in FIVE])
-    few = small.change(way)
-    return [("loses for certain", "; ".join(f"{name}, {who} {ar.said(*c)}" for (name, who), c in changes.items() if lost(c, len(changes))) or "nowhere", not any(lost(c, len(changes)) for c in changes.values())),
-            ("over 0.7.0, the mean of five", ar.said(*gain), wins(gain, .02)), ("at `uci`", ar.said(*changes["uci", "all"]), changes["uci", "all"][0] >= .02),
+    return [losses(changes), ("over 0.7.0, the mean of five", ar.said(*gain), wins(gain, .02)), ("at `uci`", ar.said(*changes["uci", "all"]), changes["uci", "all"][0] >= .02),
             ("over the strongest simple method, the mean of five", ar.said(*over), wins(over)), ("the small shops together", ar.said(*few), not lost(few))], gain[0]
 
 
@@ -244,43 +345,81 @@ def taken(held, gains, without=()):
     return next((way for way in left if gains[way] >= .75 * max(gains[w] for w in left)), None)
 
 
+def tables_of(shops_):
+    """What the lists of each shop find, whatever the rule asks."""
+    text = ["| Shop | Requests | 0.7.0 | the strongest simple method | " + " | ".join(WAYS) + " | the simple method | which it is |", "|---" * (len(WAYS) + 6) + "|"]
+    for name, v in shops_.items():
+        simple_ = [f"{v.simple.mean() * 100:.2f}", ar.said(*v.change("simple")), v.best] if hasattr(v, "simple") else [""] * 3
+        text.append(f"| {name} | {len(v.right):,} | {v.of(ar.TODAY).mean() * 100:.2f} | {simple_[0]} | " + " | ".join(ar.said(*v.change(way)) for way in WAYS) + f" | {simple_[1]} | {simple_[2]} |")
+    text += ["", "## By how often the items had been bought before the bundle, right of 100 requests", "", "| Shop | Way | never | 1 to 4 times | more often |", "|---" * 5 + "|"]
+    text += [f"| {name} | {way} | " + " | ".join(f"{c:.3f}" for c in v.right[:, n].mean(0) * 100) + " |" for name, v in shops_.items() for n, way in enumerate(LISTS)]
+    text += ["", "## By the rarest item of the history: how many other customers had bought it", "", "| Shop | Others | Requests | " + " | ".join(OURS) + " |", "|---" * 6 + "|"]
+    for name, v in shops_.items():
+        for who, some in {"0 to 2": v.rarest <= 2, "3 to 5": (v.rarest > 2) & (v.rarest <= 5), "more": v.rarest > 5}.items():
+            text.append(f"| {name} | {who} | {some.sum():,} | " + " | ".join(ar.said(*v.change(way, some=some)) if v.of(ar.TODAY)[some].any() else "" for way in OURS) + " |")
+    return text
+
+
+HOW = "Right items are those of ten, for 100 requests; a change is over 0.7.0 with its 95% interval."
+
+
 def choose(work, out, slow):
     """D364's choice."""
     at = asked_at(work)
     shops_ = {name: Found(work, {part: at[part] for part in (ar.PARTS if name == "X5" else [name])}) for name in (*FIVE, APART)}
     small, amazon = Found(work, {name: ks for name, ks in at.items() if name.startswith(CUT)}), {name: Found(work, {name: ks}) for name, ks in at.items() if ar.of_reviews(name)}
-    text = ["# Room for the column of likeness: the choice", "", f"`room.py choose` at {sh.head()}. Right items are those of ten, for 100 requests; a change is over 0.7.0 with its 95% interval.", "",
-            "| Shop | Requests | 0.7.0 | the strongest simple method | " + " | ".join(WAYS) + " | the simple method | which it is |", "|---" * (len(WAYS) + 6) + "|"]
-    for name, v in {**shops_, "24 small shops": small, **amazon}.items():
-        simple_ = [f"{v.simple.mean() * 100:.2f}", ar.said(*v.change("simple")), v.best] if name not in amazon else [""] * 3
-        text.append(f"| {name} | {len(v.right):,} | {v.of(ar.TODAY).mean() * 100:.2f} | {simple_[0]} | " + " | ".join(ar.said(*v.change(way)) for way in WAYS) + f" | {simple_[1]} | {simple_[2]} |")
     rule = {way: lines_of(shops_, small, way) for way in OURS if way not in slow}
     held, gains = {way: [ok for *_, ok in lines] for way, (lines, _) in rule.items()}, {way: gain for way, (_, gain) in rule.items()}
     one = taken(held, gains)
     if one is None and (would := taken(held, gains, (0,))):  # way 4 may mend a loss
         rule[f"{would}, tested"] = lines_of(shops_, small, f"{would}, tested")
         one = f"{would}, tested" if all(ok for *_, ok in rule[f"{would}, tested"][0]) else None
-    text += ["", "## The rule", "", f"Too slow: {', '.join(slow) or 'none'}.", "", "| Way | Line | | holds |", "|---" * 4 + "|", *(f"| {way} | {what} | {value} | {'yes' if ok else '**no**'} |" for way, (lines, _) in rule.items() for what, value, ok in lines), "", f"**Taken: {one or 'none'}.**"]
-    text += ["", "## By how often the items had been bought before the bundle, right of 100 requests", "", "| Shop | Way | never | 1 to 4 times | more often |", "|---" * 5 + "|"]
-    text += [f"| {name} | {way} | " + " | ".join(f"{c:.3f}" for c in v.right[:, n].mean(0) * 100) + " |" for name, v in {**shops_, "24 small shops": small, **amazon}.items() for n, way in enumerate(LISTS)]
-    text += ["", "## By the rarest item of the history: how many other customers had bought it", "", "| Shop | Others | Requests | " + " | ".join(OURS) + " |", "|---" * 6 + "|"]
-    for name, v in {**shops_, "24 small shops": small}.items():
-        for who, some in {"0 to 2": v.rarest <= 2, "3 to 5": (v.rarest > 2) & (v.rarest <= 5), "more": v.rarest > 5}.items():
-            text.append(f"| {name} | {who} | {some.sum():,} | " + " | ".join(ar.said(*v.change(way, some=some)) if v.of(ar.TODAY)[some].any() else "" for way in OURS) + " |")
-    sh.write(out, text)
+    sh.write(out, ["# Room for the column of likeness: the choice", "", f"`room.py choose` at {sh.head()}. {HOW}", "", "## The rule", "", f"Too slow: {', '.join(slow) or 'none'}.", "",
+                   "| Way | Line | | holds |", "|---" * 4 + "|", *(f"| {way} | {what} | {value} | {'yes' if ok else '**no**'} |" for way, (lines, _) in rule.items() for what, value, ok in lines), "", f"**Taken: {one or 'none'}.**", "", "## The shops", "", *tables_of({**shops_, "24 small shops": small, **amazon})])
+
+
+# The check
+
+
+def codes(work, way, out):
+    """Whether names as codes can speak for names: what a way gains at `uci` by either."""
+    x = {"by words": Found(work, {"uci": asked_at(work)["uci"]}), "by codes": Found(work, asked_at(work, "codes"))}
+    gains = {how: v.change(way) for how, v in x.items()}
+    share = gains["by codes"][0] / gains["by words"][0]
+    sh.write(out, ["# Names as codes, at `uci`", "", f"`room.py codes` at {sh.head()}, of the way \"{way}\". {HOW}", "", "| Names | Change |", "|---|---|", *(f"| {how} | {ar.said(*c)} |" for how, c in gains.items()), "",
+                   f"The codes keep {share:.0%} of the gain, so the check {'may be opened' if share >= .5 else 'stays shut'}."])
+
+
+def check(work, way, out):
+    """D364's check of the way that was taken."""
+    at = asked_at(work, "check")
+    x = {name: Found(work, {name: at[name]}) for name in ("synerise", "parts")}
+    x["the small shops"] = Found(work, {name: ks for name, ks in at.items() if name.startswith(CATEGORY)})
+    gain, over = x["synerise"].change(way), x["synerise"].change(way, "simple")
+    few, behind = x["the small shops"].change(way), {name: (v.change(ar.TODAY, "simple"), v.change(way, "simple")) for name, v in x.items()}
+    behind = {name: both for name, both in behind.items() if np.percentile(both[0][1], 97.5) < 0}
+    held = [("over 0.7.0 at synerise", ar.said(*gain), wins(gain, .02)), ("over the strongest simple method there", ar.said(*over), wins(over)),
+            losses(by_groups({"synerise": x["synerise"]}, way) | {(name, "all"): x[name].change(way) for name in ("parts", "the small shops")}), ("the small shops together", ar.said(*few), few[0] >= 0),
+            ("behind the simple method where 0.7.0 is for certain, then and now", "; ".join(f"{name} {ar.said(*a)}, {ar.said(*b)}" for name, (a, b) in behind.items()) or "nowhere", all(b[0] > a[0] for a, b in behind.values()))]
+    sh.write(out, ["# Room for the column of likeness: the check", "", f"`room.py check` at {sh.head()}, of the way \"{way}\". {HOW}", "", "| Line | | holds |", "|---" * 3 + "|", *(f"| {what} | {value} | {'yes' if ok else '**no**'} |" for what, value, ok in held), "",
+                   f"**{'Every line holds' if all(ok for *_, ok in held) else 'Refused'}.**", "", "## The shops", "", *tables_of(x)])
 
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("step", choices=("ask", "choose"))
+    a.add_argument("step", choices=("ask", "choose", "codes", "check"))
     a.add_argument("work", type=pathlib.Path)
-    a.add_argument("rest", nargs="*")
+    a.add_argument("rest", nargs="+")
     a.add_argument("--jobs", type=int, default=3)
     a = a.parse_args()
     if a.step == "choose":
         return choose(a.work, pathlib.Path(a.rest[0]), a.rest[1:])
-    small_shops(a.work)
-    todo = [(name, k, k % 3 + 1, a.work) for name, ks in asked_at(a.work).items() for k in ks]
+    if a.step != "ask":
+        return {"codes": codes, "check": check}[a.step](a.work, a.rest[0], pathlib.Path(a.rest[1]))
+    half, = a.rest
+    for make in {"choose": [small_shops], "codes": [names_as_codes], "check": [synerise, parts]}[half]:
+        make(a.work)
+    todo = [(name, k, k % 3 + 1, a.work) for name, ks in asked_at(a.work, half).items() for k in ks]
     with ProcessPoolExecutor(a.jobs, max_tasks_per_child=20) as pool:
         list(pool.map(ask, todo))
 

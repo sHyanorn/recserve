@@ -113,3 +113,35 @@ def test_the_choice_takes_the_least_code_that_holds_every_line(taken):
     loses = {"gains": (-.1, -.1, -.1)}
     assert taken("one loses and its build does not see it", every=most, pakistan=loses) == "none"
     assert taken("one loses and its build sees it", every=most, pakistan=loses | {"tested": (100, 100, 100, 100)}) == f"{room.FILLED}, tested"
+
+
+def test_each_line_of_the_check_can_refuse(tmp_path, monkeypatch):
+    names = "synerise", "parts", "small synerise 001"
+    monkeypatch.setattr(ar.sh, "RESAMPLES", 400)
+    monkeypatch.setattr(ar.sh, "head", lambda: "a commit")
+    monkeypatch.setattr(room, "asked_at", lambda work, half: dict.fromkeys(names, (-1, 0)))
+
+    def lines(at, **others):
+        for name in names:
+            kept(tmp_path / at, name, **{"gains": (.04, 0, 0)} | others.get(name.split()[0], {}))
+        room.check(tmp_path / at, room.ALONE, tmp_path / f"{at}.md")
+        return ["yes" in line.split("|")[-2] for line in (tmp_path / f"{at}.md").read_text().split("|---|---|---|\n")[1].split("\n\n")[0].split("\n")]
+    assert lines("whole") == [True] * 5
+    assert lines("under 2%", synerise={"gains": (.01, 0, 0)}) == [False] + [True] * 4
+    assert lines("a simple method is as good", synerise={"gains": (.04, 0, 0), "simple": .04}) == [True, False] + [True] * 3
+    assert lines("the parts lose", parts={"gains": (-.05, 0, 0)}) == [True, True, False, True, True]
+    assert lines("the small shops find fewer", small={"gains": (-.005, 0, 0)}) == [True] * 3 + [False, True]
+    assert lines("further behind a simple method", parts={"gains": (-.005, 0, 0), "simple": .1}) == [True] * 4 + [False]
+    assert lines("less far behind", parts={"gains": (.04, 0, 0), "simple": .1}) == [True] * 5
+
+
+def test_names_as_codes_open_the_check_if_they_keep_half_of_the_gain(tmp_path, monkeypatch):
+    monkeypatch.setattr(ar.sh, "RESAMPLES", 400)
+    monkeypatch.setattr(ar.sh, "head", lambda: "a commit")
+    monkeypatch.setattr(room, "asked_at", lambda work, half="choose": {"uci" if half == "choose" else room.CODES: (-1, 0)})
+    for at, gain in (("kept", .03), ("lost", .02)):
+        kept(tmp_path / at, "uci", (.05, 0, 0))
+        kept(tmp_path / at, room.CODES, (gain, 0, 0))
+        room.codes(tmp_path / at, room.ALONE, tmp_path / f"{at}.md")
+    assert "keep 60% of the gain, so the check may be opened" in (tmp_path / "kept.md").read_text()
+    assert "keep 40% of the gain, so the check stays shut" in (tmp_path / "lost.md").read_text()
