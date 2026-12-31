@@ -51,6 +51,16 @@ def test_the_rarest_item_is_counted_by_the_other_customers(shop):
     assert got.tolist() == [min(len(buyers[i] - {u}) for i in hist.tolist()) for u, hist in zip(x.users, x.hists)] and len(set(got.tolist())) > 3
 
 
+def test_a_customer_who_buys_an_item_again_counts_once():
+    rng = np.random.default_rng(1)
+    rows = [(int(u), int(i), int(t)) for u, i, t in zip(rng.integers(8, size=900), rng.integers(1, 31, size=900) // 2, np.sort(rng.integers(90 * fresh.DAY, size=900)))]
+    state = fresh.State(rows, {i: i + 1 for i in range(16)})
+    now = room.Buyers(state, 7)
+    for ts in np.sort(rng.integers(100 * fresh.DAY, size=300)).tolist():
+        now.to(ts)
+        assert now.best(5)[:5] == state.best_sellers(ts, 7 * fresh.DAY, 5)
+
+
 def test_a_column_is_tested_on_requests_that_did_not_teach_it():
     """A column that says what is wanted finds it in the other half; one that is right in the half that teaches alone does not."""
     rng, lessons = np.random.default_rng(1), []

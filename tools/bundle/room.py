@@ -89,19 +89,44 @@ def tables(b, x):
     return out | {"likeness by sales": (how._replace(sold=True), *both)}
 
 
+class Buyers(p.Sales):
+    """p.Sales of how many customers bought each item: a purchase counts while it is the last of its customer and item."""
+
+    def __init__(self, state, days):
+        super().__init__(state, days)
+        pair = state.ev_item * (state.ev_user.max() + 1) + state.ev_user
+        by = np.argsort(pair, kind="stable")
+        same = np.flatnonzero(np.diff(pair[by]) == 0)
+        self.before, self.after = np.full(len(by), -1), np.full(len(by), len(by))
+        self.before[by[same + 1]], self.after[by[same]] = by[same], by[same + 1]
+
+    def to(self, ts):
+        lo, hi = np.searchsorted(self.ts, (ts - self.span, ts)).tolist()
+        come = self.item[self.hi : hi]
+        np.add.at(self.n, come, 1)
+        np.subtract.at(self.n, come[self.before[self.hi : hi] >= self.lo], 1)
+        np.subtract.at(self.n, self.item[self.lo : lo][self.after[self.lo : lo] >= hi], 1)
+        self.lo, self.hi, self.sorted = lo, hi, None
+        self.pool = np.union1d(self.pool, come[self.n[come] >= self.least])
+
+
 def simple(b, x, shown):
     """The right items of each of SIMPLE for the requests x, given the lists by likeness."""
     rows = b.known + b.week
     y, bm25 = p.simple_right(p.Case(rows, [b.T], True), 0, rows, {i: n for n, i in enumerate(sorted({i for _, i, _ in rows}), 1)}, True)
     assert y.users == x.users
     state, had = fresh.State(rows, b.ix), {u: set() for u in x.users}
+    sellers = [Buyers(state, d) for d in DAYS]
     for u, i, _ in b.known:
         if u in had:
             had[u].add(b.ix[i])
     out = np.zeros((len(x.users), len(LIKEST) + len(DAYS)), int)
-    for r, (u, ts, want) in enumerate(zip(x.users, x.ts, x.wanted)):
-        lists = [shown[n][r].tolist() for n in LIKEST] + [itertools.islice((i for i in state.best_sellers(ts, d * fresh.DAY, len(had[u]) + sh.K) if i not in had[u]), sh.K) for d in DAYS]
-        out[r] = [len(want.intersection(some)) for some in lists]
+    for r in sorted(range(len(x.users)), key=lambda r: x.ts[r]):
+        lists, own = [shown[n][r].tolist() for n in LIKEST], had[x.users[r]]
+        for s in sellers:
+            s.to(x.ts[r])
+            lists.append(itertools.islice((i for i in s.best(len(own) + sh.K) if i not in own), sh.K))
+        out[r] = [len(x.wanted[r].intersection(some)) for some in lists]
     return np.column_stack([out, bm25])
 
 
