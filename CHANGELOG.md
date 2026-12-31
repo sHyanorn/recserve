@@ -4,6 +4,13 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [0.6.0] - 2027-01-07
 
+### Security
+
+- **An item page no longer shows what its one buyer bought besides.** From 0.2.0 to 0.5.0 `/v1/similar` could show everybody, on the page of an item that only a few customers bought, what else these customers bought. On the page of an item with one buyer 3 to 8 of the ten items came from this buyer's own orders, in made-up shops and in shops cut from public orders ([figures](https://github.com/sHyanorn/recserve/blob/main/bench-results/pages/people-attack.md)). Now an item is on a page only if at least five customers bought it and the asked one, and at least five bought the asked one without it. Best sellers fill the rest (D415). The source `vector` is gone, and `coverage` is always null.
+- **What you do:** change the gateway, which alone ends it, and clear the pages that your shop keeps in a cache. Your item pages show best sellers alone until the next round has built a bundle (D416). Nothing brings the old lists back. If you stay on 0.5.0, [take `/v1/similar` off your pages](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#item-pages).
+- **What an item page still tells,** as to somebody who compares it with last week's, is in [RUNNING.md](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#what-an-item-page-still-tells).
+- **Not mended: a customer's own shelf can show what another customer bought.** Whoever orders a product that only one or two others bought finds most of what those bought in the answer of `/v1/recommend`, and more of it by asking for one category after another. With the WooCommerce plugin it takes an account and an order that you have marked as `Completed`. It holds for 0.5.0 too, if your page sends a customer's ID. No name is shown. If you sell what people keep to themselves, leave these products out of the list for sale ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#woocommerce), D417).
+
 ### Before you upgrade
 
 - **Change the gateway first and the bundle after it,** by [the commands for your shop](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-050-to-060) (D328). A 0.6.0 gateway serves the bundle that you have as before. The next round of the new `weekly.sh` builds a new one, which a 0.5.0 gateway refuses (D245), and with it the lists change ([by how much](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#what-changes-in-the-lists)). If your `compose.yaml` is that of docs/SHOPS.md, keep it. Keep the bundle that you have too: the [way back](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#back-to-050) needs it.
