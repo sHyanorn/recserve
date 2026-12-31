@@ -88,7 +88,7 @@ def rows_of(path):
 
 
 def products(path, shop):
-    """The cells of each product for sale that a row can hold, by its ID."""
+    """The cells of each product for sale that a row can hold, by its ID, and the IDs of all that the export at path has."""
     cells, sold = {}, set()
     for item, name, link, images, active in rows_of(path):
         image = re.split(r"(?<!\\),", images)[0].replace("\\,", ",").strip()
@@ -103,7 +103,7 @@ def products(path, shop):
     print(f"{path}: {len(sold)} products for sale")
     if passed := sorted(sold - held.keys()):
         print(f"passed over, so that the e-mails hold others in their places: {len(passed)} without a name, a link or a picture, or with one longer than {FIELD} bytes, as {', '.join(passed[:3])}")
-    return held
+    return held, cells.keys()
 
 
 def answer(c, who, own=None, bare=()):
@@ -126,15 +126,17 @@ def answer(c, who, own=None, bare=()):
     sys.exit(f"the gateway answers {'in part alone: ' + ', '.join(a['degraded']) if r.status == 200 else f'{r.status} {body[:300].decode()}'}")
 
 
-def lists(once, held, own):
-    """The cells behind each address of once, and whether the gateway knows the customer."""
+def lists(once, held, own, offered):
+    """The cells behind each address of once, and whether the gateway knows the customer. Into offered goes the ID of each item that it gives."""
     c, ways, versions, bare = http.client.HTTPConnection(GATEWAY, timeout=30), [shopify.customer, str], set(), set()
     for address in once:
         for way in ways:
-            a = answer(c, way(address), own, bare)
-            while own and (passed := {i["id"] for i in a["items"]} - held.keys()):
-                bare |= passed
+            while True:
                 a = answer(c, way(address), own, bare)
+                offered |= (given := {i["id"] for i in a["items"]})
+                if not own or given <= held.keys():
+                    break
+                bare |= given - held.keys()
             versions.add(a["model_version"])
             if len(versions) > 1:
                 sys.exit("the gateway has gone over to another bundle; run this again")
@@ -159,23 +161,29 @@ def main(argv):
     if os.path.lexists(a.out):
         sys.exit(f"{a.out} exists, and nothing is overwritten; delete it or name another file")
     column, once = contacts(a.contacts)
-    held = products(a.products, a.shop.rstrip("/") + "/")
+    held, listed = products(a.products, a.shop.rstrip("/") + "/")
     if len(held) < PLACES:
         sys.exit(f"{a.products} has {len(held)} products that an e-mail can show; want {PLACES}")
     if not ready(GATEWAY, time.monotonic() + WAIT):
         sys.exit(f"no gateway answers at {GATEWAY}")
     print(f"asking the gateway for each, which takes up to {len(once) * PAUSE // 45 + 1:.0f} min", flush=True)  # the pauses are three quarters of it or more
-    known, kinds = 0, []
+    known, kinds, first, offered = 0, [], {}, set()
     try:
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", dir=os.path.dirname(a.out) or ".", prefix=os.path.basename(a.out) + ".") as f:
             w = csv.writer(f, lineterminator="\n")
             w.writerow([column, "REC_LIST", *(f"REC{n}_{what}" for n in range(1, PLACES + 1) for what in ("ID", "NAME", "LINK", "IMG"))])
-            for address, (knows, cells) in zip(once.values(), lists(once, held, a.own)):
+            for address, (knows, cells) in zip(once.values(), lists(once, held, a.own, offered)):
                 w.writerow([address, *cells])
                 known += knows
                 kinds.append(cells[0])
+                first.setdefault(cells[0], cells[2::4])
             if not known:
                 sys.exit(f"the gateway knows no contact of {a.contacts} as a customer. Is it the file of your subscribers, and does the gateway serve this shop's orders?")
+            if lacking := sorted(offered - listed):  # its bundle was built from products that this export does not have
+                lacks = f"{len(lacking)} of the {len(offered)} products that the gateway offers have no row in {a.products}, as {', '.join(lacking[:3])}"
+                if len(offered) >= split.SOLD and len(lacking) / len(offered) >= split.LACKS:
+                    sys.exit(f"{lacks}: it is most likely a part of your products or an old export, and no e-mail would show the others. Export all products again, and if "
+                             "they come in several files, join them. If you have deleted these products, do the week's round first")
             f.flush()
             os.rename(f.name, a.out)
     except OSError as e:
@@ -188,6 +196,10 @@ def main(argv):
     if known < HALF * n:
         print("note: most of the contacts are no customers that the gateway knows, so most e-mails show the same best sellers. If most of your subscribers have ordered in the last "
               "year, the orders hold other addresses than this file")
+    if lacking:
+        print(f"note: {lacks}. If you still sell these, export the products again")
+    if best := first.get(BEST, first.get(OWN)):  # numbers that two shops have would put the names of one into the e-mails of the other
+        print(f"{'the best sellers in it' if BEST in first else 'the first list in it'}: {'; '.join(best)}. If your shop does not sell these, {a.products} is another shop's")
 
 
 if __name__ == "__main__":

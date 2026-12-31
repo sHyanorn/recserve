@@ -265,7 +265,7 @@ newsletter2000@example.com,bestsellers,thing-06,Thing 06,https://example.com/pro
 ```
 
 - **`REC_LIST`** says whose list it is. `own` is made from what this customer bought. With `bestsellers` the four are the same for everybody: the subscriber has not ordered in the last year, or [too few others](RUNNING.md#what-a-list-tells-of-another-customer) bought the same. Give these e-mails a headline of their own. A row full of `none` is of somebody who has all but three of your products or more: leave them out.
-- **The command says** how many subscribers are customers, and how many products it passed over for want of a picture. It takes a minute for 2,500 subscribers, and took 36 for 92,652 ([record](../bench-results/mail-age/speed.md)), since it leaves the gateway free for your pages.
+- **The command says** how many subscribers are customers, and how many products it passed over for want of a picture. It stops if the file of products is only a part of them or an old one. Its last line names the four best sellers: if your shop does not sell these, you gave it another shop's file. It takes a minute for 2,500 subscribers, and took 36 for 92,652 ([record](../bench-results/mail-age/speed.md)), since it leaves the gateway free for your pages.
 - **Do not open the file in a spreadsheet:** it can run a name that begins with `=` as a formula, and it rounds long numbers.
 
 ### Into the e-mail tool
