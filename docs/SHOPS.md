@@ -236,16 +236,16 @@ Each week export both files again, put them in the place of the old ones, and ru
 
 ## Lists in your e-mails
 
-**One command writes a file for your e-mail tool:** a row for each of your subscribers, with four products chosen for them, by name, link and picture. **If you have many products and few people buy each of them, mail your best sellers instead,** unless your customers buy the same again (below). In small shops cut from an electronics shop 95% of these e-mails would have shown the four best sellers, and the file found nothing more. The split says how many of your customers this is, and this command says it at its end.
+**One command writes a file for your e-mail tool:** a row for each of your subscribers, with four products chosen for them, by name, link and picture. **If you have many products and few people buy each of them, mail your best sellers instead,** unless your customers buy the same again. In small shops cut from an electronics shop 95% of the e-mails held the four best sellers, and the file found no more. The split says how many customers this is, and so does this command.
 
-**You do not need it if your shop is connected to Mailchimp or Klaviyo.** Both recommend by each customer's own purchases themselves ([Mailchimp](https://mailchimp.com/help/about-product-recommendations/), [Klaviyo](https://help.klaviyo.com/hc/en-us/articles/115005082787)). The file is for a tool that does not, as MailPoet, for a shop that keeps its orders from the tool, and for Mailchimp with fewer than 500 orders in the last year, where it shows best sellers.
+**You do not need it if your shop is connected to Mailchimp or Klaviyo.** Both recommend by each customer's own purchases ([Mailchimp](https://mailchimp.com/help/about-product-recommendations/), [Klaviyo](https://help.klaviyo.com/hc/en-us/articles/115005082787)), Mailchimp from 500 orders in the last year, 50 customers and 10 products on. Below that you choose its best sellers yourself. The file is for that case, for a tool without such lists, as MailPoet, and for a shop that keeps its orders from the tool.
 
-**On the day you send it, export the orders and the products, do a [round](#each-week) with `bash week.sh`, make the file and send it.** If your shop [sends its purchases](#three-weeks-of-four-without-an-export), the gateway has today's orders, and you can leave out the export and the round on that day. We counted, on orders of three shops, what customers who ordered in the week after had not bought before. Of 100 products in such a file it was 10.6 at a wholesaler, 4.0 at a cosmetics shop and 0.8 at an electronics shop, and of the four best sellers 5.4, 2.6 and 0.5 ([record](../bench-results/mail-age/old-files.md)). With an export a week old it was 18%, 7% and 16% less. With one of two weeks it was no longer better for certain than the day's best sellers at the electronics shop. Nobody had been sent these e-mails, so this does not say that they sell more.
+**On the day you send it, export the orders and the products, do a [round](#each-week) with `bash week.sh`, make the file and send it.** With [Kafka and Valkey](#three-weeks-of-four-without-an-export), purchases that your shop sends and a round each week, the day needs neither export nor round. Of 100 products in the file, customers of a wholesaler who ordered in the week after bought 10.6 that were new to them, of a cosmetics shop 4.0 and of an electronics shop 0.8. Of the four best sellers it was 5.4, 2.6 and 0.5. Cut to 2,000 orders it was 6.4, 2.8 and 0.4 for 4.6, 2.3 and 0.4 ([record](../bench-results/mail-age/old-files.md)). From an export a week old the file lost 18%, 7% and 16%, and from one of two weeks it was not surely better at the electronics shop. Nobody had been sent it, so this does not say that it sells.
 
-**If your customers buy the same again,** write `--own auto` behind `mail.csv` in the command below. The four are then what each is likeliest to buy, whether they had it before or not. The split says how often it happens: `bought again: 38% of the newest file's rows`. It was 38% at the wholesaler, 11% at the electronics shop and 6% at the cosmetics shop ([record](../bench-results/mail-age/again.txt)), and all three gained. Of 100 products shown the wholesaler's customers bought 32.3, and of its best sellers 13.0. At the cosmetics shop it was 11.7 and 3.3 ([record](../bench-results/mail-age/own-places.md)). Nearly all of these they had bought before, and may buy without an e-mail: only 0.5 and 1.1 were new to them. `--own 2` keeps two places for new products. Without the option a list holds nothing that the customer bought in the last year.
+**If your customers buy the same again,** write `--own auto` behind `mail.csv` below. The four are then what each is likeliest to buy, had before or not. The split prints `bought again: 38% of the newest file's rows` at the wholesaler, 11% at the electronics shop and 6% at the cosmetics shop ([record](../bench-results/mail-age/again.txt)). Of 100 products shown the wholesaler's customers then bought 32.3, for 13.0 of its best sellers and 11.3 without the option, which leaves out what they bought in the last year. At the cosmetics shop it was 11.7, 3.3 and 4.0 ([record](../bench-results/mail-age/own-places.md)). Only 0.5 and 1.1 were new to them, and the rest they may buy without an e-mail. `--own 2` keeps two places for new products. At two of the three small shops [a simple list](RUNNING.md#items-to-buy-again) of what each bought most often did better ([record](../bench-results/mail-age/often.txt)).
 
-1. The first time go by this page as far as [Build, serve and ask](#build-serve-and-ask), and then do a round before each mailing. For WooCommerce choose a fifth column for the products, `Images`.
-2. Export from the e-mail tool the subscribers who may get e-mails, and them alone, and save the file as `contacts.csv`.
+1. Go once by this page as far as [Build, serve and ask](#build-serve-and-ask). For WooCommerce choose a fifth column for the products, `Images`.
+2. Export from the e-mail tool the subscribers who may get e-mails, and nobody else, as `contacts.csv`.
 3. Run this with your shop's address, and for WooCommerce with `wc-product-export.csv` in place of `products_export.csv`. The gateway must run.
 4. Import `mail.csv` as [below](#into-the-e-mail-tool), and send.
 
@@ -254,9 +254,9 @@ chmod 600 contacts.csv
 docker run --rm --network "container:$(docker compose ps -q gateway)" -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 mail contacts.csv products_export.csv https://example.com mail.csv
 ```
 
-If nothing else needs the gateway, `docker compose stop` ends it. For the next mailing `docker compose up -d` starts it again with the old orders, so export and do the round first. The command gives the date of the newest order that the gateway knows, and without one of the last 14 days it makes no file.
+`docker compose stop` ends a gateway that nothing else needs. Started again it has the old orders, so do the round first. The command gives the date of the newest order, and makes no file if the last round had none of the last 14 days.
 
-For a made-up shop the file begins so, with three more products behind the first in each row:
+The file of a made-up shop begins so, with three more products in each row:
 
 ```
 Email Address,REC_LIST,REC1_ID,REC1_NAME,REC1_LINK,REC1_IMG
@@ -264,28 +264,28 @@ Jane2001@Example.com,own,thing-19,Thing 19,https://example.com/products/thing-19
 newsletter2000@example.com,bestsellers,thing-06,Thing 06,https://example.com/products/thing-06,https://cdn.example.net/thing-06.jpg
 ```
 
-- **`REC_LIST`** says whose list it is. `own` is made from what this customer bought. With `bestsellers` the four are the same for everybody: the subscriber has not ordered in the last year, or [too few others](RUNNING.md#what-a-list-tells-of-another-customer) bought the same. Give these e-mails a headline of their own. A row full of `none` is of somebody who has all but three of your products or more: leave them out.
-- **The command says** how many subscribers are customers, and how many products it passed over for want of a picture. It stops if the file of products is only a part of them or an old one. Its last line names the four best sellers: if your shop does not sell these, you gave it another shop's file. It takes a minute for 2,500 subscribers, and took 36 for 92,652 ([record](../bench-results/mail-age/speed.md)), since it leaves the gateway free for your pages.
-- **Do not open the file in a spreadsheet:** it can run a name that begins with `=` as a formula, and it rounds long numbers.
+- **`REC_LIST`** is `own` for a list made from what this customer bought. It is `bestsellers` for the four that everybody gets who has not ordered in the last year, or bought what [too few others](RUNNING.md#what-a-list-tells-of-another-customer) did: give these a headline of their own. A row full of `none` is of somebody who has nearly all of your products: leave them out.
+- **The command says** how many subscribers are customers, and how many products without a picture it passed over. It stops if the file of products lacks a fifth of what the gateway offers, and names three if it lacks fewer. Old names it does not see. If your shop does not sell the four best sellers in the last line, you gave it another shop's file. It took 36 minutes for 92,652 subscribers ([record](../bench-results/mail-age/speed.md)).
+- **Do not open it in a spreadsheet:** that can run a name beginning with `=` as a formula, and rounds long numbers.
 
 ### Into the e-mail tool
 
-This is from the tools' own pages. **We have not tried it in any,** so send one e-mail to yourself first. The import changes the subscribers that the tool has and brings no new ones.
+This is from the tools' own pages. **We have not tried it in any,** so send it to a few people first. The import changes the subscribers that the tool has and brings no new ones.
 
-- **Mailchimp:** Audience, `Add contacts`, `Import contacts`, `Upload a file`, and tick [`Update any existing contacts`](https://mailchimp.com/help/import-contacts-mailchimp/). Then make a field for each column, those with `IMG` as [image fields](https://mailchimp.com/help/use-merge-tags-to-send-personalized-files/). In the e-mail a field's merge tag stands for the picture, the name or the address of a link.
+- **Mailchimp:** Audience, `Add contacts`, `Import contacts`, `Upload a file`, and tick [`Update any existing contacts`](https://mailchimp.com/help/import-contacts-mailchimp/). Then make a field for each column, those with `IMG` as [image fields](https://mailchimp.com/help/use-merge-tags-to-send-personalized-files/). In the e-mail a field's merge tag stands for the picture, the name or the address of a link. A test e-mail does not fill them, but the preview does with `Enable live merge tag info`.
 - **Klaviyo:** Audience, `Lists & segments`, your list, `Manage list`, `Import contacts`. Make each column a property by [`Create New Field`](https://help.klaviyo.com/hc/en-us/articles/1260806293150), and choose `Only import the consent in my file`: `Apply bulk consent` can subscribe people who had left. A picture is an image block with [`Dynamic image`](https://help.klaviyo.com/hc/en-us/articles/4408810769307).
-- **MailPoet:** Subscribers, `Import`, [`Create new field`](https://kb.mailpoet.com/article/126-importing-subscribers-with-csv-files) for each column, and `Don't update` for the status of who is there. In the e-mail `[subscriber:cf_7]` stands for field 7, by the plugin's source (5.48.0) in the address of a link or a picture too.
+- **MailPoet:** Subscribers, `Import`, [`Create new field`](https://kb.mailpoet.com/article/126-importing-subscribers-with-csv-files) for each column, and `Don't update` for the status of who is there. In the e-mail `[subscriber:cf_7]` stands for field 7, by the plugin's source (5.48.0) in the address of a link or a picture too. Give the command the host of WordPress's `Site Address`, `www.` and all, or every click ends on your home page.
 
-Mailchimp can also send [two versions](https://mailchimp.com/help/about-ab-tests/), one with these lists and one with your best sellers, and compare the clicks.
+Mailchimp can send [two versions](https://mailchimp.com/help/about-ab-tests/), these lists and your best sellers, and compare the clicks.
 
 ### What the file tells
 
-- **It holds each address beside what its owner is likely to buy.** On the machine only you can read it. An agency that gets it learns something of every subscriber at once, and `bestsellers` says that somebody has not ordered, or bought what few others did. With `--own` it holds purchases too.
+- **It holds each address beside what its owner is likely to buy,** and with `--own` what they bought. On the machine only you can read it. An agency that gets it learns this of every subscriber, and `bestsellers` says that somebody has not ordered, or bought what few others did.
 - **The lists leave your machine** with the import, and the e-mail tool keeps them.
-- **An e-mail cannot be taken back.** It goes on showing a product that you have taken off the list for sale, or that the customer has bought since. So leave out [what people keep to themselves](#products-that-people-keep-to-themselves) before the round.
-- **Somebody with two addresses** can be offered at one what they bought with the other.
-- **With `--own` a reader sees what was ordered with their address.** How many places `auto` gives to that can depend a little on what others bought.
-- **Afterwards delete** `contacts.csv`, `mail.csv` and the fields in the e-mail tool. A later e-mail would show the old lists.
+- **An e-mail cannot be taken back.** It goes on showing what you have taken off the list for sale, or what the customer has bought since. So leave out [what people keep to themselves](#products-that-people-keep-to-themselves) before the round. It shows products sold out or hidden in your catalogue too, unless the gateway has [your list of them](RUNNING.md#items-out-of-stock).
+- **Somebody with two addresses** can be offered at one what they bought by the other.
+- **With `--own` a reader sees what was ordered with their address.** How many places `auto` gives it depends a little on what others bought.
+- **Afterwards delete** `contacts.csv`, every file whose name begins with `mail.csv`, since a stopped run leaves one, and the fields in the e-mail tool.
 
 ## Three weeks of four without an export
 
