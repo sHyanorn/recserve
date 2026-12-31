@@ -1,4 +1,4 @@
-"""What a bundle shows customers of what they buy next, on the shop's newest file: against the best sellers, and against another bundle.
+"""What a bundle shows customers of what they buy next, on the shop's newest file: against the best sellers, a simple list, and another bundle.
 
 usage: compare_bundles.py DATA A [B] [--category C]
 
@@ -12,7 +12,8 @@ ASKED so many drawn at random, the same each time (D197), is asked for
 once at each, ten items at the time of their first order in it, and so is a
 stranger, without the items that the customer had: the best sellers of that
 time. An item is right if the customer buys it in the file and never bought it
-before. The output gives the right items a customer, each difference with its
+before. Last each is asked with "own":"auto", beside the simple list that a shop
+can write itself, and there an item bought before counts too (D392). The output gives the right items a customer, each difference with its
 95% interval over the customers, and what it says of the bundles, which takes six
 customers with more or fewer right items from one than from the other. It gives
 no verdict and exit status 1 if a request failed, an answer was degraded, the two
@@ -38,7 +39,7 @@ from hits import contrast, hits
 K = 10
 PROBE = 100  # the most items that an answer holds
 OFTEN = "with orders at two times or more before"
-FEWEST = 6  # customers with more or fewer right items from one than from the other, for a verdict (D187)
+FEWEST = 6  # customers with more or fewer right items from one than from the other, for a verdict (D187, D390)
 ASKED = 20_000  # customers, the most that are asked for (D197)
 STREAM = 14  # the days of sales in the simple list, those of the best sellers with README.md's options
 WAIT = 300  # seconds in which the gateways must have loaded their files
@@ -176,12 +177,11 @@ def simple_list(times, ts, sold, best):
 
 
 def figures(theirs, ours):
-    """What decides on ours - theirs, two arrays of hits, and its cells: the interval, or 0 if fewer than FEWEST customers differ, and
-    the difference and the ratio with their intervals."""
-    c = contrast(ours, theirs)
-    decides = c["difference_95"] if np.count_nonzero(ours != theirs) >= FEWEST else [0, 0]
-    ratio = "{:.2f} ({:.2f} to {:.2f})".format(c["ratio"], *c["ratio_95"]) if theirs.any() else "none right in A"
-    return decides, "{:+.4f} ({:+.4f} to {:+.4f})".format(c["difference"], *c["difference_95"]), ratio
+    """What decides on ours - theirs, two arrays of hits, and its cells: the interval, or 0 if fewer than FEWEST customers differ, the
+    difference with its interval, and the ratio."""
+    mean, *interval = contrast(ours, theirs)
+    decides = interval if np.count_nonzero(ours != theirs) >= FEWEST else [0, 0]
+    return decides, "{:+.4f} ({:+.4f} to {:+.4f})".format(mean, *interval), f"{ours.sum() / theirs.sum():.2f}" if theirs.any() else "none right in A"
 
 
 def main(data, a, b, category):
@@ -262,7 +262,7 @@ def main(data, a, b, category):
         return hits([[i["id"] for i in answers[u]["items"]] for u in users], [bought[u] - before.get(u, {}).keys() for u in users])
     said = []
     if b:
-        print(f"\n| customers of {category}.test.csv.gz | number | right of {K}: A | B | B - A, 95% interval | B / A, 95% interval |\n|---|---:|---:|---:|---:|---:|")
+        print(f"\n| customers of {category}.test.csv.gz | number | right of {K}: A | B | B - A, 95% interval | B / A |\n|---|---:|---:|---:|---:|---:|")
         for group, users in groups:
             ha, hb = (right(answers, users) for answers, _, _ in results)
             interval, difference, ratio = figures(ha, hb)

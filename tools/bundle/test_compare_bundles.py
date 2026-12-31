@@ -16,19 +16,14 @@ import pytest
 T = 1_700_000_000_000
 
 
-def test_hits_and_contrast(monkeypatch):
-    """Three customers with 2, 0 and 1 right items of A and 1, 0 and 0 of B: a mean of 1 against 1/3, so a difference of 2/3 and
-    a ratio of 3. With every draw the first customer three times the interval is that customer's difference."""
+def test_hits_and_contrast():
+    """Three customers with 2, 0 and 1 right items of A and 1, 0 and 0 of B: 1, 0 and 1 more, a mean of 2/3. Its standard error is
+    1/3, and the t of 2 degrees of freedom is 4.303. One customer alone says nothing."""
     a = hits.hits([["x", "y", "z"], ["x"], ["y", "y"]], [{"x", "y"}, {"y"}, {"y", "z"}])
     b = hits.hits([["x", "w"], [], ["w"]], [{"x", "y"}, {"y"}, {"y", "z"}])
     assert a.tolist() == [2, 0, 1] and b.tolist() == [1, 0, 0]
-    c = hits.contrast(a, b)
-    assert c["difference"] == pytest.approx(2 / 3) and c["ratio"] == 3
-    low, high = c["difference_95"]
-    assert low == 0 and high == 1  # the draws of customer 2 alone, 1 in 27, and of customers 1 and 3 alone, 8 in 27
-    monkeypatch.setattr(hits, "RESAMPLES", 4)
-    monkeypatch.setattr(hits.np.random, "default_rng", lambda seed: type("R", (), {"integers": lambda *_: np.zeros(3, int)}))
-    assert hits.contrast(a, b)["difference_95"] == [1, 1] and hits.contrast(a, b)["ratio_95"] == [2, 2]
+    assert hits.contrast(a, b) == pytest.approx((2 / 3, (2 - 4.302653) / 3, (2 + 4.302653) / 3))
+    assert hits.contrast(a[:1], b[:1]) == (1, -np.inf, np.inf)
 
 
 def shop(d, closed=0, **cutoffs):
@@ -112,10 +107,8 @@ CUSTOMERS = {f"c{n}" for n in range(40)}
 
 
 @pytest.fixture(autouse=True)
-def few_draws(request, monkeypatch):
-    if request.node.name != "test_hits_and_contrast":
-        monkeypatch.setattr(hits, "RESAMPLES", 500)
-        monkeypatch.setattr(compare_bundles.time, "sleep", lambda _: None)
+def no_sleep(monkeypatch):
+    monkeypatch.setattr(compare_bundles.time, "sleep", lambda _: None)
 
 
 def run(d, a, b, closed=0, lacks=None, later=(), best=(), cutoffs={}, **b_only):

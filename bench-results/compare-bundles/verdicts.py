@@ -1,9 +1,10 @@
 """Counts how often compare-bundles gives a wrong word on two lists that are equally good, and how often each of the rules that could mend it gives the
 right one on two that are not. The line that decides was written before (docs/DECISIONS.md D390).
 
-usage: verdicts.py OUT    25 minutes on 4 CPUs
+usage: verdicts.py count OUT    43 minutes on 4 CPUs
+       verdicts.py tables OUT   the tables of verdicts.md from it, and the one cell of the t interval that is over the line once more, 1 minute
 
-Run it in tools/bundle: uv run python ../../bench-results/compare-bundles/verdicts.py ../../bench-results/compare-bundles/verdicts.json
+Run it in tools/bundle: uv run python ../../bench-results/compare-bundles/verdicts.py count verdicts.json
 
 pairs.json, beside this file, says how many customers of shops cut from real orders got so many right items from one list and so many from another
 (pairs.py). A made-up file draws its customers from these. Lists are made equally good in three ways:
@@ -25,9 +26,6 @@ import numpy as np
 from scipy import optimize, stats
 
 HERE = pathlib.Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parents[1] / "tools/bundle"))
-import hits  # noqa: E402
-
 SIZES = (8, 12, 20, 40, 80, 200, 1000)
 FILES, FEWER = 10_000, 2_000  # made-up files of a cell where the lists are equally good, and where they are not
 RATIOS = (1.2, 1.5, 2)
@@ -53,14 +51,14 @@ def ways(pairs, weights):
 
 
 def percentiles(counts, values, rng):
-    """The interval of hits.contrast: the 2.5th and the 97.5th percentile of the mean difference over its RESAMPLES draws of the customers."""
+    """The interval of compare-bundles before D390: the 2.5th and the 97.5th percentile of the mean difference over 10,000 draws of the customers."""
     n = counts.sum()
-    return np.percentile(rng.multinomial(n, counts / n, hits.RESAMPLES) @ values / n, [2.5, 97.5])
+    return np.percentile(rng.multinomial(n, counts / n, 10_000) @ values / n, [2.5, 97.5])
 
 
 def said(pairs, weights, n, files, rng):
     """What the rules say of so many files of n customers: how many customers differ, and 1, 0 or -1 for the first list better, no word and worse by
-    today's interval, by the t interval and by the exact test of signs."""
+    the interval of before, by the t interval and by the exact test of signs."""
     d = pairs[:, 0] - pairs[:, 1]
     values, at = np.unique(d, return_inverse=True)
     counts = rng.multinomial(n, np.bincount(at, weights) / weights.sum(), files)
@@ -92,7 +90,7 @@ def cell(job):
 POOLS = json.loads((HERE / "pairs.json").read_text())
 
 
-def main(out):
+def count(out):
     cells = [(way, 1) for way in ("swapped", "apart", "tilted")] + [("tilted", r) for x in RATIOS for r in (x, 1 / x)]
     jobs = [(pool, way, ratio, n) for pool in POOLS for way, ratio in cells for n in SIZES]
     with concurrent.futures.ProcessPoolExecutor(4) as ex:
@@ -100,5 +98,45 @@ def main(out):
     pathlib.Path(out).write_text("\n".join(["[", ",\n".join(json.dumps(g) for g in got), "]"]) + "\n")
 
 
+def tables(out):
+    """What verdicts.md shows: for each rule the wrong words, and the right ones by how much better one list is."""
+    wrong, right = {}, {}
+    for pool, way, ratio, n, by_rule in json.loads(pathlib.Path(out).read_text()):
+        for rule, (first, second) in by_rule.items():
+            for k in range(MOST + 1):
+                if ratio == 1:
+                    wrong[rule, k, way, n, pool] = first[k] + second[k]
+                else:
+                    right.setdefault((rule, k, round(max(ratio, 1 / ratio), 1), n), []).append((first if ratio > 1 else second)[k])
+    names, head = {"today": "the interval before", "t": "the t interval", "sign": "the test of signs"}, "".join(f" {n:,} |" for n in SIZES) + "\n|---|---|" + "---:|" * len(SIZES)
+
+    def of(rule, k, *ways):
+        return [(share, key) for key, share in wrong.items() if key[:2] == (rule, k) and key[2] in ways]
+    print(f"| rule, six customers who differ | equally good |{head}")
+    for rule, name in names.items():
+        for way in ("swapped", "apart", "tilted"):
+            by_size = [[share for share, key in of(rule, 6, way) if key[3] == n] for n in SIZES]
+            print(f"| {name} | {way} |" + "".join(f" {np.mean(x):.1%}, {max(x):.1%} |" for x in by_size))
+    print("\n| customers who must differ | " + " | ".join(f"{names[rule]}: cells over 5.5%, the largest" for rule in ("today", "t")) + " |\n|---:|---:|---:|")
+    for k in (6, 8, 10, 15, 20, 30, 40):
+        print(f"| {k} |" + "".join(f" {sum(x[0] > 0.055 for x in some)} of {len(some)}, {max(some)[0]:.1%} |" for some in (of(rule, k, "swapped", "apart", "tilted") for rule in ("today", "t"))))
+    print(f"\n| rule | the better list finds |{head}")
+    for rule, name in names.items():
+        for ratio in RATIOS:
+            print(f"| {name} | {ratio} times |" + "".join(f" {np.mean(right[rule, 6, ratio, n]):.1%} |" for n in SIZES))
+    print()
+    for rule, k in ([(rule, 6) for rule in names] + [("today", 40)]):
+        print(f"{names[rule]}, {k} who differ: {np.mean([np.mean(x) for key, x in right.items() if key[:2] == (rule, k)]):.1%} right words over all")
+    for share, (_, _, way, n, pool) in of("t", 6, "swapped", "apart", "tilted"):
+        if share > 0.055:
+            pairs, weights = np.array([p[:2] for p in POOLS[pool]]), np.array([p[2] for p in POOLS[pool]], float)
+            pairs, weights = ways(pairs, weights / weights.sum())[way]
+            values, at = np.unique(pairs[:, 0] - pairs[:, 1], return_inverse=True)
+            counts = np.random.default_rng(1).multinomial(n, np.bincount(at, weights), 400_000)
+            mean = counts @ values / n
+            half = stats.t.ppf(0.975, n - 1) * np.sqrt((counts @ values**2 / n - mean**2) / (n - 1))
+            print(f"{pool}, {way}, {n} customers: {share:.2%}, and of 400,000 new files {np.mean(abs(mean) > half):.2%}")
+
+
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    {"count": count, "tables": tables}[sys.argv[1]](sys.argv[2])
