@@ -14,7 +14,7 @@
 # --whole-list on its two lines, and takes the compose.yaml with Kafka and Valkey,
 # with which it must serve the bundle that it had. Last, both shops start on the
 # public images of 0.5.0 and of 0.6.0 by the page of each, move to these, as 0.7.0,
-# by docs/RUNNING.md, do a round with the week.sh that they had, and go back.
+# by docs/RUNNING.md, with the week.sh that they had for the round, and go back.
 # Nothing else may use compose's ports, 80 or 443.
 # usage: scripts/shops-images.sh TAG
 set -euo pipefail
@@ -105,6 +105,8 @@ for shop in "${shops[@]}"; do
   docker compose down -v
 done
 
+moves=$dir/RUNNING.md
+sed 's/^bash weekly\.sh new-orders\.csv .*/bash week.sh/' "$root/docs/RUNNING.md" > "$moves"
 for old in 0.5.0 0.6.0; do
   for name in gateway bundle; do docker pull -q "ghcr.io/shyanorn/recserve-$name:$old"; done # the page's version was these images until here
   rm -f "$VERSIONS/v$old"
@@ -118,11 +120,15 @@ for old in 0.5.0 0.6.0; do
     start "$dir/$old" "$VERSIONS/v$old/docs/SHOPS.md"
     serves $old "the start"
     first=$bundle
-    if [ $old = 0.5.0 ]; then "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'From 0.5.0 to 0.7.0'; fi
-    "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'A shop with the compose.yaml of SHOPS.md'
+    if [ $old = 0.5.0 ]; then "$root/scripts/readme-check.sh" "$moves" 'From 0.5.0 to 0.7.0'; fi
+    if [ "$name" = shopify ]; then eval "$(grep -oE "sed -i '[^']*recserve-bundle[^']*:0\.7\.0/' week\.sh" "$moves")"; fi
+    if "$root/scripts/readme-check.sh" "$moves" "By the week's round"; then
+      [ $old = 0.6.0 ] || fail "the old gateway takes the new bundle, and docs/RUNNING.md says that it does not"
+    else
+      [ $old = 0.5.0 ] || fail "the round that moves the shop failed"
+      "$root/scripts/readme-check.sh" "$moves" 'From 0.5.0'
+    fi
     serves 0.7.0 "the move"
-    bash week.sh
-    serves 0.7.0 "a round"
     [ "$bundle" != "$first" ] && ! grep -F ":$old" week.sh || fail "week.sh is still that of $old, or leaves $bundle in .env"
     knows_1043
     "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" "Back to $old"
