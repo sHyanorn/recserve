@@ -39,8 +39,8 @@
         {%- assign id = item.id | append: '' -%}
         {%- if item.available and id != asked[1] -%}
           {%- assign shown = shown | plus: 1 -%}
-          {%- comment -%} The theme's own card. This line is for Dawn and the themes made from it. For Horizon and its kin write
-          {% render 'resource-card', resource: item, resource_type: 'product' %} in its place. {%- endcomment -%}
+          {%- comment -%} The theme's own card. What stands between <li> and </li> is for Dawn and the themes made from it. For Horizon and its kin write
+          {% render 'resource-card', resource: item, resource_type: 'product' %} in place of that, and keep <li> and </li>. {%- endcomment -%}
           <li>{% render 'card-product', card_product: item %}</li>
           {%- if shown == 4 -%}{%- break -%}{%- endif -%}
         {%- endif -%}
