@@ -724,7 +724,7 @@ def half(work, which):
         return {"uci": range(26), "electronics": range(11), **amazon}
     if which == "widths":
         return {"electronics": range(11), "pakistan": range(20, 44), "jewelry": range(28, 52)}
-    return {"uci": range(26, 52), "electronics": range(11, 22), "cosmetics": range(10), **{name: [2 * n] for n, name in enumerate(PARTS)}, **{name: range(28, 52) for name in LATE}, **amazon}
+    return {"uci": range(26, 52), "electronics": range(11, 22), "cosmetics": range(10), **{name: [2 * n] for n, name in enumerate(PARTS)}, **dict(zip(LATE, (range(4, 52), range(28, 52)))), **amazon}
 
 
 PARTS = tuple(f"X5, a fifteenth, {n}" for n in range(1, 5))
@@ -877,15 +877,16 @@ def check(work, way, out):
 
 
 def widths(work, out):
-    """How wide the intervals of the check's first lines will be, before anything of it is read, by as many weeks that were read before: those of `electronics` that choose, and the last 24 of `jewelry` and `pakistan` before the days that are unread. It says how many right items 0.7.0 has there and half the width of each way's interval, and no change of any way."""
+    """How wide the intervals of the check's first lines will be, before anything of it is read, by weeks that were read before: those of `electronics` that choose, and the last 24 of `jewelry` and `pakistan` before the days that are unread. The check has twice as many of `jewelry`. It says how many right items 0.7.0 has there and half the width of each way's interval, and no change of any way."""
     x = {name: found(work, name, ks) for name, ks in half(work, "widths").items()}
 
-    def half_width(draws):
-        return f"{(np.percentile(draws, 97.5) - np.percentile(draws, 2.5)) / 2:.1%}"
-    lines = [f"| {name} | {len(v.right):,} | {v.right[:, 0].sum():,} | " + " | ".join(half_width(change(v, way)[1]) for way in WAYS[1:]) + " |" for name, v in x.items()]
-    both = [np.mean([change(x[name], way)[1] for name in ("electronics", "jewelry")], 0) for way in WAYS[1:]]
-    sh.write(out, ["# How wide the intervals of the check will be", "", f"`arrivals.py widths` at {sh.head()}: half the width of the 95% interval of the change of the right items over 0.7.0's, on weeks that were read before.", "",
-                   "| Shop | Requests | Right items of 0.7.0 | " + " | ".join(WAYS[1:]) + " |", "|---" * (len(WAYS) + 2) + "|", *lines, "| the mean of electronics and jewelry | | | " + " | ".join(map(half_width, both)) + " |"])
+    def half_width(name, way):
+        draws = change(x[name], way)[1]
+        return (np.percentile(draws, 97.5) - np.percentile(draws, 2.5)) / 2 / (2 ** .5 if name == "jewelry" else 1)
+    lines = [f"| {name} | {len(v.right):,} | {v.right[:, 0].sum():,} | " + " | ".join(f"{half_width(name, way):.1%}" for way in WAYS[1:]) + " |" for name, v in x.items()]
+    both = [f"{np.hypot(*(half_width(name, way) for name in ('electronics', 'jewelry'))) / 2:.1%}" for way in WAYS[1:]]
+    sh.write(out, ["# How wide the intervals of the check will be", "", f"`arrivals.py widths` at {sh.head()}: half the width of the 95% interval of the change of the right items over 0.7.0's, on weeks that were read before. The check has as many weeks of electronics and pakistan and twice as many of jewelry, whose width is divided by the root of 2 here.", "",
+                   "| Shop | Requests | Right items of 0.7.0 | " + " | ".join(WAYS[1:]) + " |", "|---" * (len(WAYS) + 2) + "|", *lines, "| the mean of electronics and jewelry | | | " + " | ".join(both) + " |"])
 
 
 def main():
