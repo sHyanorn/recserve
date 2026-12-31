@@ -4851,6 +4851,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **Known before the table:** the right items of the ways at one week of `uci` and two of small shops, seen while the program was tried, and the sums of the best sellers at eight weeks of three shops, seen while their count was made faster (74101f7). The rule was written before both
 - The clock ran at 61c35e1 with one line changed: the directory for X5 has no comma in its name, which the command that builds refuses. One machine answered one request at a time, so a p50 near its limit, as at `cosmetics`, may fall on the other side elsewhere
 - **Next:** `uci` with its names as codes. If half of the gain is kept, the check is asked of the column alone, once
+- Changed by D366: the two are counted again first, on the 0.7.0 with the rule of seven
+
+## D366 The column is counted again on the 0.7.0 that will be released, before the check
+- Date: 2026-12-31
+- State: a plan that changes D364, written before any list of it was counted
+- **Why.** Orders that nobody has read can be asked once, so they are asked of what would be released. The 0.7.0 of D364 and D365 read every item of a history. The one that will be released reads an item only if seven customers stand behind it (D420 to D422). D364 left that for after the check, and it comes before it now. The gain of D365 is also just 0.2 points above what was asked for, and a second count shows whether it stands
+- **From here on 0.7.0 is 8c3fb51e**, merged into this branch as 9c421847. Its program is that of eb63ebb6, where the seven CI jobs were green
+- **How the replay serves a list now**, as the gateway of that commit does
+  1. An item of the history is read if seven customers, the one who asks among them, stand behind it in the live state at that moment, and seven stood behind it when the bundle was built (`behind.npy`). The user's vector, the items bought together, the partners and every feature are made of what is read alone. What is not read is still the customer's own and is left out of the list
+  2. The best sellers are those that five customers bought in 14 days, the most customers first, then the bundle's own of the whole export, for the candidates, for `popular_score` and for the places that are left
+  3. A customer of whom nothing is read gets the best sellers in their own order. The column opens no other way for them
+  4. The ranker learns as `build.py` teaches it, from whole histories and by the best sellers of D421's old list. D420 tried a ranker that learns under the rule, which found no more, and the release has none
+- **The column reads the whole history.** It compares words. Of purchases its table knows that an item sold within a year, and of two equally like ones which sold more. The end of the best sellers says as much
+- **First the replay is held to a real gateway:** `build.py` and `bin/gateway` of this commit answer every request of a week at `uci`, at `cosmetics` and at small shops, each at its own moment. The ten items have to be the same in the same order, for all of them. Until then nothing is counted
+- **What is counted:** this 0.7.0, and the same with the column. The shops and the weeks are D364's: `uci`, `electronics`, `cosmetics`, X5 and `jewelry`, `pakistan` in a line of its own, and the 24 small shops. Amazon's nine and the two ways with more candidates are not asked again, and the time is not measured again. The simple methods do not read by the rule, so their right items and the choice among them stay
+- **The line is D364's,** as far as it is about lists: by the mean of the five shops 2% more right items with the whole interval above 0, 2% at `uci`, more than the strongest simple method by the mean of the five, no loss of 1% for certain in the 24 groups, and none at the small shops together. If one does not hold, the check stays shut and D363 stands. The build does not test the column then either
+- **Counted besides, in no rule,** as before: the requests whose history holds an item that 0 to 2 or 3 to 5 other customers had bought. These are the ones whose lists the rule of seven makes poorer, and here it can be seen what the column gives them
+- **Names as codes:** the run at `uci` that had begun when this was written is on the 0.7.0 of D364, and it is not made again. If the codes keep less than half of the gain by words there, the check stays shut
+- **If both hold, the check is opened,** once, of these two lists alone, with the lines of D364
 
 ## D370 A visitor without an order: what a page can ask for today, and what six data sets say was looked at before the first order
 - Date: 2026-12-31
