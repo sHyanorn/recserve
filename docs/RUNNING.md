@@ -120,6 +120,7 @@ warning: new-orders.csv has no order with a customer from 2026-12-21 to 2026-12-
 - **Days without an order** are named if the shop usually has 10 or more on them together. A weekday on which you never sell is not. A holiday is, once ([how often](../bench-results/weekly/report.md)). If the orders are missing, export again and repeat the round.
 - **Every other note** above them comes from the split, [as here](#the-next-export-by-hand).
 - **Whether your shop is small** stands further up, in the lines of `weekly.log` that begin with `build:`. It can change from one week to the next and back. Change the page only if it has stayed for some weeks.
+- **`could teach the ranker`** in a note means that most of each list changes this week, though nothing is wrong. The number of customers from whom the ranker can learn has passed 10, one way or the other ([how much](../bench-results/weekly/whole.md#a-shop-that-crosses-the-border)). It says so in that week alone.
 
 ### When purchases count twice
 

@@ -501,3 +501,19 @@ def test_the_report_at_the_end(tmp_path):
                                      ("  before: old-0; old-1; old-2; old-3; old-4", "  now:    new-0; Thing; new-2; new-3; new-4"))
         seen |= set(who)
     assert len(seen) > 3
+
+
+@pytest.mark.parametrize("last, now, says", [(9, 10, True), (10, 9, True), (0, 9, False), (10, 400, False), (None, 9, False)])
+def test_a_week_in_which_the_ranker_changes_its_teachers(tmp_path, last, now, says):
+    """From 10 customers who can teach it the ranker learns from the shop (D349), and the report says so in the week that crosses the border, either way. A
+    bundle without a ranker tells nothing."""
+    assert re.search(r"^OF_SMALL, FEW = \[[^]]*\], 10$", (SCRIPT.parents[1] / "tools/bundle/build.py").read_text(), re.MULTILINE)
+    p = placed(tmp_path)
+    for path, n in ((tmp_path / "day1/bundle/old/manifest.json", last), (tmp_path / "new", now)):
+        ranker = {"ranker": {"weights": [1.4], "requests": n, "held_out": {"requests": 7, "ranker": 0.1, "retrieval": 0.1}}}
+        path.write_text(json.dumps({"newest_event_ts": T, "build": {} if n is None else ranker}, indent=2))
+    (tmp_path / "bin/docker").write_text(DOCKER.replace('*" build "*)', """*" build "*) mkdir -p "$(ls -d week-*)/bundle/new"; cp new "$(ls -d week-*)/bundle/new/manifest.json";"""))
+    r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
+    assert r.returncode == 0, r.stderr
+    said = [line for line in r.stdout.splitlines() if "could teach the ranker" in line]
+    assert [line.split(".")[0] for line in said] == [f"note: {now} of your customers could teach the ranker, and last week {last}"] * says

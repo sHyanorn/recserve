@@ -126,6 +126,8 @@ twice() {
 held() {
   awk -F '[:,]' '/"held_out"/ { on = 1 } on && /"requests"/ { n = $2 + 0 } on && /"ranker"/ { if ($2 !~ /null/) printf "%.1f%%, counted on %d customers", 100 * $2, n; exit }' "$1/manifest.json"
 }
+# How many customers taught a bundle's ranker. From FEW of build.py on, 10, it learns from them (D349).
+taught() { awk -F '[:,]' '/^    "ranker": / { on = 1 } on && /"requests"/ { print $2 + 0; exit }' "$1/manifest.json"; }
 # Three customers of the new week who had bought in the weeks before, drawn anew each time.
 some() {
   zcat "$week/Shop.test.csv.gz" | sed 1d | grep -v '["\\]' |
@@ -216,6 +218,10 @@ echo "To go back: $back"
 now=$(held "$new") last=$(held "$old")
 [ -z "$now" ] || now=" Of what customers bought next, the first ten places hold $now; last week's round said ${last:-nothing}."
 echo "The newest order in $csv is of $(day "$ends").$now"
+now=$(taught "$new") last=$(taught "$old")
+if [ "$now" ] && [ "$last" ] && [ $((now < 10)) != $((last < 10)) ]; then
+  echo "note: $now of your customers could teach the ranker, and last week $last. From 10 on it learns from your shop, and below that from other small shops. So most of a list changes this week, and the two shares do not compare"
+fi
 for i in "${!customers[@]}"; do
   printf '%s\n' "Customer ${customers[i]}, who bought this week:" "  before: ${before[i]}" "  now:    $(shown "${customers[i]}")"
 done
