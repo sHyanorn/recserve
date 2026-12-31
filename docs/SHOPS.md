@@ -173,6 +173,8 @@ If there is no line either, the browser runs no JavaScript or the plugin is not 
 - **Caches:** you need to set nothing. The page holds an empty place, the same for everybody, and each browser then fetches its own shelf in a request that page caches do not keep. With WP Super Cache 3.1.7, set to keep the pages of customers too, each still got their own. After a customer had logged out, the button Back of the browser brought the page with a visitor's shelf.
 - **A customer without a completed order in their account,** as somebody who only bought as a guest, gets the best sellers.
 - **Purchases** go to the gateway when an order becomes `Processing` or `Completed`, with [the order's own time](#build-serve-and-ask). If the gateway does not answer, the order goes through, a second later at most, and the next export brings the purchase.
+- **An order with cash on delivery counts at once,** though nobody has paid. In a shop with few orders somebody can push a product to the front of the best sellers with a dozen or two that they make up, each with another address. Cancel these. The next export leaves them out, and the gateway counts them for 14 days at most.
+- **Before you delete the plugin** or switch it off, take the blocks out of the pages. Without it they show the word `[recserve_shelf]`.
 
 ## The page of a category
 
