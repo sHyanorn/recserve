@@ -339,7 +339,16 @@ An item page shows what customers bought, so somebody can still guess a part of 
 - **Who compares a page with the one of the week before** sees which items came in. Of those that came in in the week in which a certain person bought the asked item, this person had bought 30% to 61%. Without their orders it would have been 8% to 29%.
 - **Who knows two purchases of a person** can look for the items that go with both. At the wholesaler with 2,000 orders the person had bought 26% of these, and 16% where their orders were not counted.
 - **Who orders under nine addresses** can test dozens of products at once. Four of them order the asked item and all the products in question, and five order the asked item alone. Once a bundle is built from an export with these orders, the item's list holds those of the products that at least one other customer bought with it, and none of the rest. One week is enough. It costs nothing where your export has orders that nobody has paid yet, as with cash on delivery. A [round without an export](#a-round-without-an-export) has them also if you have cancelled them since.
-- **The best sellers of a small category** hold only products that somebody bought, and where few did, they can be one customer's. In small shops cut from four public sets 0.05 to 0.47 of the ten items on the page of an item with one buyer were there because of that buyer, and 8 on the worst page ([record](../bench-results/visits/fills.md)). A bundle from a list for sale without categories shows none of these.
+- **The best sellers of a small category** are items of it that somebody bought, and no sign that anybody bought them with this one. Where few items of a category ever sold, they can be one customer's. This is new since 0.6.0, whose pages went from the row to the best sellers of the whole shop. Of the ten items on the page of an item with one buyer so many were there because of that buyer ([record](../bench-results/visits/fills.md)):
+
+  | Small shops cut from | 0.6.0, on average | at most | now, on average | at most |
+  |---|---:|---:|---:|---:|
+  | an electronics shop (`events`) | 0.00 | 1 | 0.05 | 6 |
+  | `retailrocket` | 0.06 | 2 | 0.21 | 8 |
+  | a marketplace | 0.03 | 2 | 0.28 | 7 |
+  | a cosmetics shop | 0.05 | 2 | 0.47 | 8 |
+
+  **To have an item's page as with 0.6.0,** leave its cell `categories` empty in the list for sale, each week. After the row come the best sellers of the whole shop then, and the item is on no shelf of a category.
 - **The best sellers of a small shop** can tell which products were bought together of late, though not by whom. They follow each order that you send, so the products of one order may come together onto many pages, also of items that have nothing to do with them.
 
 The products that you leave out of the list for sale, as said above, are on none of these pages.
