@@ -10,7 +10,7 @@ What [README.md](../README.md#your-own-data)'s commands do:
 - **The bundle** is made of all three files. Its ranker learns from the newest one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed: one 4-vCPU machine answers 550 requests a second with p99 within 50 ms and at most 1% of the answers lacking a part, an event after each, and 1,100 with a bundle without `--stream` ([record](BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25)). It can also hold a sequence model that you train on your own orders ([how](../tools/bundle/README.md#a-model-trained-on-your-own-orders)), whose item vectors end with the oldest file.
 - **The build** took 33 and 39 seconds and 1.0 GB of memory for 380,000 rows of two made-up shops, and 46 seconds and 1.3 GB for 950,000 of a third, on a 4-vCPU cloud VM of which it mostly uses one ([record](../bench-results/als/tried-time.md), the columns before, [larger shops](#large-catalogs)). Before the `<version>` it says how much of what customers bought next the first ten places hold with the ranker and without it, each customer's by a ranker that learned from others alone. In a small shop, where fewer than 10 of these customers can teach it, the ranker has weights that other small shops taught and learns nothing from yours, and the build says so (D349). If the ranker does worse there, [compare the bundle with it and without it](../tools/bundle/README.md#which-bundle-to-serve) before you leave it out: in a small shop these customers are few.
 - **The build's options:** `--encoder onnx --ranker` add the two models that read a customer's history and put the items in order. `--stream 14 --recency` follow what sold in the last 14 days and how new each item is, and with `--ranker` they let the ranker read what goes with every item of a customer's history, up to 500 lines (D283). Without `--recency` it reads the last ten alone. `--retention 365` reads a year of each history, the same span as the gateway's 8760 hours.
-- **`coverage`** tells whether a returning customer is known: their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers: first what at least five customers bought in the last 14 days, by the number of these customers, then what most customers bought in the whole export. `degraded` is empty in both. `coverage` is `null` too for a customer whose last event is older than the retention, and for one of whose items none was bought by [seven customers](#item-pages) when the bundle was built and in the year before now.
+- **`coverage`** tells whether a returning customer is known: their answer has `"coverage":{"shards":2,"answered":2}`. A stranger's has `"coverage":null` and holds the best sellers: first what at least five customers bought in the last 14 days, by the number of these customers, then what most customers bought in the whole export. `degraded` is empty in both. `coverage` is `null` too for a customer [of whom nothing can be read](#what-a-list-tells-of-another-customer), since fewer than seven customers bought each of their items, for one whose items all first sold after the bundle was built, and for one whose last event is older than the retention.
 - **`/v1/events`** answers with `accepted`, and with `unknown_items`, how many items of the events the bundle does not hold: they are new since its export, or the call writes their IDs another way. Their events are kept, and count once a bundle holds the items (D032).
 
 **An event must carry the time of its row in the export, to the unit.** An event is its user, item and time (D094): one sent at 08:26:41.512 whose row says 08:26:41 is a second purchase once the export is loaded, and one whose row says 08:26 must be sent as 08:26:00.000. Take the time from the order, in the time zone that the split is given. `weekly.sh` looks whether the two agree ([more](#when-purchases-count-twice)). Give all lines of an order the order's one time, in the export and here: with a time for each line, an item on two of them counts as bought again, and the split says so if there are many (D213).
@@ -291,6 +291,8 @@ The own items still come first with `"auto"`, and since every `score` is then on
 
 Events of every kind count, since a stored history does not hold the kind. If you send views to `/v1/events`, the own items are the ones a customer viewed most: send purchases alone, or leave `own` out. Send each with the time your export will give it: the event and the export's row are then one purchase, and two if the times differ by a millisecond (D094).
 
+**Do not send a return.** There is no event for it. One with `"kind":"refund"` or `"cancelled"` is answered with 202, and with the time of the return it counts as one more purchase, as it did with 0.6.0. Leave the order out of the next export, as README.md says.
+
 On a wholesale shop, offline, 5 of 10 own places made the answered items that the customer bought within the week 2.74 times as many and kept 0.57 of the hits on new items ([BENCHMARKS](BENCHMARKS.md#own-places-on-a-wholesale-shop-2026-12-22)). The customers may have bought them without being shown them, so test it on yours. Let every request of the shelf ask for `own` and hold it back in one arm, with a third number that bounds the arm's own places:
 
 ```bash
@@ -302,11 +304,35 @@ bin/gateway -bundle data/shop/bundle/<version> -history-retention 8760h \
 
 A page that sends no `own` gets the same answers in both arms. The exposure log gives as `own` how many of `items`, from the first, are own items. `recserve_own_places_total`, by `result`, counts the places the answers were asked for and that the arm allows: `filled`, or `unfilled` for want of own items (D092).
 
+## What a list tells of another customer
+
+**A list reads of a customer's purchases only the products that at least seven customers bought, this one among them.** Each of the seven bought something else too. What fewer bought changes nothing in the list. It stays the customer's own: it is not shown as new, and `own` still shows it. A customer of whom nothing can be read gets the best sellers. These take a product of the last 14 days only once five customers have bought it (D420, D421).
+
+**0.6.0 and before had no such rule.** Whoever ordered a product that only one or two others bought was shown mostly what those others bought. No name was shown, but somebody who knew that a friend had the product learned what else the friend bought. Move to 0.6.1 [with a round today](#from-060-to-061), and clear the pages that your shop keeps in a cache.
+
+Somebody new orders one product. Of the first four that they are then shown, so many in a hundred are there because of one certain customer who had bought it before. Each kind of shop has its mean, and the lowest and the highest stand here, of three shops of public orders, whole and cut to 2,000 orders, and three sizes of made-up ones ([record](../bench-results/recommend-people/measured.md)):
+
+| Customers who had bought the product before | 0.6.0 | 0.6.1 |
+|---|---:|---:|
+| 1 | 4.9 to 82.7 | 0.0 to 1.4 |
+| 2 | 4.1 to 44.0 | 0.0 to 1.7 |
+| 3 to 5 | 2.8 to 21.8 | -0.1 to 1.3 |
+| 6 to 10 | 1.4 to 13.6 | 0.4 to 10.0 |
+| 11 to 20 | -0.5 to 10.7 | 1.4 to 10.5 |
+
+**What somebody can still learn:**
+
+- **From six other customers on a list tells what it told before.** The rule counts the customers of a product and does not ask how much each of them bought. One who bought much more than the others can fill most of the list, and at worst all of the first places.
+- **Whoever orders under several addresses can open a product to the rule.** With one real customer it takes six addresses, each with an order for the product and one other product. After the next round the list tells what the real customer bought. It costs nothing where your export has orders that nobody has paid, so leave those out. It costs little where somebody sends the product back and keeps a cheap one, which an export does not show.
+- **An order that is returned or cancelled** counts until a bundle from an export without it serves. With the bundle of the week before it counts again.
+- **In a very small shop** the best sellers end with products that only one or two customers ever bought. They are the same for everybody and do not say who.
+- **Whoever opens a customer's own page** sees what is made from that customer's purchases, and with `own` the purchases.
+
+If you sell what people keep to themselves, [leave those products out](SHOPS.md#products-that-people-keep-to-themselves) of the list for sale all the same.
+
 ## Item pages
 
 **Did your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** The page of an item that only a few customers bought could show everybody what else these customers bought. With 0.6.0 an item stands beside another as bought with it only if at least five customers bought both. In a small shop the best sellers that fill the page may still come from one customer's orders ([more](#what-an-item-page-still-tells)). [Upgrade](#from-050-to-060) the gateway and clear your cached pages. Your pages then show best sellers alone until the next round has built a bundle. If you cannot upgrade yet, take `/v1/similar` off your pages, since no setting mends it. Ask `/v1/recommend` for a customer ID that nobody has, as `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, where `sku-07` is the page's item. That gives the best sellers. And let nobody outside your shop reach that gateway without a [token](#a-token-on-the-api).
-
-**If your pages ask `/v1/recommend` for a customer,** the list tells what goes with their purchases, and so what others bought, without a name. It reads only the items that at least seven customers bought, the one who asks among them, each with something else besides: when the bundle was built, and by the orders of the year before the request. So whoever orders what only one or two others have learns nothing of these, unless [orders are made up](SHOPS.md#what-a-shelf-tells-of-other-customers). If you sell what people keep to themselves, leave those products out of the file that you give `--for-sale` and build again, today and each week, and clear your cached pages ([how](SHOPS.md#products-that-people-keep-to-themselves)). Once the new bundle serves, nobody is shown these products, and an order for one changes no list. If the split stops because the file lacks a fifth of what sells, add `--whole-list`.
 
 `/v1/similar` lists what customers bought with one item:
 
@@ -647,7 +673,7 @@ docker compose up -d
 
 - **Take `/v1/similar` off your item pages first.** With 0.5.0 they can show again what a few customers bought ([Item pages](#item-pages)).
 - **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
-- **On Shopify** write `0.5.0` for the version of `recserve-bundle` in `week.sh`. If you have opened the gateway for the shelf, see [Back to 0.6.0](#back-to-060) first.
+- **On Shopify** write `0.5.0` for the version of `recserve-bundle` in `week.sh`. If you have opened the gateway for the shelf, see [Back to 0.6.1](#back-to-061) first.
 - **On WooCommerce** `week.sh` stays if it still has the line with `awk` and the file of the products has no `Name` and `Categories`. Otherwise put these two lines in the place of its last ones. They read the file with all four columns, which 0.5.0 cannot:
   ```sh
   { echo item_id; sed -nE 's/^([0-9]+),("([^"]|"")*"|[^",]*),1,.*/\1/p' wc-product-export.csv; } > for-sale.csv
@@ -656,66 +682,108 @@ docker compose up -d
   If you [keep products out](SHOPS.md#products-that-people-keep-to-themselves), leave that line of `awk` above them, let it write `kept.csv`, and write `kept.csv` for `wc-product-export.csv` in the first of the two. Otherwise these products are back.
   A 0.5.0 gateway knows no categories, so the plugin's shelf stays empty on their pages.
 
-## From 0.6.0 to 0.7.0
+## From 0.6.0 to 0.6.1
 
-A 0.7.0 gateway serves the bundle that you have. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.7.0. In a small shop its lists of new items are others ([more](#items-to-buy-again)). Two things change at once with the gateway, whatever the bundle: an [item page](#item-pages) fills up from the item's category, and a customer's list reads only what at least seven customers bought.
+**Run a round of `weekly.sh` with the new version today,** and do not wait for the next week's. Until then your shop's lists can show what single customers bought ([why](#what-a-list-tells-of-another-customer)). The round builds a new bundle, your old gateway takes it, and the new gateway then starts with it. So your customers keep their own lists, and requests fail only while the gateway starts, as in each round. If you have no newer export, give the round the last one again.
 
-With Valkey nothing has to be loaded again. A gateway without it, as SHOPS.md and `docker run` start one, forgets at its start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it.
+**Do not start the new gateway first.** It does not read a customer's purchases by a bundle of 0.6.0, which cannot say how many customers bought a product. Everybody would see the best sellers until a round is through, and the log says `the bundle has no behind.npy` (D422). Nobody's purchases show in that time.
 
+Then clear the pages that your shop keeps in a cache.
+
+### By one round
+
+These lines are for the `compose.yaml` of SHOPS.md, for that of `deploy/` and for `docker run`. The last one is the round that you run each week, with your own options:
+
+```bash
+cp -p .env .env.0.6.0
+sed -i /^TAG=/d .env && echo TAG=0.6.1 >> .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/weekly.sh
+bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
+```
+
+- **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/recserve-bundle:0.6.0/recserve-bundle:0.6.1/' week.sh` before the last line, and `bash week.sh` in its place.
+- **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest.
+- **With `docker run`** the round ends with the new bundle in the old gateway, which still shows what it showed. So go on at once: `docker rm -f recserve`, then the image of 0.6.1 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
+- **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
+
+### From 0.5.0
+
+Run the same lines, and write `0.5.0` where they say `0.6.0`. The gateway of 0.5.0 refuses the new bundle, so the round ends with `its ranker learned on partner_sum, which this gateway does not know`. The bundle is there all the same. Write it into `.env` and start the new gateway with it:
+
+```bash
+week=$(ls -d week-* | tail -n 1)
+sed -i -E '/^(BUNDLE|PRELOAD)=/d' .env
+echo "BUNDLE=$(ls -d "$week"/bundle/*)" >> .env
+echo "PRELOAD=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz" >> .env
+docker compose up -d    # with docker run: docker rm -f recserve, and start the new image with these
+```
+
+What changed in the lists from 0.5.0 to 0.6.0 is [above](#what-changes-in-the-lists). From 0.4.0 take [its own way](#from-040-to-060) with 0.6.1 for 0.6.0: it builds the bundle first too.
+
+### Back to 0.6.0
+
+**With 0.6.0 the lists again show what single customers bought,** with any bundle. It takes the new one, so the version is all there is to change:
+
+```bash
+sed -i s/^TAG=.*/TAG=0.6.0/ .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+docker compose up -d
+```
+
+## From 0.6.1 to 0.7.0
+
+The same commands are right from 0.6.0.
+
+**Run your next round of `weekly.sh` with the new version,** with new exports and your shop's time zone. It builds a new bundle, the gateway that you have takes it, and the new gateway then starts with it. Requests fail only while the gateway starts, as in each round.
+
+- **From 0.6.0 do it today,** and do not start the new gateway before the round. Until then your lists can show what single customers bought ([why](#what-a-list-tells-of-another-customer)), and with a bundle of 0.6.0 the new gateway shows everybody the best sellers alone (D422). Clear the pages that your shop keeps in a cache after it.
+- **What changes:** an [item page](#item-pages) fills up from the item's category. In a small shop the lists of new items are others ([more](#items-to-buy-again)).
 - **On WooCommerce** take the [new plugin](SHELF-WOOCOMMERCE.md) too: on a product's page it shows a visitor without an order what goes with the product. If you have changed the gateway's address in the old file, or added the line for a classic theme, do so in the new one. The old plugin goes on working.
-- **To compare the bundles first,** split with the image of 0.6.0, which cannot build from a split of 0.7.0, and build from it with both images ([how](../tools/bundle/README.md#which-bundle-to-serve)). Where 10 customers or more could teach the ranker, the two are the same, to the byte, but for the list of best sellers, `popular.npy`, and `behind.npy`, which counts the customers behind each item and is new.
+- **To compare the bundles first,** split with the image that you have, which cannot build from a split of 0.7.0, and build from it with both images ([how](../tools/bundle/README.md#which-bundle-to-serve)). Where 10 customers or more could teach the ranker, the two are the same, to the byte. From 0.6.0 two files differ: the list of best sellers, `popular.npy`, and `behind.npy`, which counts the customers behind each item and is new.
+
+### By the week's round
+
+These lines are for the `compose.yaml` of SHOPS.md, for that of `deploy/` and for `docker run`. The last one is the round that you run each week, with your own options:
+
+```bash
+sed -i '/^TAG=/d' .env && echo TAG=0.7.0 >> .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/weekly.sh
+bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
+```
+
+- **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/\(recserve-bundle\):0.6.[01]/\1:0.7.0/' week.sh` before the last line, and `bash week.sh` in its place.
+- **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest. If the shop has sent its purchases for a week, the next round needs [no export](#a-round-without-an-export).
+- **With `docker run`** the round ends with the new bundle in the old gateway. Go on at once: `docker rm -f recserve`, then the image of 0.7.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
+- **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
+- **The line `To go back:`** that the round prints takes last week's bundle and keeps the new version. From 0.6.0 do not use it after this one round, since everybody would see the best sellers alone. Go [back to 0.6.0](#back-to-061) in its place.
 
 ### From 0.5.0 to 0.7.0
 
-The commands of this section are right from 0.5.0 too, and there is no need for 0.6.0 between. Run this one first, since [the way back](#back-to-050) needs what 0.5.0 built:
+There is no need for a version between. Run this one first, since [the way back](#back-to-050) needs what 0.5.0 built:
 
 ```bash
 cp -p .env .env.0.5.0
 ```
 
-What 0.6.0 changed then comes at once. Read there what becomes of [your item pages](#from-050-to-060) and [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce).
+Then run the lines above. The gateway of 0.5.0 refuses the new bundle, so the round ends with `its ranker learned on partner_sum, which this gateway does not know`. The bundle is there all the same: write it into `.env` and start the new gateway by the commands [of 0.6.1](#from-050).
 
-### A shop with the compose.yaml of SHOPS.md
+What 0.6.0 changed comes with it. Read there what becomes of [your item pages](#from-050-to-060) and [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce).
 
-Keep that file:
+### Back to 0.6.1
 
-```bash
-sed -i 's/^TAG=.*/TAG=0.7.0/' .env
-sed -i 's/\(recserve-bundle\):0.[56].0/\1:0.7.0/' week.sh    # on Shopify alone
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/weekly.sh
-docker compose up -d
-```
-
-### A shop with deploy/compose.yaml
-
-```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/compose.yaml
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/weekly.sh
-sed -i 's/^TAG=.*/TAG=0.7.0/' .env    # changes nothing if .env has no TAG
-docker compose up -d
-```
-
-Then run one round with an export, and name your shop's zone. If the shop has sent its purchases for a week, the round after it needs [no export](#a-round-without-an-export). Kafka and Valkey keep what they hold.
-
-### A shop with docker run
-
-Take the new `weekly.sh` as above and `docker rm -f recserve`. Then start the image of 0.7.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
-
-### Back to 0.6.0
-
-A 0.6.0 gateway serves a bundle of 0.7.0, so `.env` keeps the bundle and the files that it names:
+A gateway of 0.6.1 or 0.6.0 serves a bundle of 0.7.0, so `.env` keeps the bundle and the files that it names:
 
 ```bash
 sed -i '/^TAG=/d' .env
-echo TAG=0.6.0 >> .env
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+echo TAG=0.6.1 >> .env
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/weekly.sh
 docker compose up -d
 ```
 
 - **Each round needs an export again.**
-- **Whoever orders what only one or two others bought** then sees again mostly what these bought, since a 0.6.0 gateway reads every purchase ([more](SHOPS.md#what-a-shelf-tells-of-other-customers)).
-- **On Shopify** write `0.6.0` for the version of `recserve-bundle` in `week.sh`. If you have opened the gateway for [the shelf](SHELF-SHOPIFY.md), first put the `compose.yaml` of [SHOPS.md](SHOPS.md#build-serve-and-ask) back: 0.6.0 does not know the shelf's flags and would not start. The place in your pages is then empty.
-- **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the image of 0.6.0 as above.
+- **For 0.6.0** write `0.6.0` for `0.6.1`. Its lists show again [what single customers bought](#what-a-list-tells-of-another-customer).
+- **On Shopify** write the same version for `recserve-bundle` in `week.sh`. If you have opened the gateway for [the shelf](SHELF-SHOPIFY.md), first put the `compose.yaml` of [SHOPS.md](SHOPS.md#build-serve-and-ask) back: these versions do not know the shelf's flags and would not start. The place in your pages is then empty.
+- **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the image of 0.6.1 as above.
 - **For 0.5.0** go by [its own steps](#back-to-050), since its gateway refuses a bundle of 0.7.0.
 
 ## Going back to an older version

@@ -22,7 +22,8 @@ give two bundles over the same items and events. The splits cut the events
 in time order at Video_Games' shares.
 
 The bundle follows build.py: a mean user encoder, co-occurrence and
-popularity tables from the train split, 20 golden cases and, with
+popularity tables and behind.npy from the train split, without which a
+gateway answers with best sellers alone (D422), 20 golden cases and, with
 --ranker, a logistic-regression ranker trained on the valid split, or with
 --ranker-from the ranker of the bundle in DIR.
 """
@@ -225,7 +226,7 @@ def main(out, n_items, seed=1, vector_seed=1, ranker=False, ranker_from=None, n_
     cutoff = int(train[2].max())
     item_ix = {name: k + 1 for k, name in enumerate(items)}
     train_rows = rows_of(train, users, items)
-    seqs = build.sequences(train_rows, item_ix)
+    seqs, behind = build.sequences(train_rows, item_ix), build.behind(train_rows, item_ix)
     del train_rows
     cooc_ids, cooc_counts = build.cooc_table(seqs, n)
 
@@ -275,6 +276,7 @@ def main(out, n_items, seed=1, vector_seed=1, ranker=False, ranker_from=None, n_
     np.save(f"{tmp}/cooc_ids.npy", cooc_ids)
     np.save(f"{tmp}/cooc_counts.npy", cooc_counts)
     np.save(f"{tmp}/popular.npy", popular)
+    np.save(f"{tmp}/behind.npy", behind)
     if rank:
         with open(f"{tmp}/ranker.onnx", "wb") as f:
             f.write(rank)

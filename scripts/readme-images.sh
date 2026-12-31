@@ -18,10 +18,10 @@
 # without a network, the first bundle must come out the same. Then tools/bundle/README.md's Which bundle to
 # serve, on two bundles of the shop of tools/bundle/fixtures: ALS's, and that
 # of the model trained on its orders. Last, a shop on the public images of
-# of the model trained on its orders. Last, a shop on the public images of
 # 0.4.0, one on those of 0.5.0 and one on those of 0.6.0 move to these, do a
-# round of weekly.sh and go back, by docs/RUNNING.md. Nothing else may use
-# compose's ports, 8090 or 8091.
+# round of weekly.sh and go back, by docs/RUNNING.md. While that of 0.6.0 moves,
+# no answer may be the best sellers alone. Nothing else may use compose's ports,
+# 8090 or 8091.
 # usage: scripts/readme-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/readme-images.sh TAG}
@@ -33,6 +33,7 @@ done
 dir=$(mktemp -d)
 cleanup() {
   status=$?
+  [ -z "${asker:-}" ] || kill "$asker" || true
   if [ -f compose.yaml ]; then
     [ $status = 0 ] || docker compose logs --no-color --tail 50
     docker compose down -v
@@ -168,12 +169,28 @@ runs 0.4.0 "the way back to 0.4.0"
 status=$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":"auto"}')
 [ "$status" = 400 ] || { echo "0.4.0 answers \"own\":\"auto\" with $status, and docs/RUNNING.md says 400" >&2; exit 1; }
 
-# From 0.5.0 the page has one command more, before those of 0.6.0.
+# The round of the page moves them. The gateway of 0.5.0 refuses the new bundle, and the page says how to go on. That of 0.6.0 takes it, and a customer
+# who is asked for all the while must have a list of their own from either bundle.
 for old in 0.5.0 0.6.0; do
   start $old
   if [ $old = 0.5.0 ]; then "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'From 0.5.0 to 0.7.0'; fi
-  "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'A shop with deploy/compose.yaml'
+  while :; do
+    curl -fs -m 2 localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}' | jq -c 'select(.degraded == []) | [.model_version, .coverage != null]' || true
+    sleep 0.2
+  done > seen & asker=$!
+  cp "$VERSIONS/v0.7.0/deploy/compose.yaml" .
+  if "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" "By the week's round"; then
+    [ $old = 0.6.0 ] || { echo "the gateway of 0.5.0 takes the new bundle, and docs/RUNNING.md says that it does not" >&2; exit 1; }
+    docker compose up -d
+  else
+    [ $old = 0.5.0 ] || exit 1
+    "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'From 0.5.0'
+  fi
   runs 0.7.0 "the move from $old"
+  sleep 1
+  kill "$asker" && asker=
+  sort seen | uniq -c
+  if [ "$(sort -u seen | wc -l)" != 2 ] || grep false seen; then echo "in the move from $old a customer has the best sellers alone, or not a list by each bundle" >&2; exit 1; fi
   bash weekly.sh later.csv --for-sale new-for-sale.csv
   runs 0.7.0 "a round after the move from $old"
   "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" "Back to $old"
