@@ -735,7 +735,7 @@ If the host was also restarted or lost power while the disk was full, the histor
 
 Compose holds Kafka back because Kafka 4.4.0 takes a failed write during its start for damage. It then empties the log that holds its list of topics, and with it every event is gone. A broker of your own needs the same care: do not let it restart on a full disk (D181).
 
-A build that finds no room ends with `the disk is full`, and the gateway goes on with the bundle that it has. Delete old bundles [as here](#the-next-export-by-hand) and run the round again.
+A split or a build that finds no room ends with `the disk is full`, and the gateway goes on with the bundle that it has. Delete old bundles [as here](#the-next-export-by-hand) and run the round again.
 
 ## Replaying the histories after Valkey loses writes
 

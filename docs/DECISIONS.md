@@ -4698,6 +4698,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What it finds: with a year of orders every export that lacks its last four days, at a shop that never closes for longer. At UCI and at a shop that closes for two weeks it finds 1 in 100, since four days are fewer than their longest break. A shop with less than a year of orders is told nothing
 - It is a warning, among the last lines of `weekly.sh`, and says that all is well if the shop was closed or the export was to end there. An export that ends some days early on purpose, in a file made later, cannot be told from a cut one: from 3 days on it is warned of each week. An old file is no matter
 - From 14 days on the note on an old export says so, and this warning is silent
+- `shopify.py` writes the export of a Shopify shop anew, and gives its file the time of the export
 - **A fifth rule, written on 2026-12-31 before it was counted.** A second reader found after this result that the longest break of a whole file is too much for a shop that grows. In its first months it had days without an order that it has no more, so of made-up shops that grow in two years from 1 order a day to 9 only 4 in 10 heard of four missing days, and of those that began at 0.5 none. The fifth rule is the fourth, but its longest break is the longest of those that ended in the last 400 days. A year and 35 days, since the days on which a shop closes each year are then among them, and Easter moves by up to 35. It takes the place of the fourth if it passes the same line at the same shops, the reviews among them, and at the two kinds that grow. If not, the fourth stays
 
 ## D392 `compare-bundles` sets `"own":"auto"` against the list that a shop can write itself
@@ -4713,12 +4714,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2026-12-31
 - State: in for 0.7.0
 - Problem: pandas makes a column of numbers with one empty cell a column of fractions, and writes customer 16877 as `16877.0`. The split said nothing, and each request for `16877` got the list of a stranger. The same happens to items. And the split named customers under two IDs that differ in capital letters alone, but no items: a reader's orders had 62 such pairs
-- Decision: the split counts the customers and the items whose ID is digits and `.0`, and says that requests must name them so or that the column must be read as text, `dtype=str`. The note on capital letters goes for items too
+- Decision: the split counts the customers and the items whose ID is digits and `.0`, and says that requests must name them so or that the column must be read as text, `dtype=str`. The note on capital letters goes for items too, and it counts an item that the list for sale has in other letters than the export: its rows are left out as not for sale, and the note says how many
 - A warning and no stop. The split cannot see how the shop's requests write the ID, and some items are called so, as a size 10.0. A stop would need a way past it, which is an option more. Where it does the most harm the split stops already: if one export has `16877` and the next `16877.0`, `--last` ends it with both rows (D154)
 - The split does not write `16877` in place of `16877.0`: an ID that it changes is another one than the shop's
 
-## D394 A full disk ends the build with one line
+## D394 A full disk ends the split and the build with one line
 - Date: 2026-12-31
 - State: in for 0.7.0
 - Problem: a build on a full disk ended in a Python stack with `OSError: 192256 requested and 161760 written`, numpy's words for an array of which a part fit. The old bundle went on serving, as it should
-- Decision: `build.py` catches the error where it calls its own `main`, so every file that it writes is covered, and says that the disk is full and what to delete. Known by the error's number, or by numpy's words, which come without one. Every other error keeps its stack
+- Decision: `build.py` catches the error where it calls its own `main`, so every file that it writes is covered, and says that the disk is full and what to delete. Known by the error's number, or by numpy's words, which come without one. Every other error keeps its stack. `split.py` does the same

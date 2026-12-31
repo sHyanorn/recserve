@@ -38,6 +38,7 @@ import argparse
 import codecs
 import csv
 import datetime
+import errno
 import gzip
 import hashlib
 import io
@@ -907,14 +908,19 @@ def main(argv):
     if a.since is None and end > now + 5 * MINUTE:  # which this machine's clock may be behind
         print(f"warning: the newest order in {a.csv} is of {iso(end)} UTC, later than now, {iso(now)} UTC. Most likely --timezone is missing or names another zone than the "
               "shop's. A purchase that the shop also sends as it happens then counts twice")
-    for ids, many, one, really, where in ((users, "users", "a user", "person", "here"), (sold, "items", "an item", "item", "here, in the list for sale")):
+    # An item that the list for sale writes another way has no row left, so those of the file and of the list count, where both have the item.
+    small, on_list = ({i.lower() for i in ids} for ids in (seen, for_sale or seen))
+    items_here = {i for i in {*seen, *(for_sale or ())} if i.lower() in small & on_list}
+    for ids, many, one, really, where in ((users, "users", "a user", "person", "here"), (items_here, "items", "an item", "item", "here, in the list for sale")):
         if double := sum(n > 1 for n in Counter(i.lower() for i in ids).values()):
             print(f"note: {double} {many} are here under two IDs or more that differ in capital letters alone, and each ID counts as {one} of its own; "
-                  f"if each is one {really}, write the IDs in small letters, {where} and in the requests")
+                  f"if each is one {really}, write the IDs in small letters, {where} and in the requests"
+                  + (f". {lost} rows are left out, since the list for sale has their items in the other way alone"
+                     if many == "items" and (lost := sum(i.lower() in on_list for i in gone)) else ""))
         if floats := sorted(i for i in ids if re.fullmatch(r"[0-9]+\.0", i)):
             print(f"warning: {len(floats)} of the {len(ids)} {many} have an ID that ends in .0, as {floats[0]!r}. pandas writes a column of numbers so if one cell is "
                   f"empty. A request for {floats[0][:-2]!r} would not find {one} of that name: read the column as text, with dtype=str, and export again, or write the "
-                  ".0 in each request too")
+                  ".0 in each request too. If your shop writes its IDs so, all is well")
     before = a.since
     if a.last and a.since is None:
         before = compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0], a.for_sale)
@@ -1010,4 +1016,10 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except OSError as e:
+        if e.errno != errno.ENOSPC:
+            raise
+        sys.exit("the disk is full: the split files do not fit. Make room, as by deleting old directories week-<time>, and split again (docs/RUNNING.md, "
+                 "When the disk is full)")
