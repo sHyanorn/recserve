@@ -4236,3 +4236,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - `woocommerce_after_shop_loop` shifts as little, but is not on the page of a product
 - **The line goes into the plugin's file.** In the theme's `functions.php` it is gone with the theme, and with the theme's next version, and Storefront's own says not to write there. In the plugin's file it stayed when the theme changed to Twenty Twenty-Five: WooCommerce calls the hook in block templates too, so the shelf shows there without a block, and twice with one. It goes with a new version of the plugin's file, as the gateway's address does
 - To give the plugin a setting for it was not taken: the block editor has the same job where there is one, and a shop that wants the shelf on some of these pages alone would need more settings
+
+## D402 The page of a product says which one it is, and the plugin leaves it out
+- Date: 2026-12-31
+- State: in for 0.6.0
+- Whoever looks at a best seller had it first in the shelf below. The shelf comes by a later POST, which knows no page, so the page's script sends the product's number as `item`, as it sends the category. It is the same for everybody, so a cache may keep it
+- The name is `item`, since WordPress takes `product` in a POST for a request of a product's page of its own: `product[]=1` ended with status 500
+- The plugin takes the product out of the answer. The request's `exclude` would do it in the gateway, but in a shop with several languages the page has the number of a translation, which the gateway may not know. The plugin compares after it has put each product into the page's language. It asks for 20 products and shows a row, so there is always one more
+- Tried with Storefront and Twenty Twenty-Five, as a visitor and as a customer, on the page of the product that was first in each one's list: the shelf began with the second
