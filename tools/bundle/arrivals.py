@@ -727,7 +727,7 @@ def half(work, which):
     """The shops that choose, or those that check, or those by which widths says how much the check can tell, and which of their bundles."""
     amazon = {at.name: range(4) for at in sorted(work.glob(f"{which} *"))}
     if which == "choose":
-        return {"uci": range(26), "electronics": range(11), **amazon}
+        return {"uci": [0, 1, *range(3, 26)], "electronics": range(11), **amazon}  # nobody buys at uci from 25 to 31 December 2010
     if which == "widths":
         return {"electronics": range(11), "pakistan": range(20, 44), "jewelry": range(28, 52)}
     return {"uci": range(26, 52), "electronics": range(11, 22), "cosmetics": range(10), **{name: [2 * n] for n, name in enumerate(PARTS)}, **dict(zip(LATE, (range(4, 52), range(28, 52)))), **amazon}
