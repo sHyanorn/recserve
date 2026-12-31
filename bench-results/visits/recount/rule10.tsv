@@ -1,0 +1,101 @@
+set	way	against	places	next	of_100	of_100_against	change	low	high
+events	NEW	-	4	with	1.138	-	-	-	-
+events	G	NEW	4	with	1.395	1.138	+22.6	+12.0	+34.3
+events	E	NEW	4	with	1.360	1.138	+19.5	+9.2	+30.8
+events	F	NEW	4	with	1.154	1.138	+1.4	-0.2	+3.2
+events	E, the rows of rule9	NEW	4	with	1.363	1.138	+19.8	+9.4	+31.2
+events	NEW	-	4	without	0.452	-	-	-	-
+events	G	NEW	4	without	0.581	0.452	+28.3	+10.9	+48.8
+events	E	NEW	4	without	0.569	0.452	+25.7	+8.0	+47.0
+events	F	NEW	4	without	0.463	0.452	+2.4	-0.8	+6.1
+events	E, the rows of rule9	NEW	4	without	0.570	0.452	+25.9	+8.2	+47.1
+events	NEW	-	10	with	0.677	-	-	-	-
+events	G	NEW	10	with	0.832	0.677	+23.0	+15.4	+31.2
+events	E	NEW	10	with	0.873	0.677	+29.1	+21.5	+37.2
+events	F	NEW	10	with	0.687	0.677	+1.5	+0.4	+2.9
+events	E, the rows of rule9	NEW	10	with	0.873	0.677	+29.1	+21.5	+37.2
+events	NEW	-	10	without	0.284	-	-	-	-
+events	G	NEW	10	without	0.378	0.284	+33.1	+19.7	+48.7
+events	E	NEW	10	without	0.403	0.284	+42.1	+28.0	+58.7
+events	F	NEW	10	without	0.292	0.284	+2.7	+0.6	+5.3
+events	E, the rows of rule9	NEW	10	without	0.403	0.284	+42.1	+28.0	+58.7
+retailrocket	NEW	-	4	with	0.455	-	-	-	-
+retailrocket	G	NEW	4	with	0.591	0.455	+30.0	+13.7	+51.7
+retailrocket	E	NEW	4	with	0.669	0.455	+47.1	+26.2	+75.0
+retailrocket	F	NEW	4	with	0.473	0.455	+3.9	-2.6	+11.2
+retailrocket	E, the rows of rule9	NEW	4	with	0.669	0.455	+47.1	+26.2	+75.0
+retailrocket	NEW	-	4	without	0.240	-	-	-	-
+retailrocket	G	NEW	4	without	0.322	0.240	+34.3	+12.0	+68.3
+retailrocket	E	NEW	4	without	0.396	0.240	+65.4	+31.7	+114.2
+retailrocket	F	NEW	4	without	0.259	0.240	+7.9	-3.4	+21.5
+retailrocket	E, the rows of rule9	NEW	4	without	0.396	0.240	+65.4	+31.7	+114.2
+retailrocket	NEW	-	10	with	0.285	-	-	-	-
+retailrocket	G	NEW	10	with	0.341	0.285	+19.6	+9.7	+31.5
+retailrocket	E	NEW	10	with	0.379	0.285	+32.9	+18.7	+50.2
+retailrocket	F	NEW	10	with	0.297	0.285	+4.0	-0.8	+9.1
+retailrocket	E, the rows of rule9	NEW	10	with	0.379	0.285	+32.9	+18.7	+50.2
+retailrocket	NEW	-	10	without	0.168	-	-	-	-
+retailrocket	G	NEW	10	without	0.199	0.168	+18.4	+7.3	+34.0
+retailrocket	E	NEW	10	without	0.234	0.168	+39.1	+20.2	+63.7
+retailrocket	F	NEW	10	without	0.177	0.168	+5.7	-2.0	+14.3
+retailrocket	E, the rows of rule9	NEW	10	without	0.234	0.168	+39.1	+20.2	+63.7
+cosmetics	NEW	-	4	with	2.991	-	-	-	-
+cosmetics	G	NEW	4	with	3.432	2.991	+14.8	+12.3	+17.4
+cosmetics	E	NEW	4	with	3.562	2.991	+19.1	+16.4	+21.9
+cosmetics	F	NEW	4	with	3.181	2.991	+6.4	+4.5	+8.3
+cosmetics	E, the rows of rule9	NEW	4	with	3.471	2.991	+16.0	+13.2	+19.0
+cosmetics	NEW	-	4	without	2.043	-	-	-	-
+cosmetics	G	NEW	4	without	2.069	2.043	+1.3	-1.3	+4.0
+cosmetics	E	NEW	4	without	2.224	2.043	+8.9	+5.8	+12.0
+cosmetics	F	NEW	4	without	2.229	2.043	+9.1	+6.8	+11.5
+cosmetics	E, the rows of rule9	NEW	4	without	2.116	2.043	+3.6	+0.4	+6.8
+cosmetics	NEW	-	10	with	2.043	-	-	-	-
+cosmetics	G	NEW	10	with	2.343	2.043	+14.7	+12.8	+16.7
+cosmetics	E	NEW	10	with	2.500	2.043	+22.4	+20.1	+24.7
+cosmetics	F	NEW	10	with	2.276	2.043	+11.4	+9.8	+13.0
+cosmetics	E, the rows of rule9	NEW	10	with	2.429	2.043	+18.9	+16.4	+21.3
+cosmetics	NEW	-	10	without	1.481	-	-	-	-
+cosmetics	G	NEW	10	without	1.557	1.481	+5.1	+3.1	+7.2
+cosmetics	E	NEW	10	without	1.721	1.481	+16.2	+13.7	+18.8
+cosmetics	F	NEW	10	without	1.687	1.481	+13.9	+12.0	+15.8
+cosmetics	E, the rows of rule9	NEW	10	without	1.647	1.481	+11.2	+8.5	+13.9
+marketplace	NEW	-	4	with	1.369	-	-	-	-
+marketplace	G	NEW	4	with	1.626	1.369	+18.8	+15.4	+22.5
+marketplace	E	NEW	4	with	1.690	1.369	+23.5	+20.0	+27.2
+marketplace	F	NEW	4	with	1.383	1.369	+1.0	-0.7	+2.7
+marketplace	E, the rows of rule9	NEW	4	with	1.768	1.369	+29.2	+25.4	+33.2
+marketplace	NEW	-	4	without	0.868	-	-	-	-
+marketplace	G	NEW	4	without	0.977	0.868	+12.6	+8.4	+17.0
+marketplace	E	NEW	4	without	1.042	0.868	+20.0	+15.7	+24.5
+marketplace	F	NEW	4	without	0.878	0.868	+1.2	-1.0	+3.4
+marketplace	E, the rows of rule9	NEW	4	without	1.089	0.868	+25.4	+20.8	+30.3
+marketplace	NEW	-	10	with	0.998	-	-	-	-
+marketplace	G	NEW	10	with	1.133	0.998	+13.5	+11.3	+15.8
+marketplace	E	NEW	10	with	1.207	0.998	+21.0	+18.8	+23.3
+marketplace	F	NEW	10	with	1.025	0.998	+2.7	+1.4	+4.0
+marketplace	E, the rows of rule9	NEW	10	with	1.229	0.998	+23.2	+20.8	+25.6
+marketplace	NEW	-	10	without	0.653	-	-	-	-
+marketplace	G	NEW	10	without	0.723	0.653	+10.8	+8.1	+13.7
+marketplace	E	NEW	10	without	0.781	0.653	+19.6	+16.9	+22.5
+marketplace	F	NEW	10	without	0.674	0.653	+3.3	+1.7	+4.9
+marketplace	E, the rows of rule9	NEW	10	without	0.796	0.653	+22.0	+19.0	+25.0
+yoochoose	NEW	-	4	with	1.584	-	-	-	-
+yoochoose	G	NEW	4	with	2.095	1.584	+32.2	+29.3	+35.3
+yoochoose	E	NEW	4	with	2.170	1.584	+36.9	+33.7	+40.4
+yoochoose	F	NEW	4	with	1.658	1.584	+4.7	+3.2	+6.1
+yoochoose	E, the rows of rule9	NEW	4	with	2.173	1.584	+37.2	+33.9	+40.6
+yoochoose	NEW	-	4	without	0.703	-	-	-	-
+yoochoose	G	NEW	4	without	0.835	0.703	+18.7	+15.4	+22.3
+yoochoose	E	NEW	4	without	0.888	0.703	+26.4	+22.2	+30.8
+yoochoose	F	NEW	4	without	0.756	0.703	+7.5	+5.1	+9.9
+yoochoose	E, the rows of rule9	NEW	4	without	0.891	0.703	+26.7	+22.6	+31.1
+yoochoose	NEW	-	10	with	1.014	-	-	-	-
+yoochoose	G	NEW	10	with	1.327	1.014	+30.8	+28.5	+33.2
+yoochoose	E	NEW	10	with	1.376	1.014	+35.7	+33.2	+38.2
+yoochoose	F	NEW	10	with	1.082	1.014	+6.6	+5.5	+7.8
+yoochoose	E, the rows of rule9	NEW	10	with	1.373	1.014	+35.4	+32.9	+38.0
+yoochoose	NEW	-	10	without	0.491	-	-	-	-
+yoochoose	G	NEW	10	without	0.590	0.491	+20.2	+17.6	+22.9
+yoochoose	E	NEW	10	without	0.625	0.491	+27.4	+24.4	+30.6
+yoochoose	F	NEW	10	without	0.536	0.491	+9.1	+7.2	+11.1
+yoochoose	E, the rows of rule9	NEW	10	without	0.624	0.491	+27.1	+24.1	+30.4
