@@ -44,7 +44,7 @@ ASKED = 20_000  # customers, the most that are asked for (D197)
 STREAM = 14  # the days of sales in the simple list, those of the best sellers with README.md's options
 WAIT = 300  # seconds in which the gateways must have loaded their files
 TODAY = ("What you can do today: {} show the best sellers, which the gateway gives for a user ID without events, with what the customer has "
-         "bought in exclude. An item's page is another matter: /v1/similar shows what goes with the item. If customers buy again, look at the last table. "
+         "bought in exclude. An item's page is another matter: /v1/similar shows what goes with the item, if ten customers or more bought it. If customers buy again, look at the last table. "
          "Compare again when you have more orders.")
 NOTE = ("A right item is one that the customer buys in this file, and but for the last table one that they never bought before. The simple list there is one that a shop "
         f"can write itself: what the customer bought most often, of equals what sold more in the {STREAM} days before, and then the best sellers. They bought these items "
