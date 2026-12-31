@@ -57,6 +57,7 @@ def run(tmp_path, monkeypatch, capsys):
     """A run on lines as the customer, the item and the time of each row of orders.csv, the items for sale and the output."""
     def run(lines, *without, products=PRODUCTS, head=HEAD):
         write("orders_export.csv", shopify.ORDER, [[r.get(c, "") for c in shopify.ORDER] for r in lines])
+        os.utime("orders_export.csv", (1_000_000_000,) * 2)
         write("products_export.csv", head, products)
         shopify.main(["orders_export.csv", "products_export.csv", "out", *without])
         rows, for_sale = (list(csv.reader(open(f"out/{name}.csv", newline=""))) for name in ("orders", "for-sale"))
@@ -139,6 +140,12 @@ def test_a_customer_is_one_person_and_their_address_in_no_file(run, tmp_path):
     rows, _, out = run([line("#1"), line("#2", Email=" Ann@Example.COM "), line("#3", Email="bob@example.com")])
     assert [who for who, _, _ in rows] == [sha("ann@example.com")] * 2 + [sha("bob@example.com")]
     assert "of 2 customers" in out and "@" not in out + (tmp_path / "out/orders.csv").read_text()
+
+
+def test_the_orders_have_the_time_of_their_export(run):
+    """By which the split tells an old export from one that broke off (D391)."""
+    run([line()])
+    assert os.path.getmtime("out/orders.csv") == 1_000_000_000
 
 
 def test_the_page_s_ways_to_a_customer_s_id():

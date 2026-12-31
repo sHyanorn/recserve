@@ -9,6 +9,8 @@ import os
 import pathlib
 import random
 import re
+import runpy
+import sys
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import split
@@ -447,7 +449,7 @@ def test_never_overwrites(tmp_path, clock, name):
 
 @pytest.mark.parametrize("module, name, nth", [(gzip, "GzipFile", 2), (json, "dump", 1)])
 def test_a_failed_write_leaves_nothing(tmp_path, clock, monkeypatch, module, name, nth):
-    """A disk that fills up while the second file is written, or the last, leaves none of the four."""
+    """A disk that fills up while the second file is written, or the last, leaves none of the four, and one line says so."""
     export(tmp_path / "e.csv", extra=[("u1", "gone", T)])
     (tmp_path / "s.csv").write_text("sku\n" + "".join(f"i{k}\n" for k in range(30)))
     whole = getattr(module, name)
@@ -460,8 +462,9 @@ def test_a_failed_write_leaves_nothing(tmp_path, clock, monkeypatch, module, nam
         return whole(*args, **kw)
 
     monkeypatch.setattr(module, name, full)
-    with pytest.raises(OSError, match="No space left"):
-        split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+    monkeypatch.setattr(sys, "argv", ["split.py", str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+    with pytest.raises(SystemExit, match="^the disk is full: the split files do not fit. Make room, "):
+        runpy.run_path(split.__file__, run_name="__main__")
     assert list((tmp_path / "d").iterdir()) == []
 
 
@@ -638,7 +641,17 @@ def test_users_that_differ_in_capitals(tmp_path, capsys, clock):
     assert "capital" not in capsys.readouterr().out
     export(tmp_path / "e3.csv", extra=[("u1", "I1", T), ("u1", "I2", T)])
     split.main([str(tmp_path / "e3.csv"), str(tmp_path / "d3")])
-    assert "note: 2 items are here under two IDs or more that differ in capital letters alone, and each ID counts as an item" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "note: 2 items are here under two IDs or more that differ in capital letters alone, and each ID counts as an item" in out and "in the other way alone" not in out
+
+
+def test_items_that_the_list_for_sale_writes_in_one_way(tmp_path, capsys, clock):
+    """I1 is an item of the list in other letters, so its rows are left out and count all the same. OLD and old are both no longer for sale."""
+    export(tmp_path / "e.csv", extra=[("u1", "I1", T), ("u2", "I1", T), ("u1", "OLD", T), ("u1", "old", T)])
+    (tmp_path / "s.csv").write_text("sku\n" + "".join(f"i{k}\n" for k in range(30)))
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
+    out = capsys.readouterr().out
+    assert "note: 1 items are here under two IDs" in out and "2 rows are left out, since the list for sale has their items in the other way alone\n" in out
 
 
 @pytest.mark.parametrize("user, item, says", [
