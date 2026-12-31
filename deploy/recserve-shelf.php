@@ -106,14 +106,23 @@ add_action('wc_ajax_recserve_shelf', function () {
 	// Without own: what the customer bought would come first and fill the row.
 	$list = fn($category) => $ask('/v1/recommend', ['user_id' => $customer ?: 'visitor'] + array_filter(['category' => $category]));
 	$row = wc_get_default_products_per_row();
-	$visits = $item && !$customer && $category === null;
-	$products = $visits ? $ask('/v1/similar', ['item_id' => (string) $item]) : $list($category);
-	if ($visits && !isset($got['items'])) { // a product that nobody had bought by the last round
-		// Of its categories the one that WooCommerce's breadcrumb shows (D373).
-		$terms = wc_get_product_terms($item, 'product_cat', ['orderby' => 'parent', 'order' => 'DESC']);
-		$products = $terms ? $list(recserve_category(apply_filters('woocommerce_breadcrumb_main_term', $terms[0], $terms)->term_id)) : [];
-		if (count($products) < $row) { // a small category, or one that the bundle does not know
-			$products = $list('');
+	$beside = $item && $category === null; // the page of a product, which names no category
+	$products = $beside && !$customer ? [] : $list($category);
+	// There a visitor sees what goes with the product. So does a customer of whom the gateway reads nothing, since few others bought what they did, without what they have.
+	if ($beside && (!$customer || isset($got['items']) && !isset($got['coverage']))) {
+		$mine = $products;
+		$products = $ask('/v1/similar', ['item_id' => (string) $item]);
+		if (!isset($got['items'])) { // a product that nobody had bought by the last round
+			// Of its categories the one that WooCommerce's breadcrumb shows (D373).
+			$terms = wc_get_product_terms($item, 'product_cat', ['orderby' => 'parent', 'order' => 'DESC']);
+			$products = $terms ? $list(recserve_category(apply_filters('woocommerce_breadcrumb_main_term', $terms[0], $terms)->term_id)) : [];
+			if (count($products) < $row) { // a small category, or one that the bundle does not know
+				$products = $list('');
+			}
+		}
+		if ($customer) {
+			$products = array_filter($products, fn($p) => !wc_customer_bought_product($orders[0]->get_billing_email(), get_current_user_id(), $p->get_id()));
+			$products = count($products) < $row ? $mine : $products;
 		}
 	}
 	if (count($products) >= $row) {
