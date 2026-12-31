@@ -29,9 +29,9 @@ have too few: then this export lacks orders, or writes a customer, an item or a
 time another way (D154, D174). It ends too if the last export had a FILE and this
 one has none (D431).
 C.exported holds the time at which the export ends and its zone, if that is
-known. With --since, that time, CSV holds the purchases that came as events, as ingest
--purchases writes them, and the new files are those of --last with these (D320), by
-the list of --last or by a new FILE (D430).
+known, and the time at which its file was made. With --since, the first of these, CSV
+holds the purchases that came as events, as ingest -purchases writes them, and the new
+files are those of --last with these (D320), by the list of --last or by a new FILE (D430).
 
 What it cannot read ends it with the file, the line, what was found and what
 is expected, before it writes anything, and it never overwrites a file.
@@ -434,7 +434,7 @@ def categories_file(data, category):
 
 
 def exported(data, category):
-    """Where weekly.sh finds the time at which the last export ends, and the shop's zone (D321, D332)."""
+    """Where a round finds the time at which the last export ends, the shop's zone, and the time at which its file was made (D321, D332, D437)."""
     return f"{data}/{category}.exported"
 
 
@@ -481,13 +481,16 @@ def near(ts, times):
 
 def rows_since(path, d, category, since, now, for_sale):
     """What rows_of gives of a CSV with the rows of the last round's files in d and, after them, the purchases that these lack. path has the purchases that
-    came from a week before since on, the end of the last export. An event is a row of the files if it has its customer and item within a minute. One of an item
+    came from a week before since on, the end of the last export. An event is a row of the files if it has its customer and item within a minute. One that came
+    before the file of that export was made and is no row was cancelled before. One of an item
     that the list for sale does not have, for_sale or without one the last, is left out, since the shop may keep it out of its lists, and nothing tells it from
     a new one (D430). It ends the split if events do not hold what the export has in that week, or if none has come since (D321)."""
     listed = for_sale
     if listed is None and os.path.exists(left := left_out(d, category)):
         with open(left) as f:
             listed = set(json.load(f)["listed"])
+    with open(exported(d, category)) as f:
+        made = int(f.read().split()[2])
     yield 1, COLUMNS
     bought, week, known, month, first = {}, {}, set(), 0, since  # the times of a customer's item in the last 31 days and since, and in the export's last 7
     for name in split_files(d, category):
@@ -507,13 +510,15 @@ def rows_since(path, d, category, since, now, for_sale):
         with open(named, encoding="utf-8") as f:
             known.update(line.split("\t")[0] for line in f)  # the last list named them before they sold
     sent, came_since, came_in, odd, unlisted, new = {}, 0, Counter(), 0, Counter(), set()  # came_in: those of each week back from now
+    cancelled = 0
     lines = rows_of(path)
     next(lines)
     for n, (came, user, item, ts) in lines:
         key, ts = (user.strip(), item.strip()), int(ts)
         if key in week:
             sent.setdefault(key, []).append(ts)
-        if int(came) < since and ts <= since:  # a shop whose clock is ahead dates an order after its arrival
+        if int(came) < made and (made > since or ts <= since):  # the second for a shop whose clock is ahead, which dates an order after its arrival
+            cancelled += int(came) >= since and (listed is None or key[1] in listed) and not near(ts, bought.get(key, ()))
             continue
         if (key[0].lower() in NO_ID or key[1].lower() in NO_ID or "\n" in key[1] or rounded("user", "", user) or rounded("item", "", item)
                 or not since - 30 * DAY < ts <= now + DAY):
@@ -530,6 +535,9 @@ def rows_since(path, d, category, since, now, for_sale):
             if not near(ts, times):
                 yield n, [*key, "1", str(ts)]
 
+    if cancelled:
+        print(f"left out: {cancelled} purchases came after the last order of the last export and before its file was made, at {iso(made)} UTC, and it does not have them, so they "
+              "count as cancelled. If they are too many for that, the file was written long after the export, or the export broke off: make a new one")
     rows = sum(map(len, week.values()))
     found = sum(near(ts, sent.get(key, ())) for key, times in week.items() for ts in times)
     then = ("run one round with a new export, as bash weekly.sh new-orders.csv with --for-sale and your other options, of WooCommerce with the statuses Processing and Completed. "
@@ -965,8 +973,9 @@ def main(argv):
             sys.exit(f"no purchase has come for {quiet} days, and your shop usually has {sum(away[-1].values()):.0f} orders in such a time. If it was open, it no "
                      "longer sends them: look at its plugin, and run one round with a new export, as bash weekly.sh new-orders.csv with --for-sale and your other options")
     made = min(now, int(os.path.getmtime(a.csv) * 1000))
-    if (a.since is None and now - end < STREAM_DAYS * DAY and (rest := broke_off((row[0] for row in itertools.chain(kept, unlisted)), made, zone))
-            and (missing := gaps(recent, end, zone, made))):
+    rest = 0 if a.since is not None else broke_off((row[0] for row in itertools.chain(kept, unlisted)), made, zone)
+    missing = rest and gaps(recent, end, zone, made)
+    if missing and now - end < STREAM_DAYS * DAY:
         print(f"warning: the newest order in {a.csv} is of {iso(end)[:10]}, and the file was made on {iso(made)[:10]}. On the {rest} days between, your shop usually has "
               f"{sum(missing[0].values()):.0f} orders, and in the year before it was never without one for so long. If it was closed, or the export was to end there, all is well. If not, the "
               "file broke off: export again and repeat this")
@@ -1019,10 +1028,14 @@ def main(argv):
             if for_sale is None and os.path.exists(path := file(a.last, a.category)):
                 shutil.copyfile(path, file(a.data, a.category))
         end = a.since
+        with open(exported(a.last, a.category)) as f:
+            made = int(f.read().split()[2])
+    elif missing or made < end:  # what came after the last order is then new, as the file's time does not say when the export was made
+        made = end
     # An export that ends after the clock, or whose zone nobody named, does not say from when on events are new to it (D321).
     if (TAKEN not in form or a.timezone is not None) and end <= now + HOUR:
         with open(exported(a.data, a.category), "x") as f:
-            f.write(f"{end} {a.timezone or 'UTC'}\n")
+            f.write(f"{end} {a.timezone or 'UTC'} {made}\n")
     print()
     for path, part, which in zip(paths, files, ("oldest", "next", "newest")):
         print(f"{path}: {len(part)} rows, the {which} {len(part) / len(rows):.1%}, to {iso(part[-1][0])}")
