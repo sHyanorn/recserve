@@ -4451,6 +4451,30 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The made shops are made: their customers lost what they had bought again and have long histories (D353). How many real shops are like that nobody knows. A way that wins at two marketplaces and loses there is not put into every small shop on that
 - The weights for a made shop leave out what its source taught. They were not drawn again for this run: they are the four rows that the study's own run of `learned` gave, whose mean is `OF_SMALL`
 
+## D370 A visitor without an order: what a page can ask for today, and what six data sets say was looked at before the first order
+- Date: 2026-12-31
+- State: a finding. Nothing in the product changes
+- **No request takes the products that a visitor looked at or has in the basket.** Each was tried on a gateway with the made-up shop of `sample_orders.py`:
+  1. `/v1/recommend` gives a visitor without an order the best sellers of 14 days. `recent`, the latest item IDs from the page, changes nothing in it: it is read only when the stored history cannot be (SPEC §6). A field `basket` is a 400
+  2. `/v1/similar` takes one product, so it answers a product's page and no basket. It knows neither what was looked at before nor a product that nobody bought, which is a 404
+  3. `category` gives such a visitor the best sellers of one category (D306). The plugin for WooCommerce sends it on a category's page and not on a product's, where it would serve too
+  4. Views sent to `/v1/events` under a made-up customer give that customer a list of their own. But they are stored, and they count as purchases among the best sellers and in the gateway's state, since no kind is held (D092, D094). So this is no way
+- **The data** ([table](../bench-results/visits/ceiling.md), `visits.py ceiling`), views, baskets and purchases on one time line. Counted is the period that chooses, the 28 days before the last 28, at `otto` a week. `electronics` holds purchases alone, so `events` of the same vendor, which D261 read for its purchases, stands in for it:
+
+  | set | what it is | terms | first orders, of all orders | their products, of all bought | looked at in the visit before, median | nothing looked at | bought products that this visit had looked at | pages with a product to find | products to find that anybody had bought before |
+  |---|---|---|---:|---:|---:|---:|---:|---:|---:|
+  | `cosmetics` | [Cosmetics](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-cosmetics-shop), REES46 | "You can use this dataset for free. Just mention the source of it" | 64.1% | 58.6% | 5 | 9.6% | 60.9% | 73.1% | 98.4% |
+  | `events` | [Electronics](https://www.kaggle.com/datasets/mkechinov/ecommerce-events-history-in-electronics-store), REES46 | the same | 90.1% | 89.9% | 1 | 4.0% | 90.7% | 17.9% | 77.0% |
+  | `retailrocket` | [Retailrocket](https://www.kaggle.com/datasets/retailrocket/ecommerce-dataset) | CC BY-NC-SA 4.0 | 88.5% | 70.1% | 1 | 6.6% | 84.2% | 22.8% | 41.0% |
+  | `marketplace` | [Multi category store](https://www.kaggle.com/datasets/mkechinov/ecommerce-behavior-data-from-multi-category-store), REES46 | as `cosmetics` | 37.2% | 34.7% | 2 | 0.2% | 87.6% | 40.7% | 87.7% |
+  | `megamarket` | [MegaMarket](https://www.kaggle.com/datasets/alexxl/megamarket) | CC BY 4.0 | 22.1% | 17.0% | 0 | 92.1% | 6.2% | 57.7% | 81.5% |
+  | `otto` | [OTTO](https://www.kaggle.com/datasets/otto/recsys-dataset), a department store | CC BY 4.0 | 56.3% | 57.5% | 3 | 8.1% | 76.2% | 56.6% | 69.9% |
+
+- **The ceiling is the last but one column.** Most of what a first order holds was looked at in the same visit. At `events` and `retailrocket` most visitors look at one product and buy it, so only at about every fifth page there is another one to find. At `marketplace`, where an order holds one product too but more pages are opened before it, it is two in five. At `cosmetics` and `otto`, whose orders hold several products, it is more than half
+- **The last column is the ceiling of a build from orders:** a product that nobody has bought is in no list
+- `megamarket` cannot answer the question. Nine first orders in ten have no product looked at in the file: its orders are whole and its views are not
+- The shares of first orders are too high, since a customer from before a file begins counts as new: the files begin 21 to 156 days before the period
+
 ## D371 What a visitor without an order is shown from the products they looked at: the plan and its rule, written before any table that compares ways
 - Date: 2026-12-30
 - State: a rule. `tools/bundle/visits.py` holds it as code. So far it has run on right products drawn by lot alone
