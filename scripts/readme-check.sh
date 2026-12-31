@@ -54,6 +54,7 @@ for cmd in "${commands[@]}"; do
     container=$(eval "$cmd")
     ready
     ;;
+  "docker compose down") eval "$cmd" ;;
   "docker compose "*)
     eval "$cmd"
     ready

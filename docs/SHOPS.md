@@ -228,13 +228,23 @@ Each week export both files again, put them in the place of the old ones, and ru
 - **If the list is right all the same,** as in a shop whose items sell out in days or that has deleted products, add `--whole-list` at the end of that line, and for Shopify to the line before it too.
 - **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not the two that `.env` and `.env.before` name.
 
-### Three weeks of four without an export
+## Three weeks of four without an export
 
 If your shop sends its purchases, as [the plugin](#on-the-page) does, and most of your orders go through it, `bash weekly.sh` with nothing after it is enough. If you take many by telephone or in a store and keep them elsewhere, go on with an export each week.
 
-1. It needs the `compose.yaml` with Kafka and Valkey, which keep the purchases. Stop the gateway with `docker compose down`, take [that file](RUNNING.md#kafka-and-valkey-in-docker) in place of yours, add the line `COMPOSE_PROFILES=app` to `.env` and run `docker compose up -d`.
-2. After a week run `bash week.sh` with new exports.
-3. In the three weeks after it run `bash weekly.sh`, and in the fourth `bash week.sh` with new exports again. The report of each round gives the date.
+It needs a `compose.yaml` with Kafka and Valkey, which keep the purchases. This one takes the place of yours, and `.env` stays and gets one more line:
+
+```bash
+docker compose down
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/compose.yaml
+echo "COMPOSE_PROFILES=app" >> .env
+docker compose up -d
+```
+
+The gateway answers again once `docker compose logs gateway` says `serving` ([more on this file](RUNNING.md#kafka-and-valkey-in-docker)). Then:
+
+1. After a week run `bash week.sh` with new exports.
+2. In the three weeks after it run `bash weekly.sh`, and in the fourth `bash week.sh` with new exports again. The report of each round gives the date.
 
 - **Look each week for a line with `warning:`** among the last ones of the mail or of `week.log`. `your shop usually has 274 a week` in it says that the shop may not have sent all of its orders. The new bundle is served all the same, and what is missing comes with a new export alone ([more](RUNNING.md#a-round-without-an-export)).
 - **An order that you change after it was paid** stays among the events as it was: with the products, the address and the date of that moment. A product added later is missing, and an order with another address or date is another one to recserve. The next export puts it right.
