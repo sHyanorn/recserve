@@ -314,7 +314,8 @@ def asked_of(rows, seed):
 
 
 def tells(a):
-    """The counts of one shop for each rule: with everybody's orders, or without those of a part of the buyers looked for."""
+    """Of one shop for each rule and ask the buyer, by a number, and of the first four and of ten how many are theirs and how many there are: with
+    everybody's orders, or without those of a part of the buyers looked for."""
     work, name, part, rules = a
     out = work / "tells" / f"{name}.{part}.json"
     kept, began = json.loads(out.read_text()) if out.exists() else {}, time.time()
@@ -325,9 +326,9 @@ def tells(a):
     parts = parts_of(asks, had)
     if part >= parts:
         return
-    looked = {v: n % parts for n, v in enumerate(dict.fromkeys(v for *_, v in asks))}
-    if part >= 0:
-        asks = [x for x in asks if looked[x[-1]] == part]
+    looked = {v: n for n, v in enumerate(dict.fromkeys(v for *_, v in asks))}
+    numbers = [n for n, x in enumerate(asks) if part < 0 or looked[x[-1]] % parts == part]
+    asks = [asks[n] for n in numbers]
     mine, end = {x[-1] for x in asks} if part >= 0 else set(), max(t for *_, t in rows)
     shop = Shop([r for r in rows if r[0] not in mine])
     ix, raw, rng = shop.ix, [None, *shop.ix], np.random.default_rng(seed)
@@ -340,13 +341,12 @@ def tells(a):
         states.append(State(rows + today, ix))
     for r in rules:
         lists, stats = shop.lists(RULES[r], of, states)
-        sums = defaultdict(lambda: np.zeros(5))
+        kept[r] = defaultdict(dict)
         for n, (case, g, items, v) in enumerate(asks):
             hers, shown = had[v].keys() - set(items), [raw[i] for i in lists[0][n][0]]
-            sums[f"{case}/{g}"] += 1, sum(i in hers for i in shown[:FIRST]), len(shown[:FIRST]), sum(i in hers for i in shown), len(shown)
-            if part < 0 and case == "one":
-                sums[f"today/{g}"] += 1, *(other[n] in state[n][0][:k] for k in (FIRST, K) for state in (lists[1], lists[0]))
-        kept[r] = {k: x.tolist() for k, x in sums.items()}
+            kept[r][f"{case}/{g}"][numbers[n]] = looked[v], sum(i in hers for i in shown[:FIRST]), len(shown[:FIRST]), sum(i in hers for i in shown), len(shown)
+            if part < 0 and case == "one":  # whether what was ordered with it is there, and whether it was before
+                kept[r][f"today/{g}"][numbers[n]] = looked[v], *(int(other[n] in state[n][0][:k]) for k in (FIRST, K) for state in (lists[1], lists[0]))
         write(out, kept)
         print(name, part, r, f"{stats['model']} of {stats['requests']}, {time.time() - began:.0f} s", flush=True)
 
@@ -533,7 +533,7 @@ def write(path, x):
 
 
 MADE = {f"made up {c:,}": (c, i) for c, i in ((230, 300), (1000, 600), (6000, 3000))}
-SEEDS = 1, 2, 3
+SEEDS = range(11, 21)  # the small trials had 1 to 3
 PUBLIC = tuple(ba.SHOPS)
 
 
@@ -551,7 +551,7 @@ def rows_of(work, name):
     return (people.cut(rows, SMALL, seed) if small else rows), seed
 
 
-TELLS = [*PUBLIC, *(f"{n} small #{s}" for n in PUBLIC for s in SEEDS), *(f"{n} #{s}" for n in MADE for s in SEEDS)]
+TELLS = [*(f"{n} #{SEEDS[0]}" for n in PUBLIC), *(f"{n} small #{s}" for n in PUBLIC for s in SEEDS), *(f"{n} #{s}" for n in MADE for s in SEEDS)]
 SELLERS = [f"{n} {orders} {k}" for n in PUBLIC for orders in CUTS for k in range(1, 13)]
 BULKS = [f"{n} {orders} {k}" for n in PUBLIC for orders in BULK for k in range(1, 9)]
 FINDS = [*(f"{n}@{k}" for n in PUBLIC for k in range(2)), *(f"{n} small {k}" for n in PUBLIC for k in range(SMALLS))]  # and with own_auto.py's file in WORK "X5-0@0", "X5-0@1"
@@ -574,21 +574,28 @@ def lines_of(names, rows):
 
 
 def told(by, case, at):
-    """For each rule and group how many points more of the products shown are the buyer's with everybody's orders than without the buyers', and the asks of the groups."""
-    sums = defaultdict(lambda: np.zeros(5))
-    for name, rules in by.items():
-        for r, groups in rules.items():
-            for key, x in groups.items():
-                kind, g = key.split("/")
-                for to in {g, "3 to 5" if g in ("3 to 4", "5") else g}:
-                    sums[r, kind, to, name.endswith(".-1")] += x
+    """For a rule and a group how many points more of the products shown are the buyer's with everybody's orders than without the buyers', with the 95% interval over
+    the buyers and the number of asks."""
+    of = lambda g: ("3 to 4", "5") if g == "3 to 5" else (g,)
+    place = 1 if at == FIRST else 3
+
     def cell(r, g):
-        a, b = sums[r, case, g, True], sums[r, case, g, False]
-        if case == "today":  # and the other way round, of those who ask the share who are shown what was ordered with it
-            return f"{100 * (a[1] - a[2] if at == FIRST else a[3] - a[4]) / max(a[0], 1):+.1f}"
-        hit, shown = (1, 2) if at == FIRST else (3, 4)
-        return f"{100 * (a[hit] / max(a[shown], 1) - b[hit] / max(b[shown], 1)):+.1f}"
-    return cell, lambda g: int(sums["0.6.0", case, g, True][0])
+        both = {True: {}, False: {}}
+        for name, rules in by.items():
+            shop, _, part = name.rpartition(".")
+            for one in of(g):
+                both[part == "-1"] |= {(shop, n): x for n, x in rules[r].get(f"{case}/{one}", {}).items()}
+        buyers = defaultdict(lambda: np.zeros(4))
+        for (shop, n), x in both[True].items():
+            # Of today the share of those who ask who are shown the product after the order, and before it.
+            buyers[shop, x[0]] += (x[place], 1, x[place + 1], 1) if case == "today" else (*x[place : place + 2], *both[False][shop, n][place : place + 2])
+        if not buyers:
+            return "", 0
+        x = np.stack(list(buyers.values()))
+        drawn = np.random.default_rng(SEED).multinomial(len(x), np.full(len(x), 1 / len(x)), RESAMPLES) @ x
+        points = lambda x: 100 * (x[..., 0] / np.maximum(x[..., 1], 1) - x[..., 2] / np.maximum(x[..., 3], 1))
+        return "{:+.1f} ({:+.1f} to {:+.1f})".format(points(x.sum(0)), *np.percentile(points(drawn), [2.5, 97.5])), len(both[True])
+    return cell
 
 
 def over(a, b):
@@ -600,7 +607,7 @@ def over(a, b):
 
 
 def table(work, out):
-    text, cases = ["# Rules against a list that shows another customer's purchases: small trials", "", f"`shelf_rules.py table` at {sh.head()}. What each rule is stands at `RULES` there. 95% intervals over {RESAMPLES:,} draws of the customers.", ""], kept_of(work, "tells")
+    text, cases = ["# Rules against a list that shows another customer's purchases: small trials", "", f"`shelf_rules.py table` at {sh.head()}. What each rule is stands at `RULES` there. 95% intervals over {RESAMPLES:,} draws of the customers, or of the buyers looked for.", ""], kept_of(work, "tells")
     groups = [*list(GROUPS)[:4], "3 to 5", *list(GROUPS)[4:]]
     for case, at, what in (("one", FIRST, "Somebody new orders a product that so many customers have. How many of the first four are other products of one of those buyers, in points over the same without that buyer's orders"),
                            ("one", K, "The same among the first ten"), ("eight more", FIRST, "The same for somebody with eight more products of their own, first four"),
@@ -608,9 +615,9 @@ def table(work, out):
                            ("today", FIRST, "Somebody orders the product today and with it one that nobody had with it. How many points more of those who ask are shown that one among the first four")):
         text += [f"## {what}", ""]
         for name, by in cases.items():
-            cell, asked = told(by, case, at)
+            cell = told(by, case, at)
             of = ["all"] if case == "two" else groups
-            text += [f"### {name}", "", *lines_of(["rule", *(f"{g}, {asked(g)} asked" for g in of)], [[r, *(cell(r, g) for g in of)] for r in (RULES if (case, at) == ("one", FIRST) else CHIEF) if all(r in x for x in by.values())])]
+            text += [f"### {name}", "", *lines_of(["rule", *(f"{g}, {cell('0.6.0', g)[1]:,} asked" for g in of)], [[r, *(cell(r, g)[0] for g in of)] for r in (RULES if (case, at) == ("one", FIRST) else CHIEF) if all(r in x for x in by.values())])]
     text += ["## Right new products among ten, of customers with a history", ""]
     for name, by in kept_of(work, "finds").items():
         cells = {r: np.concatenate([np.reshape(x[r], (-1, 4)) for x in by.values()]) for r in RULES if all(r in x for x in by.values())}
