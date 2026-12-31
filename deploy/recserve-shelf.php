@@ -34,10 +34,10 @@ add_shortcode('recserve_shelf', function ($given, $content = '') {
 	$category = html_entity_decode($given['category'] ?? (is_product_category() ? substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3) : ''), ENT_QUOTES);
 	$id = wp_unique_id('recserve-shelf-');
 	// A browser keeps a page as it was for its button Back, also after somebody has logged out. So the shelf goes when the page does, one that is on its way
-	// too, and is asked for again when the page is back.
+	// too, and is asked for again when the page is back. The address is the page's own, so that a shop in several languages answers in that of the page.
 	return '<div id="' . $id . '" class="woocommerce"></div>' . wp_get_inline_script_tag(
 		'(() => { let asked = 0; const put = shelf => { document.getElementById("' . $id . '").innerHTML = shelf; }; const ask = () => { const mine = ++asked; '
-		. 'fetch(' . wp_json_encode(WC_AJAX::get_endpoint('recserve_shelf')) . ', {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . '})}).then(r => r.ok ? r.text() : "")'
+		. 'fetch("?wc-ajax=recserve_shelf", {method: "POST", body: new URLSearchParams({category: ' . wp_json_encode($category, JSON_HEX_TAG) . '})}).then(r => r.ok ? r.text() : "")'
 		. '.then(shelf => { if (mine === asked) put(shelf); }); }; '
 		. 'addEventListener("pagehide", () => { asked++; put(""); }); addEventListener("pageshow", e => { if (e.persisted) ask(); }); ask(); })();'
 	) . $content;
@@ -76,7 +76,9 @@ add_action('wc_ajax_recserve_shelf', function () {
 			set_transient('recserve_waited', $got, 30);
 		}
 	}
-	$products = array_filter(array_map('wc_get_product', array_column($got['items'] ?? [], 'id')), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
+	// The product in the language of the page, by the filter of WPML, which Polylang has too. Without either the ID stays.
+	$ids = array_unique(array_map(fn($id) => apply_filters('wpml_object_id', (int) $id, 'product', true), array_column($got['items'] ?? [], 'id')));
+	$products = array_filter(array_map('wc_get_product', $ids), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
 	$row = wc_get_default_products_per_row();
 	if (count($products) >= $row) {
 		wc_get_template('single-product/up-sells.php', ['upsells' => array_slice($products, 0, $row)]);
