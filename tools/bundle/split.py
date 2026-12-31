@@ -68,6 +68,7 @@ CUSTOMERS = 20  # of a day in the last export, or of days together, from which o
 # 1%, three quarters of one 23% to 25%. Under SOLD things sold it decides nothing (D173, D174).
 LACKS, SOLD = 0.2, 10
 WEEKS, USUAL = 8, 10  # days without an order are named if the same weekdays of so many weeks before, or of as many as there are, have so many orders together (D300, D330)
+SHORT, YEAR = 3, 365  # days: of an export that ends so many before its file was made it is asked whether it broke off, if it goes back a year (D391)
 # A round from events warns if under SENT of a usual week's order lines came in a week since the export, or since then if that is SOONEST days ago or more. A
 # shop with under FEW_LINES in a usual week is not judged (D331).
 SENT, SOONEST, FEW_LINES = 1 / 2, 3, 20
@@ -333,15 +334,26 @@ def no_customers(path, head, at, others, rows):
     return said
 
 
+def day_of(ts, zone):
+    return (EPOCH + datetime.timedelta(milliseconds=ts)).astimezone(zone).toordinal()
+
+
+def broke_off(times, made, zone):
+    """The days between the newest of times, those of a file's orders, and the time made of the file, if they are SHORT or more, more than the shop ever was
+    without an order, and the file goes back a YEAR, so that it has the days on which the shop closes each year. Else 0 (D391)."""
+    days = sorted({day_of(quarter * 15 * MINUTE, zone) for quarter in {ts // (15 * MINUTE) for ts in times}})
+    end = day_of(made, zone)
+    rest = end - days[-1] - 1
+    return rest if rest >= SHORT and end - days[0] >= YEAR and rest > max((b - a - 1 for a, b in itertools.pairwise(days)), default=0) else 0
+
+
 def gaps(orders, after, zone, now=None):
     """The gaps of days without one of orders, (time, user), that the shop usually has, each as its days and what these usually have, together USUAL or
     more: the median of the same weekday in the WEEKS before, or in as many whole ones as there are. Looked at are the days between that of the time after, or the 28th before the last, and
     the last, or with now that of now. Days that usually have none, as Sundays, neither end a gap nor add to it (D300)."""
-    def day(ts):
-        return (EPOCH + datetime.timedelta(milliseconds=ts)).astimezone(zone).toordinal()
-    had = Counter(day(ts) for ts, _ in orders)
-    end = max(had) if now is None else day(now)
-    start = end - 28 if after is None else day(after) + 1
+    had = Counter(day_of(ts, zone) for ts, _ in orders)
+    end = max(had) if now is None else day_of(now, zone)
+    start = end - 28 if after is None else day_of(after, zone) + 1
     weeks = min(WEEKS, (start - min(had)) // 7)
     if weeks < 1:
         return []
@@ -917,13 +929,20 @@ def main(argv):
                       f"{', '.join(map(repr, lost[:3]))}: once this bundle is served, a request for one of them gets a 404. If you have not renamed them, tick "
                       "Categories in WooCommerce's export of products, or bring back the column categories, and repeat this")
     since = min(before or end, end - 28 * DAY) - (7 * WEEKS + 60) * DAY  # what gaps reads, and more, in case the shop was closed for weeks
-    if away := gaps({row[:2] for row in itertools.chain(kept, unlisted) if row[0] > since}, before, zone, a.since and now):
+    recent = {row[:2] for row in itertools.chain(kept, unlisted) if row[0] > since}
+    if away := gaps(recent, before, zone, a.since and now):
         some = ", and ".join(f"{'on' if len(gap) == 1 else f'from {min(gap)} to'} {max(gap)}, where the shop usually has {sum(gap.values()):.0f}" for gap in away[:3])
         print(f"warning: {a.csv if a.since is None else 'Kafka'} has no order with a customer {some}. If the shop was closed then, all is well. If not, export again and repeat this")
         # With events, days without an order up to now may mean that the shop sends none, and the old orders alone give no new lists (D322).
         if a.since is not None and (quiet := (now - times[-1]) // DAY) >= 7 and (EPOCH + datetime.timedelta(milliseconds=times[-1])).astimezone(zone).date() < min(away[-1]):
             sys.exit(f"no purchase has come for {quiet} days, and your shop usually has {sum(away[-1].values()):.0f} orders in such a time. If it was open, it no "
                      "longer sends them: look at its plugin, and run one round with a new export, as bash weekly.sh new-orders.csv with its options")
+    made = min(now, int(os.path.getmtime(a.csv) * 1000))
+    if (a.since is None and now - end < STREAM_DAYS * DAY and (rest := broke_off((row[0] for row in itertools.chain(kept, unlisted)), made, zone))
+            and (missing := gaps(recent, end, zone, made))):
+        print(f"warning: the newest order in {a.csv} is of {iso(end)[:10]}, and the file was made on {iso(made)[:10]}. On the {rest} days between, your shop usually has "
+              f"{sum(missing[0].values()):.0f} orders, and it was never without one for so long. If it was closed, or the export was to end there, all is well. If not, the "
+              "file broke off: export again and repeat this")
     new = sum(ts > end - 7 * DAY for ts in sold_first.values())
     if new and 10 * len(lacks) < sells:
         # A list left from the export before takes every new item out of the bundle. An item that has sold out since looks the same.

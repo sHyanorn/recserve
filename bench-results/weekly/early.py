@@ -1,11 +1,12 @@
 """Counts the tables of early.md, beside this file: how often a rule says that an export ends too early (docs/DECISIONS.md D391), where nothing is missing and
 where the last days are.
 
-usage: early.py WORK    3 minutes on 4 CPUs
+usage: early.py WORK [SHOP...]    all of them or those named, 4 minutes on 4 CPUs
 
 Run it in tools/bundle: uv run --with openpyxl==3.1.5 python ../../bench-results/weekly/early.py WORK
 
-WORK is that of count.py, which downloads the orders of the shops into it.
+WORK is that of count.py, which downloads the orders of the shops into it. The reviews are the last three years of a category of Amazon Reviews 2023, taken as
+orders: scripts/data.sh WORK/amazon Video_Games brings them.
 """
 
 import collections
@@ -14,6 +15,7 @@ import pathlib
 import random
 import sys
 
+import build
 import count
 import split
 
@@ -24,6 +26,7 @@ RULES = ("usual orders alone", "and the longest break", "and 3 days or more", "a
 KINDS = ("open each day", "closed at weekends", "closed on Sundays and holidays", "closed for weeks")
 REAL = [(shop, size, seed) for shop in ("uci", "electronics", "cosmetics") for size, draws in ((0, 1), (1000, 3), (100, 10)) for seed in range(draws)
         if (shop, size) != ("uci", 1000)]  # it has 349
+REAL += [("reviews", size, seed) for size, draws in ((0, 1), (1000, 3), (100, 10)) for seed in range(draws)]
 MADE = [(kind, size, seed) for kind in KINDS for size in (5, 20, 100) for seed in range(5)]
 
 
@@ -56,7 +59,12 @@ def counted(job):
     if name in KINDS:
         orders = set(made_up(name, size, seed))
     else:
-        rows = count.shops.lines(pathlib.Path(work), name, float("inf"))
+        if name == "reviews":
+            rows = [row for part in ("train", "valid", "test") for row in build.read_split(f"{work}/amazon", part, "Video_Games")]
+            newest = max(ts for _, _, ts in rows)
+            rows = [row for row in rows if row[2] > newest - 1095 * DAY]
+        else:
+            rows = count.shops.lines(pathlib.Path(work), name, float("inf"))
         times = [ts for _, _, ts in rows]
         orders = {(ts, user) for user, _, ts in (count.drawn(rows, size, seed, (max(times) - min(times)) / (7 * DAY)) if size else rows)}
     by = collections.defaultdict(set)
@@ -75,9 +83,9 @@ def counted(job):
     return name, size, looked, found
 
 
-def main(work):
+def main(work, *shops):
     with concurrent.futures.ProcessPoolExecutor(4) as ex:
-        got = list(ex.map(counted, [(work, *job) for job in REAL + MADE], chunksize=1))
+        got = list(ex.map(counted, [(work, *job) for job in REAL + MADE if job[0] in (shops or job)], chunksize=1))
     for lost in (0, *LOST):
         print(f"\n{lost} days missing\n\n| shop | orders | exports |" + "".join(f" {rule} |" for rule in RULES) + "\n|---|---:|---:|" + "---:|" * len(RULES))
         for name in dict.fromkeys(name for name, *_ in got):

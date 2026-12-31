@@ -4681,9 +4681,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The ratio of two bundles, B / A, loses its interval. It came from the same draws, and beside the t interval it could leave out 1 where the verdict is that the file cannot tell
 - Limits: with 20 customers or fewer even a list that finds twice as much is named in 26% of the files at most, so a small shop goes on hearing that its file cannot tell. A verdict such as the reader's, 8 right items to 2 among 21 customers, can still come: if six customers have one more each and nobody fewer, it does
 
-## D391 An export that ends days before it was made: which rule may say so, written before it was counted
+## D391 The split says when an export ends days before its file was made
 - Date: 2026-12-31
-- State: open
+- State: in for 0.7.0. The rules and the line were pushed before the count (c653c11), and stand as they were
 - Problem: an export broke off at a line's end, and the orders of its last four days were missing. The split said nothing, `weekly.sh` ended with 0, and one line of the report named the newest order. D300 looks at the days between two orders alone
 - What tells a cut export from an old one is the time of the file: an export is as new as its file, whenever the round is run. So the days are counted between the newest order and the file's own time, the full days alone. A file that was copied without its time looks as if it were made then
 - A rule speaks if the shop usually has 10 orders or more on these days together, by the medians of `gaps` (D300), and besides
@@ -4693,6 +4693,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. as 3, and if the export goes back a year or more, so that the closing days of a year are among those of before
 - What is counted: an export made at 04:17 on each day of UCI Online Retail II, the electronics shop and the cosmetics shop, whole and with customers drawn until 1,000 and 100 orders a week are left (D300), from the 15th day on. Every seventh day is a round, so the seven weekdays are seven shops. Nothing is missing in them, so each warning is a false one, a holiday too. Beside them stand made-up shops of two years with 5, 20 and 100 orders a day: open each day, closed at weekends, on Sundays and eight holidays, and closed for two weeks in summer and one at Christmas
 - **The line: a rule may go in if it warns in under 1 of 100 weeks at each of the three real shops and each kind of made-up shop, over its sizes.** Of those that may, the one that finds the most exports that lack their last four days. If none may, the split stays as it is
+- **Counted ([tables](../bench-results/weekly/early.md)): the fourth rule goes in.** With nothing missing the first three warn in 5.25%, 1.39% and 1.25% of UCI's weeks, and in 5.12%, 1.76% and 1.57% of those of a shop that closes for weeks. A first Christmas is longer than any break before it. The fourth warns in none
+- The electronics and the cosmetics shop have less than a year of orders, so they are no evidence for the fourth rule, and UCI alone was. So a second real set was added after the count, three years of reviews at Amazon taken as orders. There it warns in 0.27% of the weeks, 0.4% of those with a year before them
+- What it finds: with a year of orders every export that lacks its last four days, at a shop that never closes for longer. At UCI and at a shop that closes for two weeks it finds 1 in 100, since four days are fewer than their longest break. A shop with less than a year of orders is told nothing
+- It is a warning, among the last lines of `weekly.sh`, and says that all is well if the shop was closed or the export was to end there. An export that ends some days early on purpose, in a file made later, cannot be told from a cut one: from 3 days on it is warned of each week. An old file is no matter
+- From 14 days on the note on an old export says so, and this warning is silent
 
 ## D392 `compare-bundles` sets `"own":"auto"` against the list that a shop can write itself
 - Date: 2026-12-31

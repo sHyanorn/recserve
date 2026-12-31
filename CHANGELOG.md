@@ -14,6 +14,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 - **A weekly round without an export.** With `deploy/compose.yaml` and a shop that sends its purchases, `bash weekly.sh` alone builds the new bundle from the last round's orders and what the shop has sent since. With the same orders and the same list for sale it is the bundle that an export gives, to the byte. It stops if no purchases come, if they do not follow the last export, or if that has another time zone, and warns if far fewer come than usual (D320 to D322, D330 to D333, D357).
 - **Make a new export every four weeks.** Refunds, orders from elsewhere and items that are new on the list for sale never come as purchases. The round's report gives the date ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-round-without-an-export), D323).
+- **Is it better than a list that you can write yourself?** `compare-bundles` now says so in the same run: `"own":"auto"` against what the customer bought most often and then the best sellers, with items bought before counted too (D392).
 
 ### Small shops
 
@@ -24,7 +25,11 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 ### Fixed
 
 - **A gateway that was killed** answers again after 2.9 seconds, where it took 4.3, with 752,174 order lines and Valkey ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/outages/start.txt), D324).
+- **`compare-bundles` names a winner by luck less often** in small shops. Where two lists were equally good it named one in up to 9.5% of the files with 8 customers and 7.1% of those with 20. Now it is about 5% at most at every size, and the better list is named nearly as often as before ([simulated](https://github.com/sHyanorn/recserve/blob/main/bench-results/compare-bundles/verdicts.md), D390). The ratio of two bundles has no interval any more.
 - **An export without seconds** counts purchases twice if your shop also sends them as they happen, and the weekly round did not say so if one of them was of a whole minute. It does now ([what to do](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#when-purchases-count-twice), D336).
+- **An export that broke off** is named if it goes back a year: when the newest order is days older than the file, longer than your shop was ever without one ([when](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#the-last-lines-of-a-round), D391).
+- **IDs that end in `.0`,** as pandas writes customer 16877 if one cell of the column is empty, give a warning, since a request for `16877` got the list of a stranger. Items that differ in capital letters alone are named as customers are (D393).
+- **A full disk** ends the build with one line that says what to do (D394).
 - **Messages that name the cause.** The split warns if the newest order is later than now, as with a missing `--timezone`, and says which column an export of products lacks. A gateway that may not read a file says as which user it runs. docs/RUNNING.md has a way to give [a token](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-token-on-the-api) to a gateway in a container, which could not read the one of before.
 
 ## 0.6.0 - 2027-01-07
