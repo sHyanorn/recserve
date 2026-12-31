@@ -4564,9 +4564,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **Fewer for certain,** so the rule says that recserve does not hold:
   1. New items at Ta-Feng, as above, and in the small shops cut from it, 15.5% to 19.3% fewer than TIFU-KNN and up to 9.6% fewer than UP-CF
   2. Ten of any kind in these small shops, 3.5% to 11.4% fewer than TIFU-KNN
-  3. Ten of any kind at `megamarket` where 1 to 9 customers bought an own item again, 4.7% fewer than TIFU-KNN with the one setting that four large shops and X5 taught
+  3. Ten of any kind at `megamarket` where 1 to 9 customers bought an own item again, 4.7% fewer than TIFU-KNN with the one setting that the five large sources taught
 - In the other nine cells of small shops recserve finds fewer for certain in none. New items at the two marketplaces are 4.5% to 282% above both
-- **At Ta-Feng one setting for all beats those that its small shops choose for themselves.** A shop of 300 or 1,000 customers has too few of them to choose among 540
+- **TIFU-KNN with one setting for all beats itself with those that Ta-Feng's small shops choose,** 0.9815 for 0.9014 and 0.9665 for 0.9290 of any kind. Such a shop has few customers to choose by among 540 settings
 - **The first five own items,** which no rule judges, are fewer than either rival's at four of the five large shops, by 3.3% to 16.4%. `own` 5 goes by the times bought alone. D383 takes that up
 - **What may go in: nothing.** All four ways of D382 are out, with the neighbours of UP-CF, which finds more new items in the days before:
   1. Their score as a column: +0.3% new items on the mean of the five sources (-0.4% to +1.0%), and 2.6% fewer in small shops of `uci`
