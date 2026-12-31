@@ -4590,3 +4590,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Another order, or other general values, would be a new plan, written first and judged on customers whom nobody has read. None is begun
 - `score` of an own item stays the number of its purchases, and no document changes
 - **The tests** in `test_baskets.py` count (b) and today's order again in plain loops, hold (a) to the replay of `"auto"` where every item is read, and hold the rule to made-up tables. Twelve faults were planted, among them eight customers in place of seven, sales of 28 days, a source that teaches itself, and the choice made on the judged days. Three went unseen at first, and the tests now fail for each
+
+## D386 The marketplaces have no unread customers for a last look: D382 was wrong about them
+- Date: 2026-12-31
+- State: corrects D380 and D382, which left the customers of `marketplace` and `megamarket` who stood in no shop and were asked for in none
+- Nearly all of them are customers who never came back. The studies before had asked for almost everybody else, as D348 had already said of its own shops. At `marketplace` 0 of 261,089 come back in the judged days, at `megamarket` 4,429 of 330,727 ([counts](../bench-results/baskets/unread.md)). A shop of such customers has nobody, or next to nobody, to ask for
+- D382 named them without counting them. No table read them, so no figure changes
+- X5's remainders 15 to 19 are the only orders here that nobody has read. Whether a last look may use them is open
