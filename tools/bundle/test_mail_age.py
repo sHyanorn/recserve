@@ -13,13 +13,13 @@ def test_a_file_is_held_against_what_its_customers_buy_after_the_mailing(monkeyp
     assert ma.asked(rows, first) == [{"ann": ({"a"}, {"a", "b"})}, {"ann": ({"a", "b"}, {"c"}), "bob": ({"d"}, {"e"})}]
     best = ["a", "x", "y", "z"]
     lists = [  # of the exports a week before the first mailing, of its day, and of the second one's
-        {"ann": ["b", "x", "y", "z"], "nobody": best},
+        {"ann": ["b", "a", "y", "z"], "nobody": best},
         {"ann": ["b", "c", "x", "y"], "bob": ["e", "x", "y", "z"], "nobody": best},
         {"ann": ["c", "x", "y", "z"], "bob": ["x", "y", "z", "v"], "nobody": ["e", "x", "y", "z"]},
     ]
     out = ma.counts(rows, first, lists)
     # Shown; then for a file of the day, and for one a week old: right, had before, bought new or not, and of the best sellers right, and bought new or not.
-    assert out["ann"].tolist() == [8, 2, 0, 2, 0, 1, 2, 1, 2, 0, 1]
+    assert out["ann"].tolist() == [8, 2, 0, 2, 0, 1, 2, 2, 3, 0, 1]
     assert out["bob"].tolist() == [4, 0, 0, 0, 1, 1, 1, 0, 1, 0, 0]
 
 

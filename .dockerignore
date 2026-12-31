@@ -14,3 +14,4 @@
 !tools/bundle/fresh.py
 !tools/bundle/compare_bundles.py
 !tools/bundle/hits.py
+!tools/bundle/mail.py

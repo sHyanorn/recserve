@@ -496,8 +496,9 @@ def test_the_categories_in_a_cell(cell, names):
 
 @pytest.mark.parametrize("head, row", [
     ("item_id,categories", "{item},{names}"),
-    # WooCommerce's four columns in a French shop, and in an English one among others
+    # WooCommerce's four columns in a German shop, with its pictures behind them, and in an English one among others
     ("ID,Name,Veröffentlicht,Kategorien", '{item},"Thing, boxed",{published},{names}'),
+    ("ID,Name,Veröffentlicht,Kategorien,Bilder", '{item},"Thing, boxed",{published},{names},"https://example.com/1.jpg, https://example.com/2.jpg"'),  # for mail.py
     ("ID,Type,SKU,Name,Published,Categories", "{item},simple,i9,Thing,{published},{names}"),
 ])
 def test_the_categories_of_a_list_for_sale(tmp_path, capsys, clock, head, row):

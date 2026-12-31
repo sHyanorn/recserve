@@ -31,10 +31,10 @@ from collections import Counter, defaultdict
 
 import split
 
-# The columns read, the SKU last, and what an older form of the products export calls two of them.
+# The columns read, the SKU last, and what an older form of the products export calls four of them.
 ORDER = ["Name", "Email", "Financial Status", "Cancelled at", "Payment Method", "Created at", "Lineitem quantity", "Lineitem name", "Lineitem sku"]
 PRODUCT, OPTIONAL = ["URL handle", "Title", "Status", "Option1 value", "SKU"], ["Option2 value", "Option3 value", "Published on online store", "Type", "Tags"]
-OLDER = {"handle": "urlhandle", "variantsku": "sku", "published": "publishedononlinestore"}
+OLDER = {"handle": "urlhandle", "variantsku": "sku", "published": "publishedononlinestore", "imagesrc": "productimageurl"}
 # Each Financial Status of Shopify's API: those of an order whose money is held or taken, that of one not paid yet, and the others.
 BOUGHT, UNPAID, UNDONE = {"paid", "partially_paid", "partially_refunded", "authorized"}, "pending", {"refunded", "voided", "expired"}
 
@@ -61,6 +61,11 @@ def table(path, page, wanted, optional=()):
         yield n, cells
 
 
+def active(r):
+    """Whether the shop sells the product whose first line in the products export is r."""
+    return r["Status"].lower() == "active" and r["Published on online store"].lower() != "false"
+
+
 def key(*parts):
     return " ".join(" - ".join(filter(None, parts)).lower().split())
 
@@ -82,7 +87,7 @@ def main(argv):
         handle = r["URL handle"]
         if handle not in titles:  # whose later lines lack title and status
             titles[handle] = r["Title"]
-            if r["Status"].lower() == "active" and r["Published on online store"].lower() != "false" and handle not in a.without:
+            if active(r) and handle not in a.without:
                 for_sale.append((handle, ", ".join(filter(None, (r["Type"].replace(",", "\\,"), r["Tags"])))))
         options = " / ".join(filter(None, (r[f"Option{i} value"] for i in "123")))
         for name in (key(titles[handle]), key(titles[handle], options)):
