@@ -36,7 +36,7 @@ function recserve_category($id) {
 
 // The page holds an empty place, the same for everybody, so that a cache may keep it. The browser then asks for the shelf by POST.
 // On the page of a category the shelf is of that category. category="Clothing > Hoodies" names another, and category="" the whole shop.
-// On the page of a product the browser says which one it is, and the shelf leaves it out. A visitor without an order sees what sells best in its category.
+// On the page of a product the browser says which one it is, and the shelf leaves it out. A visitor without an order sees what goes with it, then what sells best in its category.
 // What stands between [recserve_shelf] and [/recserve_shelf] is given back, or two reviews could hide those between them.
 add_shortcode('recserve_shelf', function ($given, $content = '') {
 	if (!function_exists('WC')) { // switched off, and this plugin not with it, as wp-cli does it
@@ -83,15 +83,18 @@ add_action('wc_ajax_recserve_shelf', function () {
 	$customer = $orders ? recserve_customer($orders[0]) : '';
 	$item = (int) filter_input(INPUT_POST, 'item'); // the product of the page; WordPress would take the name product for a request of its own
 	$category = filter_input(INPUT_POST, 'category'); // null if the page names none, false if somebody sends a list
-	// Of a product's categories the one that WooCommerce's breadcrumb shows (D373).
-	$terms = $item && !$customer && $category === null ? wc_get_product_terms($item, 'product_cat', ['orderby' => 'parent', 'order' => 'DESC']) : [];
-	$ask = function ($category) use ($customer, $item, &$got) {
+	$since = microtime(true);
+	$ask = function ($path, $body) use ($item, $since, &$got) {
+		// WordPress takes no limit below a second, so what is not asked for within 0.65 is left out, and no shelf waits longer than 1.65.
+		if (microtime(true) - $since > 0.65) {
+			return [];
+		}
 		// A gateway that hangs would hold one process of PHP for a second for each shelf. After one that waited in vain nobody asks for 30 seconds. Orders are sent all the same.
 		$got = get_transient('recserve_waited');
 		if (!$got) {
 			$asked = microtime(true);
-			// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
-			$got = recserve_post('/v1/recommend', ['user_id' => $customer ?: 'visitor', 'k' => 20] + array_filter(['category' => $category]));
+			// More than a row, since some may be hidden or sold out.
+			$got = recserve_post($path, $body + ['k' => 20]);
 			if (isset($got['error']) && microtime(true) - $asked > 0.9) {
 				set_transient('recserve_waited', $got, 30);
 			}
@@ -100,10 +103,18 @@ add_action('wc_ajax_recserve_shelf', function () {
 		$ids = array_unique(array_map(fn($id) => apply_filters('wpml_object_id', (int) $id, 'product', true), array_column($got['items'] ?? [], 'id')));
 		return array_filter(array_map('wc_get_product', array_diff($ids, [$item])), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
 	};
+	// Without own: what the customer bought would come first and fill the row.
+	$list = fn($category) => $ask('/v1/recommend', ['user_id' => $customer ?: 'visitor'] + array_filter(['category' => $category]));
 	$row = wc_get_default_products_per_row();
-	$products = $ask($terms ? recserve_category(apply_filters('woocommerce_breadcrumb_main_term', $terms[0], $terms)->term_id) : $category);
-	if ($terms && count($products) < $row) { // a small category, or one that the bundle does not know
-		$products = $ask('');
+	$visits = $item && !$customer && $category === null;
+	$products = $visits ? $ask('/v1/similar', ['item_id' => (string) $item]) : $list($category);
+	if ($visits && !isset($got['items'])) { // a product that nobody had bought by the last round
+		// Of its categories the one that WooCommerce's breadcrumb shows (D373).
+		$terms = wc_get_product_terms($item, 'product_cat', ['orderby' => 'parent', 'order' => 'DESC']);
+		$products = $terms ? $list(recserve_category(apply_filters('woocommerce_breadcrumb_main_term', $terms[0], $terms)->term_id)) : [];
+		if (count($products) < $row) { // a small category, or one that the bundle does not know
+			$products = $list('');
+		}
 	}
 	if (count($products) >= $row) {
 		wc_get_template('single-product/up-sells.php', ['upsells' => array_slice($products, 0, $row)]);

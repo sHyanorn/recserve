@@ -5227,3 +5227,24 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **`source` has no new value.** docs/openapi.yaml names two, and a client made from it may stop at a third. Both lists are one of `popular`, whose scores go on from the category's to the shop's, since scores compare within a source
 - Either version's gateway takes the other's bundle. The change is in the gateway alone
 - Tests: `TestProperty14Similar` has categories in two of three bundles and compares with a plain reading. Planted once each, and each made it fail: the category with the most items, of equals the last by name, no category, scores that start again at the shop's list, and a list too short for the places
+
+## D442 On a product's page the plugin for WooCommerce shows a visitor without an order what goes with the product
+- Date: 2026-12-31
+- State: for 0.7.0, with D441. Takes the place of the request of D373
+- **The plugin asks `/v1/similar` for the page's product** in place of `/v1/recommend` for its category. So a visitor sees what at least five customers bought with it, then the best sellers of its category, then the whole shop's (D441). A customer with a completed order still sees their own list, and a shelf that names a `category` and the page of a category stay as they were
+- **A product that the bundle does not know,** since nobody had bought it by the last round, is a 404. Then the plugin goes the way of D373: the category in WooCommerce's breadcrumb, and if that does not fill a row the whole shop
+- **All requests of one shelf together take at most 1.65 seconds.** WordPress gives no request less than a second, so none starts later than 0.65 seconds after the first. Then a page of a product that the bundle does not know can stay without a shelf where a gateway needs a third of a second or more for an answer. Before, two answers of 0.8 seconds were waited for
+- The page still holds an empty place that names the product alone, the same for everybody, and what a visitor gets on it is the same for each. So a cache may keep the page
+- With a gateway of 0.6.0 the shelf shows what customers bought with the product and then the whole shop's best sellers. The plugin of 0.6.0 goes on with the new gateway as it did
+- In a shop with several languages the page may have the number of a translation that nobody bought. That is the 404 above
+- Tried in a browser on WordPress 7.2 with WooCommerce 11.4.1 and its theme Ipsum, the shop of D373 with 16 orders more, so that some products have ten buyers and more:
+
+  | who | the product's page | the shelf | requests |
+  |---|---|---|---|
+  | a visitor, a customer without an order | one that others bought with other products | these first | 1 |
+  | the same | one that nobody has bought | the whole shop's, since its category has no other | 3 |
+  | the same, with a gateway of 0.6.0 | one that others bought with other products | these first | 1 |
+  | the same, a gateway that takes 0.3, 0.6 or 0.8 seconds | one that nobody has bought | a row after 1.0 seconds, none after 1.2, none after 0.8 | 3, 2, 1 |
+  | the same, a gateway that hangs, or none | any | none, after 1.0 seconds, or at once | 1, 3 |
+  | a customer with a completed order | any | their own, as before | 1 |
+  | everybody | a shelf with `category=""` or `category="Toys"` | as named | 1 |
