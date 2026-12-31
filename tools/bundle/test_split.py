@@ -813,8 +813,21 @@ def test_orders_that_the_customer_did_not_keep(tmp_path, capsys, clock):
     out = capsys.readouterr().out
     assert sum(map(len, splits(tmp_path / "d"))) == 300
     assert ("note: 150 rows were taken as purchases, though 'Financial Status', a column that the split does not read, has 'Refunded' (38), 'wc-cancelled' (38), "
-            "'refunded' (37): leave out orders refunded, voided, expired, cancelled or failed and test orders in the shop's admin") in out
+            "'refunded' (37): leave out orders not paid yet, refunded, voided, expired, cancelled or failed and test orders in the shop's admin") in out
     assert "note: 1 rows were taken as purchases, though 'note', a column that the split does not read, has 'Voided' (1): " in out
+
+
+@pytest.mark.parametrize("word, noted", [("Pending payment", True), ("wc-pending", True), ("On hold", True), ("wc-on-hold", True), ("on-hold", True), ("unpaid", True),
+                                         ("pending", False), ("paid", False)])
+def test_orders_that_nobody_has_paid(tmp_path, capsys, clock, word, noted):
+    """One row not paid yet is named, and stays. An export with everything paid gets no note, though a delivery is pending."""
+    export(tmp_path / "e.csv")
+    head, *rows = csv.reader(open(tmp_path / "e.csv", newline=""))
+    with open(tmp_path / "s.csv", "w", newline="") as f:
+        csv.writer(f).writerows([[*head, "Status"], *([*r, word if k == 9 else "paid"] for k, r in enumerate(rows))])
+    split.main([str(tmp_path / "s.csv"), str(tmp_path / "d")])
+    assert (f"note: 1 rows were taken as purchases, though 'Status', a column that the split does not read, has {word!r} (1): leave out orders not paid yet, "
+            in capsys.readouterr().out) == noted and sum(map(len, splits(tmp_path / "d"))) == len(rows)
 
 
 def test_an_old_export_is_named(tmp_path, capsys, clock):

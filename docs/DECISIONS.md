@@ -2650,6 +2650,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rows of refunded orders counted as purchases in silence, also where a column of the file said so
 - Decision: if the whole cell of a column that the split does not read is refunded, voided, expired, cancelled, failed or test, in any case, alone or after `wc-`, `order` or `fully`, the output names the column, how many rows kept say so, and that they were taken. The first four are what `shopify.py` leaves out, and it counts an order refunded in part as bought, so that is not among them
 - `weekly.sh` says it again at its end. The rows stay. Many shops write the status on the first line of an order alone, so leaving out the rows that say it would keep the order's other lines and look as if all were done
+- Amended 2026-12-31: `pending payment`, `on hold` and `unpaid` are named too (D452)
 
 ## D227 The way to 0.5.0 leaves a whole .env, and the reason stands last
 - Date: 2026-12-25
@@ -4356,4 +4357,5 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   | 50% | 77.1% | stops too; with `--last ''` the swap warns and is taken back, and the commands that the round prints take the new bundle |
 
   In the week in which these orders are paid, each of the three rounds goes through and says nothing of them
+- **The other ways in:** README.md and tools/bundle/README.md say to leave unpaid orders out of any export, and README.md and docs/SHOPS.md to send a purchase once it is paid, with the order's own time. The split's note of D226 names `pending payment`, `on hold` and `unpaid`, and WooCommerce's `wc-pending`, `on-hold` and `wc-on-hold`. It reads every column that has no other use, so `pending` alone is left out: a paid order's delivery is pending too, as in Shopify's `Fulfillment Status` (https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders). A paid order that a shop holds back can say `on hold`, and the note then names it for nothing. WooCommerce's orders with cash on delivery count as before
 - Left out: an option that counts unpaid orders. A shop that set it would not see what its lists tell

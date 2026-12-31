@@ -59,7 +59,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 `"own":true` marks items the customer bought before. Send `"own":"auto"` if your customers buy the same things again. Without `own`, items bought in the last year are left out ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days.
 
 - **`--timezone`** names the zone of the times in `orders.csv`: UTC for the made-up shop, yours as `Europe/Berlin`. With a wrong one a purchase that you also send as it happens counts twice. Drop it if the times carry a zone.
-- **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. Leave out refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
+- **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. Leave out unpaid, refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all. With a column `categories` a page can ask for [one category](docs/RUNNING.md#category-pages).
 - **A small shop** starts with a simple list: what a customer bought most often, ties by current sales, then best sellers. In 1,399 shops of 200 to 3,200 customers, cut from two marketplaces, `"own":"auto"` was never better than it for certain, however many customers had bought an item again ([record](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28)). A shop can build from 500 to 1,000 orders on, and then [count on its own orders](tools/bundle/README.md#which-bundle-to-serve) whether recserve's new items beat the best sellers.
 - **The build** takes under a minute and 1 GB RAM for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
@@ -67,14 +67,14 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 
 ### Events and items out of stock
 
-Send each purchase and what ran out, and the next answer follows:
+Send each purchase once it is paid, and what ran out, and the next answer follows:
 
 ```bash
 curl -s localhost:8080/v1/events -d '{"events":[{"user_id":"1042","item_id":"sku-07","ts":'$(date +%s000)',"kind":"purchase"}]}'
 curl -s localhost:8081/v1/admin/out-of-stock -d '{"items":["sku-03","sku-24"]}'    # the whole list, in place of the last one
 ```
 
-Send the time as the export will hold it, to the same precision, or the purchase counts twice.
+Send the order's own time, as the export will hold it, to the same precision, or the purchase counts twice.
 
 ### The next export
 

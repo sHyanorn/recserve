@@ -77,8 +77,10 @@ NAMES = {
     "quantity": ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units"],
 }
 # What a cell says of an order that its customer did not keep, in shopify.py's words and those of other shops: refunded in part is not among them (D226).
+# Or that nobody has paid: pending alone is not among them, as a paid order's delivery is pending too (D452).
 UNDONE = {pre + word for pre in ("", "wc-", "order ", "fully ", "fully_")
-          for word in ("refunded", "voided", "expired", "cancelled", "canceled", "failed", "test")} | {"test order"}
+          for word in ("refunded", "voided", "expired", "cancelled", "canceled", "failed", "test",
+                       "pending payment", "on hold", "on-hold", "unpaid")} | {"test order", "wc-pending"}
 # The columns that hold an item's name; one called name alone may hold a customer's or an order's in the export, and only the list's is taken (D302).
 TITLES = {"description", "title", "itemname", "itemtitle", "itemdescription", "productname", "producttitle", "productdescription"}
 # A column with fewer customers than FEW, each with OFTEN orders on the mean or more, or one with over half of the rows, may be a country's or a till's (D303).
@@ -752,8 +754,8 @@ def main(argv):
                   f"split again; if {head[quantity]!r} is not the quantity, name its column with --quantity-column, QUANTITY_COLUMN of make split")
     for i, words in undone.items():
         print(f"note: {words.total()} rows were taken as purchases, though {head[i]!r}, a column that the split does not read, has "
-              f"{', '.join(f'{word!r} ({n})' for word, n in words.most_common(3))}: leave out orders refunded, voided, expired, cancelled or failed and test "
-              "orders in the shop's admin, with all their lines, and export and split again")
+              f"{', '.join(f'{word!r} ({n})' for word, n in words.most_common(3))}: leave out orders not paid yet, refunded, voided, expired, cancelled or "
+              "failed and test orders in the shop's admin, with all their lines, and export and split again")
     if for_sale is None:
         print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")
     else:
