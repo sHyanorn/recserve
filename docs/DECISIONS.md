@@ -3961,6 +3961,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. A product is shown if WooCommerce says `is_visible()` and `is_in_stock()`. The row has as many as the shop's own (`wc_get_default_products_per_row`). With fewer there is no shelf
   3. WooCommerce's template `single-product/up-sells.php` shows them, so a theme that has its own is followed, and the heading is in the shop's language
   4. The gateway has one second. WordPress takes no less with cURL (`max($options['timeout'], 1)` in `wp-includes/Requests/src/Transport/Curl.php` of [7.2](https://downloads.wordpress.org/release/wordpress-7.2.zip)). The page does not wait for it, but a PHP process does
+     - **After a request that waited in vain nobody asks for 30 seconds,** 2026-12-31. A gateway that hangs took one process for a second for each shelf, and with 6 processes and 18 visitors at a time the shop's other pages waited too. The answer that says so stands in a transient, so a manager still reads why. Tried so on WordPress 7.2 with the gateway's container paused: a request for a shelf took 2.31 s before and takes 0.71 s now, where it takes 0.63 s with a gateway that answers. The shelf was back 25 s after the gateway
+     - Only a request that took 0.9 s or more counts. A gateway that starts again refuses at once, and that costs nothing
+     - Orders are sent all the same: one that was paid within the 30 seconds was in the gateway's next answer
   5. A manager of the shop sees in the place why there is no shelf. Everybody else sees nothing
 
 ## D315 The plugin sends an order once it is paid, and CI only reads its syntax

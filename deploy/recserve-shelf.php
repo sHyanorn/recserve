@@ -65,9 +65,17 @@ add_filter('the_content', function ($html) {
 add_action('wc_ajax_recserve_shelf', function () {
 	// The address of the last order that the shop has completed. Anybody can write another person's into their account or a new order.
 	$orders = is_user_logged_in() ? wc_get_orders(['customer_id' => get_current_user_id(), 'status' => 'completed', 'limit' => 1]) : [];
-	// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
-	$got = recserve_post('/v1/recommend', ['user_id' => ($orders ? recserve_customer($orders[0]) : '') ?: 'visitor', 'k' => 20]
-		+ array_filter(['category' => filter_input(INPUT_POST, 'category')])); // false if somebody sends a list
+	// A gateway that hangs would hold one process of PHP for a second for each shelf. After one that waited in vain nobody asks for 30 seconds. Orders are sent all the same.
+	$got = get_transient('recserve_waited');
+	if (!$got) {
+		$asked = microtime(true);
+		// More than a row, since some may be hidden or sold out, and without own: what the customer bought would come first and fill the row.
+		$got = recserve_post('/v1/recommend', ['user_id' => ($orders ? recserve_customer($orders[0]) : '') ?: 'visitor', 'k' => 20]
+			+ array_filter(['category' => filter_input(INPUT_POST, 'category')])); // false if somebody sends a list
+		if (isset($got['error']) && microtime(true) - $asked > 0.9) {
+			set_transient('recserve_waited', $got, 30);
+		}
+	}
 	$products = array_filter(array_map('wc_get_product', array_column($got['items'] ?? [], 'id')), fn($p) => $p && $p->is_visible() && $p->is_in_stock());
 	$row = wc_get_default_products_per_row();
 	if (count($products) >= $row) {
