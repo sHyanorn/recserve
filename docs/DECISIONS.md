@@ -4610,3 +4610,29 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   3. X5's remainders 15 to 19, Diginetica and YOOCHOOSE are not needed
 - **What stops it:** no way is left after the choice; or names as codes say nothing at `uci`; or a line of the check fails. In each case D363 stands, and the table says which
 - **Known limits.** A shop with fewer than 500 requests that teach has a linear ranker, and with fewer than 10 fixed weights, in which the column has none. So the smallest shops can gain by candidates alone. 0.7.0 does not have the limit on items that few have bought yet, so a way that is taken is measured once more on the version that has it. For sale is what sells within 91 days, by D361's rule, so items that never sell are too few
+
+## D365 The column alone goes to the check: 2.2% more right items, and next to none of them new
+- Date: 2026-12-31
+- State: a choice by D364's rule. Nothing is built, and nothing of the check but its shape was read when this was written. The tables are `bench-results/new-items/room-choice.md` and `room-time.md`
+- **Taken: the column alone, over the candidates of 0.7.0.** It holds every line of the rule
+
+  | Line | | asked for |
+  |---|---|---|
+  | the mean of five shops | +2.2% (+1.6% to +2.9%) | 2%, the interval above 0 |
+  | `uci` | +4.8% (+3.5% to +6.1%) | 2% |
+  | over the strongest simple method, the mean of five | +27.0% (+24.5% to +29.6%) | above 0 |
+  | 24 small shops together | +17.9% (+15.3% to +20.5%) | no loss of 1% for certain |
+  | a loss of 1% for certain, in 24 groups | nowhere | nowhere |
+  | the request's p50 over 0.7.0's, at three shops | -1% to +13% | 15% at most |
+
+- **The gain is just what was asked for.** `uci` and `electronics` (+4.7%) carry the mean. `cosmetics` has +1.1% and X5 +1.5%, where D363's column lost 5.1% and 7.0%. `jewelry` has -0.8% (-3.4% to +1.9%), which can be a loss or a gain
+- **It shows better lists and hardly any new items.** Of 100 requests at `uci` 0.41 find an item that nobody had bought, and 0.37 do so by the items in the bundle alone. It is under 0.1 at `electronics` and `cosmetics` and none at X5 and `jewelry`. The rest of the gain is in items that others had bought, which the ranker orders better when it knows their words
+- **The two ways with more candidates are too slow.** The whole request's p50 is 23% to 33% above 0.7.0's at every one of the three shops, 0.6 to 0.8 ms. Room for all also breaks both limits of the ranking step at `cosmetics` and X5. They find more new items, 2.0 for 100 requests at `uci`. The choice does not hang on their time: by the mean of five they gain 3.0%, and the column alone has three quarters of that, by a hair
+- **Way 4 was not asked**, since the way taken loses nowhere for certain
+- **Apart from the rule**
+  1. `pakistan`: +11.2% (+9.6% to +12.7%), of which 7.6% come by the items in the bundle alone. Amazon's nine: +0.0% to +31.1%
+  2. The small shops are cut from `uci`, the shop with names. What they gain says little of a small shop without names
+  3. Where the history holds an item that at most two others had bought, the gain is not larger for certain: +1.1% (-4.4% to +7.0%) at `uci` against +5.1% where all had more than five other buyers, +6.9% (+2.1% to +12.2%) at `electronics` against +4.3%, and +2.0% against +1.7% at X5. So nothing here says that likeness makes up for a limit on such items
+- **Known before the table:** the right items of the ways at one week of `uci` and two of small shops, seen while the program was tried, and the sums of the best sellers at eight weeks of three shops, seen while their count was made faster (74101f7). The rule was written before both
+- The clock ran at 61c35e1 with one line changed: the directory for X5 has no comma in its name, which the command that builds refuses. One machine answered one request at a time, so a p50 near its limit, as at `cosmetics`, may fall on the other side elsewhere
+- **Next:** `uci` with its names as codes. If half of the gain is kept, the check is asked of the column alone, once
