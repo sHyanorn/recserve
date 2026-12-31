@@ -4628,3 +4628,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - After the way back a round without an export reads from the last export's end again and gives the same bundle as if there had been no way back
   - The gateway of 0.6.0 serves the bundle of 0.7.0, and that of 0.5.0 refuses it with D328's words
 - `scripts/readme-images.sh` and `scripts/shops-images.sh` run the section's commands in CI, both versions on this tree's images
+
+## D359 The round says when a small shop's ranker changes its teachers
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Problem: from 10 customers who can teach it the ranker learns from the shop, and below that it has the weights of other small shops (D349). A made-up shop with 165 customers went from 8 to 11, on to 14 and back to 6 within three weeks. Between two weeks below 10, seven to nine of ten items stayed. In the week that crossed the border 2.3 did, and on the way back 0.6 ([record](../bench-results/weekly/whole.md#a-shop-that-crosses-the-border)). The report shows three such lists before and now, and an owner takes them for a fault. The share beside them is counted in another way on each side, too
+- Decision: one line in the report of that week, with both numbers. In the other weeks there is none
+- Not done: a border that a shop has to pass by more than one customer. By 0.6.0, which had no such border, 0.7 to 3.3 of ten items stayed in every one of these weeks, so the lists above 10 are as restless as they were, and those below it are calmer
