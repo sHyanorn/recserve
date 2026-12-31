@@ -290,13 +290,19 @@ def half(state, end, ts):
     return ts if (b - a) * sh.W >= (a - lo) * (ts - end) / 2 else min(end, ts)
 
 
-FROM = {"0.7.0": lambda state, end, ts: ts, "five since": five_since, "newest": newest, "fifth last": fifth_last, "half": half}  # the moment from which the 14 days count back
+def half_full(state, end, ts):
+    """From ts if the 14 days before it hold at least half as many lines as the export's last 14 days, else from its end."""
+    a, b, c, d = np.searchsorted(state.ev_ts, [end - sh.W, end, ts - sh.W, ts])
+    return ts if (d - c) * 2 >= b - a else min(end, ts)
+
+
+FROM = {"0.7.0": lambda state, end, ts: ts, "five since": five_since, "newest": newest, "fifth last": fifth_last, "half": half, "half full": half_full}  # the moment from which the 14 days count back
 SHARES = .05, .2  # of the orders since the export, which a till beside the web shop sends
-TESTED = 3, 7, 14, 21  # the ages at which somebody has placed one test order
+TESTED = 3, 7, 14, 21  # the ages at which a few orders are known, or a part of them
 
 
 def rules_(b, shop, sent, m, past):
-    """The ways to read the live state where nothing was sent, then the rules for where the 14 days begin with one test order, with a part of the orders and with all."""
+    """The ways to read the live state where nothing was sent, then the rules for where the 14 days begin with nothing sent, with all, with a few orders and with a part of them."""
     ts, end = m.ts, min(b.end + 1, m.ts)
     unsent, early, first = Live(b, b.state, ts), Live(b, b.state, ts, end), np.minimum(b.state.first_ts, end)
     out = {"best sellers alone": asked(b, m, unsent.but(best=early.best), past[0])}
@@ -313,20 +319,25 @@ def rules_(b, shop, sent, m, past):
                 known[since] = asked(b, m, Live(b, state, ts, since), history)
             out[f"{what}, {rule}"] = known[since]
             out[f"{what}, {rule}, from"] = [(ts - since) / DAY]
+    by("nothing sent", b.state, past[0])
     by("sent", sent, past[1])
     new = [r for r in shop.every if shop.end <= r[2] < ts]
     if (ts - shop.end) // DAY in TESTED:
         by("one test order", rules.State(shop.known + [("a test order", b.raw[b.popular[0]], ts - DAY // 24)], b.ix), past[0])
-        for share in SHARES:
-            sends = [r for r in new if np.random.default_rng([r[2] % (1 << 32), len(r[0]), *r[0].encode()]).random() < share]  # the lines of an order together
-            by(f"{share:.0%} sent", rules.State(shop.known + sends, b.ix), histories([r for r in shop.whole if r[2] < shop.end] + sends, b.ix, set(m.users)))
+        last = set(sorted({(t, u) for u, _, t in new})[-10:])
+        few = {"ten orders": [r for r in new if (r[2], r[0]) in last], "the last day sent": [r for r in new if r[2] >= ts - DAY]}
+        for share in SHARES:  # the lines of an order together
+            few[f"{share:.0%} sent"] = [r for r in new if np.random.default_rng([r[2] % (1 << 32), len(r[0]), *r[0].encode()]).random() < share]
+        for what, sends in few.items():
+            by(what, rules.State(shop.known + sends, b.ix), histories([r for r in shop.whole if r[2] < shop.end] + sends, b.ix, set(m.users)))
     return out
 
 
 def days(b, _, sent, m, past):
     unsent, full = Live(b, b.state, m.ts), Live(b, sent, m.ts)
-    return {"nothing sent": asked(b, m, unsent, past[0]), "window": asked(b, m, Live(b, b.state, m.ts, b.end + 1), past[0]), "sent": asked(b, m, full, past[1]),
-            "best sellers of the day": sellers(b, m, full.best, past[1])}
+    out = {"nothing sent": asked(b, m, unsent, past[0]), "window": asked(b, m, Live(b, b.state, m.ts, b.end + 1), past[0])}
+    return out | {"nothing sent, half full": out["nothing sent" if half_full(b.state, b.end + 1, m.ts) == m.ts else "window"], "sent": asked(b, m, full, past[1]),
+                  "best sellers of the day": sellers(b, m, full.best, past[1])}
 
 
 STEPS = {"lose": lose, "rules": rules_, "days": days}
@@ -460,7 +471,8 @@ def lose_table(work):
 
 WAYS = "window", "window, age", "window, weights", "window, age, weights"
 BESIDE = "age", "weights", "age, weights", "best sellers alone", "list where empty"
-SENDS = {"sent": (1, 3, 5, 7), "one test order": (3, 7), "one test order, 14 days": (14,), "5% sent": TESTED, "20% sent": TESTED}
+SENDS = {"nothing sent": (1, 3, 5, 7), "nothing sent, 14 days": (14,), "sent": (1, 3, 5, 7),
+         **{f"{what}{late}": ages for what in ("one test order", "ten orders", "the last day sent") for late, ages in (("", (3, 7)), (", 14 days", (14,)))}, "5% sent": TESTED, "20% sent": TESTED}
 DECIDES = 1, 3, 5, 7, 14, 21  # the ages by which one of WAYS is taken
 
 
@@ -471,7 +483,7 @@ def over(k, a, b, what, ages):
 def changes(kinds, names, base, what, ages, label="shop"):
     """A table of the change of each system to that of 0.7.0 at each kind of shop, and the mean of the kinds."""
     x = {name: [over(k, n, base, what, ages) for n in names] for name, k in kinds.items()}
-    return lines_of([label, *(n.rpartition("sent, ")[2] for n in names)], [[name, *map(change, row)] for name, row in x.items()] + [["the mean of these", *(change(np.mean(c, 0)) for c in zip(*x.values()))]])
+    return lines_of([label, *(n.rpartition(", ")[2] if n.rpartition(", ")[2] in FROM else n for n in names)], [[name, *map(change, row)] for name, row in x.items()] + [["the mean of these", *(change(np.mean(c, 0)) for c in zip(*x.values()))]])
 
 
 def rules_table(work):
@@ -498,7 +510,7 @@ def rules_table(work):
     for name in KINDS:
         files = [np.load(f) for f in files_of(work, "rules", name)]
         mean = lambda s, ages: np.mean([d[f"{a}/{s}, from"][0] for d in files for a in ages if f"{a}/{s}, from" in d.files])
-        rows += [[f"{name}, {who}", *(f"{mean(f'{who}, {rule}', ages):.2f}" for rule in list(FROM)[1:])] for who, ages in (("sent", AGES), *((w, TESTED) for w in ("one test order", "5% sent", "20% sent")))]
+        rows += [[f"{name}, {who}", *(f"{mean(f'{who}, {rule}', ages):.2f}" for rule in list(FROM)[1:])] for who, ages in (("sent", AGES), *((w, TESTED) for w in ("one test order", "ten orders", "the last day sent", "5% sent", "20% sent")))]
     return text + lines_of(["shop", *list(FROM)[1:]], rows)
 
 
@@ -510,11 +522,11 @@ def days_table(work):
         for name in KINDS:
             rows = []
             for day in range(15):
-                far = lambda system: (of["days"] if day in BETWEEN else of["rules" if system == "window" else "lose"])[name].right(system, what if system != "best sellers of the day" else int(what != NEW), (day,))
-                best, lists = far("best sellers of the day"), {s: far(s) for s in ("nothing sent", "window", "sent")}
+                far = lambda system: (of["days"] if day in BETWEEN else of["rules" if system in ("window", "nothing sent, half full") else "lose"])[name].right(system, what if system != "best sellers of the day" else int(what != NEW), (day,))
+                best, lists = far("best sellers of the day"), {s: far(s) for s in ("nothing sent", "window", "nothing sent, half full", "sent")}
                 less = lambda x: "{:+.2f} ({:+.2f} to {:+.2f})".format((d := x - best)[0], *np.percentile(d[1:], [2.5, 97.5]))
                 rows.append([str(day), f"{best[0]:.2f}", *(f"{x[0]:.2f}" for x in lists.values()), less(lists["nothing sent"]), less(lists["window"])])
-            text += [f"### {name}", "", *lines_of(["days since the export", "best sellers of the day", "nothing sent", "window", "sent", "nothing sent less the best sellers", "window less the best sellers"], rows)]
+            text += [f"### {name}", "", *lines_of(["days since the export", "best sellers of the day", "nothing sent", "window", "by half full", "sent", "nothing sent less the best sellers", "window less the best sellers"], rows)]
     return text
 
 

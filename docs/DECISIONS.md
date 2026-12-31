@@ -5469,3 +5469,24 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - **What chooses and what judges.** The earlier half of each kind's bundles chooses among the four with `window`: Online Retail II's first 8, the electronics shop's first 5, the cosmetics shop's and Ta-Feng's first 2, and the small shops of the seeds 12 to 21. It does so by the ages 1, 3, 5, 7, 14 and 21, as above. The later half judges the way chosen and the rule by points 1 to 5, and against `list where empty`. All together is reported beside it. The weeks of two bundles 7 days apart overlap, so at the cosmetics shop and at Ta-Feng the halves share some weeks at other ages. No half is new evidence for this product, since other questions have read them all
   - **The days between,** 2, 4, 6, 8, 9, 11, 12 and 13, are counted for the gateway of 0.7.0 and for `window`. From them comes the day to tell an owner: the first on which a gateway without purchases finds fewer new ones than the best sellers of the day, there and on each later day up to 14. It is told by shop with its interval, and judges nothing
   - `between.py` now has SHA-256 1518e5064fe9722ab1ad40386fdbacc403023486077f0d3270b21592589df2b1. `lose` counts what it counted before
+- **Amended a second time 2026-12-31, still before any way was counted,** after the reader's figures by the day and a case that they tried
+  - **Known now too,** four products, new ones, right of 100 shown in the week from that day on, asked as of the day / as of the export / the four products that the most customers bought in the 14 days before
+
+    | days since the export | Online Retail II, exports of 2011-10-28, 11-04 and 11-11 | electronics, exports of 2020-10-24 and 10-31 |
+    |---:|---:|---:|
+    | 0 | 10.938 / 10.938 / 5.859 | 1.026 / 1.026 / 0.628 |
+    | 2 | 11.198 / 10.854 / 5.771 | 0.802 / 0.835 / 0.513 |
+    | 4 | 10.704 / 10.794 / 6.663 | 0.681 / 0.763 / 0.503 |
+    | 6 | 9.956 / 9.682 / 6.472 | 0.638 / 0.716 / 0.442 |
+    | 8 | 9.794 / 9.117 / 5.531 | 0.625 / 0.669 / 0.413 |
+    | 10 | 9.955 / 9.058 / 6.073 | 0.520 / 0.559 / 0.378 |
+    | 11 | 9.852 / 8.820 / 6.551 | 0.548 / 0.574 / 0.462 |
+    | 12 | 8.529 / 8.789 / 5.986 | 0.530 / 0.564 / 0.500 |
+    | 13 | 7.456 / 8.584 / 5.780 | 0.496 / 0.575 / 0.459 |
+    | 14 | 4.507 / 8.146 / 4.915 | 0.445 / 0.521 / 0.476 |
+
+    So the loss is large before the 14 days are empty. With one order after an export 14 days old Online Retail II has 4.61, with ten orders 4.51, and with the purchases of the last whole day 8.31
+  - **One more rule** for where the 14 days begin, `half full`: at the export's last order as long as the 14 days before the request hold fewer than half as many lines as the export's last 14 days, else before the request. It was thought of after these figures. A shop that sends has most of them from the export itself just after a round, so the rule moves little there
+  - **Point 4 is now three cases,** each asked 3, 7, 14 and 21 days after the export: one test order, the last ten orders that the shop had, and all of the last 24 hours. In each 1, by the ages 3 and 7, and 2 have to hold. `five since` is expected to fail the second and the third
+  - **Between two rules that break nothing** the one is taken that gains more with nothing sent, over the ages 1, 3, 5 and 7, as the mean over the kinds and both measures, if that is so for certain. If it is not, it is `half full`
+  - `between.py` now has SHA-256 5467034d0d103eebde2461464fa174c732b70ed81b514ebad38bc7f20bc381c4
