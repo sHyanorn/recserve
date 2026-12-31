@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/sHyanorn/recserve/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/sHyanorn/recserve/actions/workflows/ci.yml?query=branch%3Amain)
 
-recserve recommends items to your shop's customers. It learns from your own orders, on your own machine. You build the model files, a **bundle**, from an export. The gateway serves them over HTTP: send a customer's ID, get items back.
+recserve recommends items to your shop's customers. It learns from your own orders, on your own machine. You build model files, a **bundle**, from an export. The gateway serves them over HTTP: send a customer's ID, get items.
 
 **Is it for your shop?** You need a linux/amd64 machine with Docker, and somebody who works in a terminal.
 
@@ -13,7 +13,9 @@ recserve recommends items to your shop's customers. It learns from your own orde
 | another that logs its orders | Go by [Your own data](#your-own-data) |
 | under 500 to 1,000 orders in all | Wait, and show your best sellers |
 
-**Each week you run one command,** with new exports of orders and products: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin`. If the shop sends its purchases, [three weeks of four](#in-production) need no export.
+**If you mail your customers,** [one file](docs/SHOPS.md#lists-in-your-e-mails) for your e-mail tool holds a list for each.
+
+**Each week you run one command,** with new exports: `bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Europe/Berlin`. If the shop sends its purchases, [three weeks of four](#in-production) need no export.
 
 **Take [Gorse](https://github.com/gorse-io/gorse) instead** for a system that trains itself, reads items' texts and images, and has a dashboard.
 
@@ -25,7 +27,7 @@ recserve recommends items to your shop's customers. It learns from your own orde
 
 ## What it finds
 
-Offline, on orders that nobody here had read, but for the grocery's:
+Offline, on orders nobody here had read, but for the grocery's:
 
 | Of 100 items shown, bought | recserve | best simple method | over it, 95% interval | best sellers |
 |---|---:|---|---|---:|
@@ -48,7 +50,7 @@ The weighed [BM25](https://github.com/benfred/implicit) has [recent purchases an
 
 ## Your own data
 
-You need a directory that others can read (`chmod 755 .`), with `orders.csv` and `for-sale.csv`. Python 3.11+ writes those of a made-up shop: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/tools/bundle/sample_orders.py && python3 sample_orders.py .`
+You need a directory that others can read (`chmod 755 .`), with `orders.csv` and `for-sale.csv`. Python 3.11+ writes a made-up shop's: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/tools/bundle/sample_orders.py && python3 sample_orders.py .`
 
 ```bash
 docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split orders.csv day1 --for-sale for-sale.csv --timezone UTC
@@ -60,7 +62,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10,"own":"auto"}' 
 curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'                 # a stranger
 ```
 
-`<version>` is the build's last line. The gateway answers once `docker logs recserve` says `serving`. Customer 2000 of the made-up shop gets, with other scores:
+`<version>` is the build's last line. The gateway answers once `docker logs recserve` says `serving`. Customer 2000 gets, with other scores:
 
 ```json
 {"items":[{"id":"sku-03","score":-0.6330342702286345,"own":true}, …, {"id":"sku-19","score":-11.172929763793945}, …],
@@ -73,7 +75,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. An address as customer ID goes in small letters, here and in requests. Leave out unpaid, refunded, cancelled and test orders, [postage, manual entries and shared guest IDs](tools/bundle/README.md#from-one-csv).
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all. A column `categories` lets a page ask for [one](docs/RUNNING.md#category-pages).
 - **If your customers buy the same things again,** send `"own":"auto"`. If the build says that fewer than 50 of them did, make [two shelves](docs/RUNNING.md#items-to-buy-again): for new items ask without `own`, and to buy again send `"own":5` and show the items marked `"own":true`.
-- **The build** takes under a minute and 1 GB RAM for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
+- **The build** takes under a minute and 1 GB RAM for 380,000 rows. Copy its options and `Shop` unchanged ([why](docs/RUNNING.md#from-your-orders-to-answers)).
 
 ### Events and items out of stock
 
@@ -117,7 +119,7 @@ To go live, run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, K
 ## Limits
 
 - **Sales are not measured:** only an A/B test tells what customers would have bought anyway.
-- **An item without a purchase** is never recommended. Give new arrivals [a shelf of their own](docs/RUNNING.md#new-items).
+- **An item without a purchase** is never recommended. Give new arrivals [their own shelf](docs/RUNNING.md#new-items).
 - **A power cut** costs the last second or two of events: [send them again](docs/RUNNING.md#after-a-power-cut).
 - **No TLS**, and no authentication on the admin port, 8081, or the replicas: keep both inside your network, and the gateway behind a TLS proxy.
 

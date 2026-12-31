@@ -4,7 +4,7 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 
 1. Export and prepare the files: [Shopify](#shopify) or [WooCommerce](#woocommerce).
 2. [Build, serve and ask](#build-serve-and-ask).
-3. Put the shelf on the page: [Shopify](SHELF-SHOPIFY.md) or [WooCommerce](SHELF-WOOCOMMERCE.md).
+3. Put the shelf on the page: [Shopify](SHELF-SHOPIFY.md) or [WooCommerce](SHELF-WOOCOMMERCE.md). Or [send the lists by e-mail](#lists-in-your-e-mails), without a change to the shop's pages.
 4. **Each week** export both files again and run `bash week.sh`, or let cron run it ([how](#each-week)). A WooCommerce shop whose plugin sends the purchases needs a new export in [one week of four](#three-weeks-of-four-without-an-export) alone.
 
 **How many orders does it take?** About 1,000 in all, which a shop with 60 a week has after four months. The split counts and says so if they are too few: until then show your best sellers. A shop with 5,000 a week does the same steps, and its round takes [some minutes](RUNNING.md#large-catalogs).
@@ -233,6 +233,52 @@ Each week export both files again, put them in the place of the old ones, and ru
 - **If the list is right all the same,** as in a shop whose items sell out in days or that has deleted products, add `--whole-list` at the end of that line, and for Shopify to the line before it too.
 - **Install the updates of the machine's system** just before a round, and restart it: the gateway starts again by itself, but with the `compose.yaml` of this page it forgets the purchases that you sent since the last export. For a new version of recserve take [its commands](RUNNING.md#from-061-to-070), which do the round too.
 - **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not those that `.env`, `.env.before` and, after a [move from 0.5.0](RUNNING.md#from-050-to-070), `.env.0.5.0` name.
+
+## Lists in your e-mails
+
+**One command writes a file for your e-mail tool:** a row for each of your subscribers, with four products chosen for them, by name, link and picture. Nothing in the shop's pages changes, and the gateway needs to run only while the file is made.
+
+**You do not need it if your shop is connected to Mailchimp or Klaviyo.** Both recommend by each customer's own purchases themselves ([Mailchimp](https://mailchimp.com/help/about-product-recommendations/), [Klaviyo](https://help.klaviyo.com/hc/en-us/articles/115005082787)). The file is for a tool that does not, as MailPoet, for a shop that keeps its orders from the tool, and for Mailchimp with fewer than 500 orders in the last year, where it shows best sellers.
+
+1. Go by this page as far as [Build, serve and ask](#build-serve-and-ask). For WooCommerce choose a fifth column for the products, `Images`.
+2. Export from the e-mail tool the subscribers who may get e-mails, and them alone, and save the file as `contacts.csv`.
+3. Run this with your shop's address, and for WooCommerce with `wc-product-export.csv` in place of `products_export.csv`:
+
+   ```bash
+   chmod 600 contacts.csv
+   docker run --rm --network "container:$(docker compose ps -q gateway)" -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 mail contacts.csv products_export.csv https://example.com mail.csv
+   ```
+4. Import `mail.csv` as [below](#into-the-e-mail-tool), and send. `docker compose stop` ends the gateway if nothing else needs it, and `docker compose up -d` starts it before the next [round](#each-week).
+
+For a made-up shop the file begins so, with three more products behind the first in each row:
+
+```
+Email Address,REC_LIST,REC1_ID,REC1_NAME,REC1_LINK,REC1_IMG
+Jane2001@Example.com,own,thing-19,Thing 19,https://example.com/products/thing-19,https://cdn.example.net/thing-19.jpg
+newsletter2000@example.com,bestsellers,thing-06,Thing 06,https://example.com/products/thing-06,https://cdn.example.net/thing-06.jpg
+```
+
+- **`REC_LIST`** says whose list it is. `own` is made from what this customer bought. With `bestsellers` the four are the same for everybody: the subscriber has not ordered in the last year, or [too few others](RUNNING.md#what-a-list-tells-of-another-customer) bought the same. Give these e-mails a headline of their own. A row full of `none` is of somebody who has all but three of your products or more: leave them out.
+- **The command says** how many subscribers are customers, and how many products it passed over for want of a picture.
+- **Do not open the file in a spreadsheet:** it can run a name that begins with `=` as a formula, and it rounds long numbers.
+
+### Into the e-mail tool
+
+This is from the tools' own pages. **We have not tried it in any,** so send one e-mail to yourself first. The import changes the subscribers that the tool has and brings no new ones.
+
+- **Mailchimp:** Audience, `Add contacts`, `Import contacts`, `Upload a file`, and tick [`Update any existing contacts`](https://mailchimp.com/help/import-contacts-mailchimp/). Then make a field for each column, those with `IMG` as [image fields](https://mailchimp.com/help/use-merge-tags-to-send-personalized-files/). In the e-mail a field's merge tag stands for the picture, the name or the address of a link.
+- **Klaviyo:** Audience, `Lists & segments`, your list, `Manage list`, `Import contacts`. Make each column a property by [`Create New Field`](https://help.klaviyo.com/hc/en-us/articles/1260806293150), and choose `Only import the consent in my file`: `Apply bulk consent` can subscribe people who had left. A picture is an image block with [`Dynamic image`](https://help.klaviyo.com/hc/en-us/articles/4408810769307).
+- **MailPoet:** Subscribers, `Import`, [`Create new field`](https://kb.mailpoet.com/article/126-importing-subscribers-with-csv-files) for each column, and `Don't update` for the status of who is there. In the e-mail `[subscriber:cf_7]` stands for field 7, by the plugin's source (5.48.0) in the address of a link or a picture too.
+
+Mailchimp can also send [two versions](https://mailchimp.com/help/about-ab-tests/), one with these lists and one with your best sellers, and compare the clicks.
+
+### What the file tells
+
+- **It holds each address beside what its owner is likely to buy.** On the machine only you can read it. An agency that gets it learns something of every subscriber at once, and `bestsellers` says that somebody has not ordered, or bought what few others did.
+- **The lists leave your machine** with the import, and the e-mail tool keeps them.
+- **An e-mail cannot be taken back.** It goes on showing a product that you have taken off the list for sale, or that the customer has bought since. So leave out [what people keep to themselves](#products-that-people-keep-to-themselves) before the round.
+- **Somebody with two addresses** can be offered at one what they bought with the other.
+- **Afterwards delete** `contacts.csv`, `mail.csv` and the fields in the e-mail tool. A later e-mail would show the old lists.
 
 ## Three weeks of four without an export
 
