@@ -1,11 +1,11 @@
 """What an item page tells about one customer, and what the rule against it costs (docs/DECISIONS.md, D415).
 
-usage: pages_people.py attack WORK OUT                  (make bench-pages-people)
+usage: pages_people.py attack|rows WORK OUT             (make bench-pages-people)
        pages_people.py choice|confirm DATA WORK OUT     (make bench-pages-people STEP=choice|confirm)
 
 attack asks for every purchase in a shop, as somebody does who knows of this one, and counts how many of the K items shown the same customer
 bought too. It asks a second time where a part of the customers, this one among them, never ordered: the difference is what the page tells about
-them. choice and confirm count p@10 on pages.py's periods of these names, with bundles of their own in WORK. WORK is shops.py's and own.py's, and
+them. rows counts in the same shops how many items have a row at all. choice and confirm count p@10 on pages.py's periods of these names, with bundles of their own in WORK. WORK is shops.py's and own.py's, and
 gets the downloads. OUT must not exist.
 """
 
@@ -232,9 +232,35 @@ MORE = [("shown for an item that nobody named, of 10, bought by the customer", N
         *((f"these bought by the customer, {kind}", None, f"{kind} new hits", f"{kind} new") for kind in ("with", "without"))]
 
 
-def attack(work, out, jobs):
+def every_shop(work):
+    """The shops of attack and rows: a name, which their seeds share, and how to make it; those made up and those of public orders."""
     made = [(f"made up, {c:,} customers, {i:,} items, {tail}", made_up, c, i, tail, seed) for c, i in SIZES for tail in TAILS for seed in SEEDS]
-    orders = [(f"{name}, {n:,} orders", public, work, name, n, seed) for name, n in CUTS for seed in SEEDS] + [(YEAR, year, work)]
+    return made, [(f"{name}, {n:,} orders", public, work, name, n, seed) for name, n in CUTS for seed in SEEDS] + [(YEAR, year, work)]
+
+
+def with_row(args):
+    """A shop's name, how many items it sold and how many purchases that were, each customer's of an item once, and of both those with a row."""
+    name, make, *of = args
+    rows = make(*of)
+    ix = {i: n + 1 for n, i in enumerate(sorted({i for _, i, _ in rows}))}
+    has = build.similar_table(rows, ix)[:, 0] > 0
+    return name, np.array([len(ix), has.sum(), len({r[:2] for r in rows}), sum(has[ix[i]] for _, i in {r[:2] for r in rows})])
+
+
+def rows_of(work, out, jobs):
+    sums = defaultdict(lambda: np.zeros(4, np.int64))
+    made, orders = every_shop(work)
+    with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("fork")) as ex:
+        for name, got in ex.map(with_row, made + orders):
+            sums[name] += got
+    lines = ["# How many items have a row of their own", "", f"`pages_people.py rows`: of the items that a shop sold, those of which `similar.npy` has a row (D415), so that their page shows more than "
+             f"best sellers. Weighed by purchases, each customer's of an item once, it stands for the views of the pages. A shop is the sum of {len(SEEDS)} seeds, but for the year.", "",
+             "| shop | items sold | with a row | of the purchases, on such an item |", "|---|---:|---:|---:|"]
+    out.write_text("\n".join(lines + [f"| {name[0].upper() + name[1:]} | {a:,} | {b / a:.1%} | {d / c:.1%} |" for name, (a, b, c, d) in sums.items()]) + "\n")
+
+
+def attack(work, out, jobs):
+    made, orders = every_shop(work)
     sums = defaultdict(lambda: defaultdict(Counter))
     with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("fork")) as ex:
         for name, got in ex.map(shop, orders[::-1] + made[::-1]):  # the longest first
@@ -335,14 +361,17 @@ def use(data, work, out, step, jobs):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What an item page tells about one customer, and what the rule against it costs.")
     steps = p.add_subparsers(dest="step", required=True)
-    for step in ("attack", "choice", "confirm"):
+    for step in ("attack", "rows", "choice", "confirm"):
         a = steps.add_parser(step)
-        for name in ("work", "out") if step == "attack" else ("data", "work", "out"):
+        for name in ("work", "out") if step in ("attack", "rows") else ("data", "work", "out"):
             a.add_argument(name, type=lambda x: pathlib.Path(x).resolve())
         a.add_argument("--jobs", type=int, default=os.cpu_count())
     a = p.parse_args()
     if a.out.exists():
         sys.exit(f"{a.out} exists")
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    attack(a.work, a.out, a.jobs) if a.step == "attack" else use(a.data, a.work, a.out, a.step, a.jobs)
+    if a.step in ("attack", "rows"):
+        {"attack": attack, "rows": rows_of}[a.step](a.work, a.out, a.jobs)
+    else:
+        use(a.data, a.work, a.out, a.step, a.jobs)
     print(a.out.read_text(), end="")
