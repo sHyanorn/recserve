@@ -117,7 +117,7 @@ Leave them out of the list for sale, the first time and each week. Then the shel
   Then write `--for-sale for-sale.csv` in place of `--for-sale wc-product-export.csv`, in the split above and in `week.sh`.
   Compare the numbers that it says it left out with those in your shop. If one is not in the export, the line says so and writes no list, and the split stops. Take the number of a product that you have deleted out of the line. With several languages each translation has a number of its own, so write all of them in.
 - **Add each new product of this kind** yourself, on Shopify too. If you forget one, nothing says so.
-- **If your shop runs already,** change `week.sh`, export both files again and run it today. A [round without an export](#three-weeks-of-four-without-an-export) goes by the last list, so it changes nothing here. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
+- **If your shop runs already,** change `week.sh`, export both files again and run it today. A [round without an export](#three-weeks-of-four-without-an-export) goes by the last list, so it takes nothing off. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
 - **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
 - **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then. In the shelf for Shopify [delete the lines](SHELF-SHOPIFY.md#what-others-can-learn-of-a-customer) that send what a customer bought.
 - **Your other products** tell less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
@@ -158,7 +158,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 
 The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
 
-If the build says that fewer than 50 customers of your newest orders bought an item again, your shop is small, and [two shelves](RUNNING.md#items-to-buy-again) do better than this one list. The files for Shopify and WooCommerce show the first, products that are new to the customer. The second, what they buy again, takes a page of your own that asks with `"own":5`.
+If the build says that fewer than 50 customers of your newest orders bought an item again, your shop is small, and this list with both kinds of products is [no better than a simple one](RUNNING.md#items-to-buy-again). The shelf for Shopify and WooCommerce shows products that are new to the customer, and nothing of what they buy again. Put up that one.
 
 What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Give each the order's own time, to the second, in WooCommerce `$order->get_date_created()->getTimestamp() * 1000`: with 11:08:00 for 11:08:36 the next export counts it twice.
 
@@ -239,7 +239,10 @@ The gateway answers again once `docker compose logs gateway` says `serving` ([mo
 1. After a week run `bash week.sh` with new exports.
 2. In the three weeks after it run `bash weekly.sh`, and in the fourth `bash week.sh` with new exports again. The report of each round gives the date.
 
+**A new product** is recommended to nobody until a round gets a list that has it, however often it is bought. So a product that you [keep out](#products-that-people-keep-to-themselves) stays out. The list alone is enough, without the orders. So in a week in which you have added products or taken some off, export the products, which takes seconds, put the file in the place of the old one, and run this in place of `bash weekly.sh`. It is your `week.sh` without the orders, so your line with `awk` runs too:
+
+`bash <(sed 's/weekly.sh orders.csv/weekly.sh/' week.sh)`
+
 - **Look each week for a line with `warning:`** among the last ones of the mail or of `week.log`. `your shop usually has 274 a week` in it says that the shop may not have sent all of its orders. The new bundle is served all the same, and what is missing comes with a new export alone ([more](RUNNING.md#a-round-without-an-export)).
 - **An order that you change after it was paid** stays among the events as it was: with the products, the address and the date of that moment. A product added later is missing, and an order with another address or date is another one to recserve. The next export puts it right.
-- **A product that was not in the last export of the products** is recommended to nobody until the next one, however often it is bought. So a product that you [keep out](#products-that-people-keep-to-themselves) stays out. If you add many, export more often.
 - **If the shop's settings have an offset and you give a city,** or the other way round, the round stops, but only once 10 order lines are in the export since the clocks changed. With fewer the orders of an hour can be missing or count twice until the next export.

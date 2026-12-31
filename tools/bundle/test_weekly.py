@@ -254,6 +254,15 @@ def test_a_round_without_an_export(tmp_path):
     assert r.stdout.splitlines()[-2:] == note.splitlines() and not (tmp_path / f"{week}.csv").exists()
 
 
+def test_a_round_with_a_new_list_and_no_export(tmp_path):
+    """The split gets the list and the other options of the line in cron, and the end and the zone of the last export, whatever zone the line has."""
+    shop_that_sends(tmp_path)
+    r, calls = weekly(tmp_path, "--for-sale", "for-sale.csv", "--whole-list", "--timezone", "UTC")
+    assert r.returncode == 0 and steps(calls) == ALL, r.stderr
+    split = next(c for c in calls if " split " in c)
+    assert split.endswith(f" --last day1 --for-sale for-sale.csv --whole-list --timezone UTC --since {T} --timezone Australia/Melbourne") and " -purchases=" in " ".join(calls)
+
+
 def test_purchases_that_cannot_be_read(tmp_path):
     shop_that_sends(tmp_path)
     r, calls = weekly(tmp_path, FAIL="ingest")
@@ -413,7 +422,7 @@ def test_an_answer_without_the_history_is_asked_again(tmp_path, late, every, war
 
 
 def test_what_it_needs(tmp_path):
-    r, calls = weekly(tmp_path, "--for-sale", "for-sale.csv")
+    r, calls = weekly(tmp_path, "--whole-list", "--for-sale", "for-sale.csv")
     assert r.returncode == 1 and "usage: weekly.sh [CSV" in r.stderr and calls == []
     for there, says in (("day1/Shop.exported", "the Kafka of deploy/compose.yaml, and it does not run here"), ("compose.yaml", "day1/Shop.exported is missing")):
         (tmp_path / there).write_text("1\n")

@@ -1045,6 +1045,17 @@ def test_the_list_of_the_last_export_again(weeks, capsys):
         assert ("sale.csv is the file of the last export, letter for letter. If you have added or taken off items since" in capsys.readouterr().out) == says
 
 
+def test_a_list_that_somebody_forgot(weeks, capsys):
+    """After an export with a list one without it stops, since what the list left out would be back (D431). With --last '' it goes on, and after one without a list too."""
+    d, rows = weeks
+    split.main([written(d, "one", rows), str(d / "one"), "--for-sale", listed(d, range(75))])
+    with pytest.raises(SystemExit, match="what that list left out would be recommended to everybody. Name the new list with --for-sale FILE"):
+        split.main([written(d, "two", rows), str(d / "two"), "--last", str(d / "one")])
+    assert not (d / "two").exists()
+    split.main([str(d / "two.csv"), str(d / "two"), "--last", ""])
+    split.main([str(d / "two.csv"), str(d / "three"), "--last", str(d / "two")])
+
+
 def listed(d, items):
     """The path of a list of these items for sale."""
     (d / "sale.csv").write_text("item_id\n" + "".join(f"i{k}\n" for k in items))
@@ -1309,10 +1320,10 @@ def sent(d, rows, lag=2000):
     return str(d / "sent.csv")
 
 
-def from_events(d, name, last, rows, lag=2000):
+def from_events(d, name, last, rows, *options, lag=2000):
     """A round from the events of rows after that of last, both in d."""
     since, zone = (d / last / "Shop.exported").read_text().split()
-    split.main([sent(d, rows, lag), str(d / name), "--last", str(d / last), "--since", since, "--timezone", zone])
+    split.main([sent(d, rows, lag), str(d / name), "--last", str(d / last), "--since", since, "--timezone", zone, *options])
 
 
 @pytest.fixture
@@ -1359,6 +1370,35 @@ def test_rounds_from_events(tmp_path, clock, capsys):
     assert "3 rows are new, the newest of" in (said := capsys.readouterr().out) and "had no rows in the last export" not in said
     newest = [max(ts for _, _, ts in rows if ts < day(ago)) for ago in (7, 0)]
     assert [(tmp_path / name / "Shop.exported").read_text() for name in ("v2", "e2")] == [f"{ts} Australia/Melbourne\n" for ts in newest]
+
+
+def test_a_round_from_events_with_a_new_list(tmp_path, clock, capsys):
+    """It has the files of an export with that list, byte for byte: a new item is in, one taken off is out, and one that neither list has stays out. The rounds
+    after it go by this list. What both lists left out counts for the build, and a list that lacks a fifth of what sells stops the round (D430)."""
+    rows = [r for r in small_shop(10, days=120) if r[1] not in ("i78", "i79")] + [(f"c{n}", i, day(5) + n * 1000) for n in range(3) for i in ("i78", "i79")]
+    was, now, half = (tmp_path / f"{name}.csv" for name in ("was", "now", "half"))
+    was.write_text("item_id,name,categories\n" + "".join(f"i{k},Thing {k},Toys\n" for k in range(70)))
+    now.write_text("item_id,name,categories\n" + "".join(f"i{k},Thing {k},Books\n" for k in [*range(5), *range(6, 70), 79]))
+    half.write_text("item_id\n" + "".join(f"i{k}\n" for k in range(40)))
+    split.main([written(tmp_path, "e0", [r for r in rows if r[2] < day(7)]), str(tmp_path / "e0"), "--for-sale", str(was), "--timezone", "UTC"])
+    split.main([written(tmp_path, "e1", rows), str(tmp_path / "e1"), "--for-sale", str(now), "--timezone", "UTC"])
+    capsys.readouterr()
+    late = [r for r in rows if r[2] >= day(14)]
+    from_events(tmp_path, "v1", "e0", late, "--for-sale", str(now))
+    said = capsys.readouterr().out
+    from_events(tmp_path, "v2", "v1", late)
+    for name in ("v1", "v2"):
+        for part in ("train", "valid", "test"):
+            assert (tmp_path / f"{name}/Shop.{part}.csv.gz").read_bytes() == (tmp_path / f"e1/Shop.{part}.csv.gz").read_bytes()
+        assert (tmp_path / f"{name}/Shop.categories.json").read_text() == (tmp_path / "e1/Shop.categories.json").read_text()
+        assert (tmp_path / f"{name}/Shop.exported").read_text() == (tmp_path / "e0/Shop.exported").read_text()
+        assert "\ni79\tThing 79\n" in (tmp_path / f"{name}/Shop.names.tsv").read_text()
+    assert " items that this list for sale does not have, stay out until a new one" in said and "categories of the last export are not in" in said
+    before, after = (json.loads((tmp_path / f"{name}/Shop.left-out.json").read_text()) for name in ("e0", "v1"))
+    assert after["events"] == before["events"] + len({r for r in rows if r[1] == "i5" and r[2] < day(7)}) and after["items"] == before["items"] + 1 and "i5" not in after["listed"]
+    with pytest.raises(SystemExit, match="half.csv lacks .* items that sold in the last 30 days"):
+        from_events(tmp_path, "v3", "e0", late, "--for-sale", str(half))
+    assert not (tmp_path / "v3").exists()
 
 
 def test_an_order_paid_after_the_export(live):

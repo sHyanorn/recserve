@@ -7,6 +7,7 @@
 #
 #   weekly.sh CSV [OPTION...]    the options are split's, as --for-sale for-sale.csv
 #   weekly.sh                    no export: the last round's orders and the purchases that Kafka has since the last export (D320)
+#   weekly.sh --for-sale FILE    the same with a new list of the items for sale, or else that of the last export holds on (D430)
 #
 # It splits CSV into a new directory and checks that the orders of the last
 # export are in it again, builds, loads the files into the gateway at localhost,
@@ -40,7 +41,7 @@ day() { date -u -d "@$(($1 / 1000))" '+%F %T UTC'; }
 these() { echo "{\"files\":[\"${1//,/\",\"}\"]}"; }
 swap_to() { echo "curl -s localhost:8081/v1/admin/swap -d '{\"bundle\":\"$1\"}'"; }
 
-[[ ${1-csv} != -* ]] && [ -f .env ] || fail 'usage: weekly.sh [CSV [OPTION of split...]], beside a .env with BUNDLE=<the directory of the bundle served>'
+[[ ${1-csv} != -* || $1 = --for-sale ]] && [ -f .env ] || fail 'usage: weekly.sh [CSV] [--for-sale FILE] [OPTION of split...], beside a .env with BUNDLE=<the directory of the bundle served>'
 old=$(setting BUNDLE)
 [ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>"
 held=$(setting PRELOAD)
@@ -143,7 +144,7 @@ shown() { # CUSTOMER
 
 { echo > "$out"; } 2> /dev/null || fail "there is no room to write in ${TMPDIR:-/tmp}. Make some, as docs/RUNNING.md, When the disk is full, says"
 remove
-if [ $# = 0 ]; then
+if [ "${1---for-sale}" = --for-sale ]; then
   csv=$week.csv
   [ -f compose.yaml ] && [ "$(docker compose ps -q kafka 2> /dev/null)" ] ||
     fail "without an export the orders come from the Kafka of deploy/compose.yaml, and it does not run here. Name an export, as weekly.sh new-orders.csv"
@@ -152,7 +153,7 @@ if [ $# = 0 ]; then
   purchases() { exec docker compose --progress quiet run --rm --no-deps -T --name weekly-tool ingest -kafka-brokers=kafka:9092 "-purchases=$((since - 7 * 86400000))"; } # split looks at the week before too
   long purchases > "$csv" ||
     fail "the purchases cannot be read from Kafka, as said above. If it has deleted some, run one round with a new export, as weekly.sh new-orders.csv with its options"
-  set -- --since "$since" --timezone "$zone"
+  set -- "$@" --since "$since" --timezone "$zone"
 else
   csv=$1
   shift
