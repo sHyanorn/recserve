@@ -1,0 +1,11 @@
+const {chromium}=require('playwright');const {shelf,S}=require('./lib.js');const [,,mode,w,h]=process.argv;
+(async()=>{const b=await chromium.launch({executablePath:'/opt/pw-browsers/chromium',ignoreDefaultArgs:mode=='mem'?['--disable-back-forward-cache']:[]});
+const c=await b.newContext({ignoreHTTPSErrors:true,viewport:{width:+w,height:+h}});const p=await c.newPage();const u='http://127.0.0.1:19001';
+await p.addInitScript(()=>{window.Z=0;new PerformanceObserver(l=>l.getEntries().forEach(e=>{if(!e.hadRecentInput)Z+=e.value})).observe({type:'layout-shift',buffered:true});});
+await p.goto(u+'/login?as=jane2002@example.com');await p.goto(u+'/?above=1500&below='+(process.argv[5]||0));await shelf(p);await p.waitForTimeout(500);
+const pos=()=>p.evaluate(()=>{const r=document.querySelector('.recserve').getBoundingClientRect();return JSON.stringify({m:window.mark,scrollY:Math.round(scrollY),shelfTop:Math.round(r.top),hidden:document.querySelector('.recserve').hidden,vh:innerHeight,cls:+Z.toFixed(3)})});
+await p.evaluate(()=>{window.mark=1;document.querySelector('.recserve').scrollIntoView({block:'end'})});await p.waitForTimeout(200);
+console.log(mode,w,'before click',await pos());
+await p.locator('.recserve-row a:visible').first().click({timeout:5000,noWaitAfter:true});await p.waitForURL(/products/);await p.waitForTimeout(700);
+await p.goBack({waitUntil:'commit'});await p.waitForTimeout(60);console.log('  back at once',await pos());await p.waitForTimeout(1500);console.log('  back later  ',await pos());await p.screenshot({path:`${S}/shots/back-${mode}-${w}.png`});
+await b.close();})();

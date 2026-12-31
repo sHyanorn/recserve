@@ -1,0 +1,7 @@
+const {open,S}=require('./lib.js');const [,,name,port,who,w,h]=process.argv;
+(async()=>{const {b,c}=await open({w:+w,h:+h});const p=await c.newPage();const u='http://127.0.0.1:'+port;if(who!='-')await p.goto(u+'/login?as='+who);
+const cd=await c.newCDPSession(p);await cd.send('Network.enable');await cd.send('Network.emulateNetworkConditions',{offline:false,latency:150,downloadThroughput:5e5,uploadThroughput:2e5});
+await p.addInitScript(()=>{window.S=[];window.T=[];new PerformanceObserver(l=>l.getEntries().forEach(e=>S.push([Math.round(e.startTime),+e.value.toFixed(4)]))).observe({type:'layout-shift',buffered:true});
+ const f=()=>{const x=document.querySelector('.recserve');const foot=document.querySelector('#foot');if(x&&foot){const k=[x.hidden,Math.round(foot.getBoundingClientRect().y),document.querySelector('.recserve-row ul')?.getBoundingClientRect().height|0].join();if(k!==window.L){window.L=k;T.push([Math.round(performance.now()),k])}}requestAnimationFrame(f)};requestAnimationFrame(f)});
+const t=Date.now();p.goto(u+'/').catch(()=>{});for(let i=1;i<=6;i++){await new Promise(r=>setTimeout(r,Math.max(0,t+i*350-Date.now())));await p.screenshot({path:`${S}/shots/j-${name}-${i}.png`}).catch(()=>{});}
+await p.waitForTimeout(800);console.log(name,'shifts [ms, score]',JSON.stringify(await p.evaluate(()=>S)),'\n  hidden, y of foot, height of row:',JSON.stringify(await p.evaluate(()=>T)));await b.close();})();
