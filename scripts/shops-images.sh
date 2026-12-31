@@ -8,15 +8,16 @@
 # answers, and nobody but its owner may read it. After the page's week.sh and a docker restart the gateway must serve the
 # bundle that .env names, and know customer 1043, who is new in the second export.
 # For Shopify that is with the compose.yaml of docs/SHELF-SHOPIFY.md, whose Caddy, here for
-# localhost and with a certificate of its own, must give a browser the shelf before
-# the round and after it, for purchases signed with that page's key and no others,
-# and nothing else of the gateway.
+# localhost at port 8443, since 443 is taken on some of GitHub's machines, and with a
+# certificate of its own, must give a browser the shelf before the round and after it,
+# for purchases signed with that page's key and no others, and nothing else of the
+# gateway.
 # Then the shop deletes 8 of its 31 products: week.sh stops, and goes through with
 # --whole-list on its two lines, and takes the compose.yaml with Kafka and Valkey,
 # with which it must serve the bundle that it had. Last, both shops start on the
 # public images of 0.5.0 and of 0.6.0 by the page of each, move to these, as 0.7.0,
 # by docs/RUNNING.md, with the week.sh that they had for the round, and go back.
-# Nothing else may use compose's ports, 80 or 443.
+# Nothing else may use compose's ports or 8443.
 # usage: scripts/shops-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/shops-images.sh TAG}
@@ -63,7 +64,7 @@ knows_1043() { curl -fs localhost:8080/v1/recommend -d "{\"user_id\":\"$(printf 
 shelf() { # WHEN: a browser gets twenty handles, chosen by what was bought if that is signed, and none of the gateway's other routes
   bought=" thing-07:$(date +%s)"
   signature=$(printf %s "$bought" | openssl dgst -sha256 -hmac "$(sudo cat shelf.key)" -r | cut -c1-64)
-  ask() { curl -fsk --retry 60 --retry-delay 1 --retry-all-errors https://localhost/v1/shelf -d "$1"; }
+  ask() { curl -fsk --retry 60 --retry-delay 1 --retry-all-errors https://localhost:8443/v1/shelf -d "$1"; }
   nobodys=$(ask '{}')
   signed=$(ask "{\"bought\":\"$bought\",\"signature\":\"$signature\"}")
   jq -e '(.items | length) == 20 and all(.items[]; startswith("thing-") and . != "thing-07") and (keys == ["items"])' <<< "$signed" || fail "no shelf $1: $signed"
@@ -71,7 +72,7 @@ shelf() { # WHEN: a browser gets twenty handles, chosen by what was bought if th
   [ "$(ask "{\"bought\":\"$bought\",\"signature\":\"${signature//[0-7]/8}\"}")" = "$nobodys" ] || fail "the shelf takes another signature $1"
   curl -s localhost:8080/metrics | grep '^recserve_shelf.*verified.* 1$' || fail "the signature is not counted $1"
   for route in v1/recommend v1/events v1/admin/swap metrics; do
-    [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost/$route" -d '{"user_id":"u","k":1}')" = 404 ] || fail "$route faces the internet $1"
+    [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost:8443/$route" -d '{"user_id":"u","k":1}')" = 404 ] || fail "$route faces the internet $1"
   done
 }
 mails() { # the page's command, and its file beside the gateway's answers, without the one thing that has no picture
@@ -98,7 +99,8 @@ for shop in "${shops[@]}"; do
   if [ "$name" = shopify ]; then mails products_export.csv thing-09; else mails wc-product-export.csv 109; fi
   if [ "$name" = shopify ]; then
     "$root/scripts/readme-check.sh" "$root/docs/SHELF-SHOPIFY.md" 'Open the gateway to browsers'
-    page=$root/docs/SHELF-SHOPIFY.md blocks yaml | sed 's/shelf\.example\.com/localhost/' > compose.yaml
+    page=$root/docs/SHELF-SHOPIFY.md blocks yaml | sed 's/shelf\.example\.com/localhost/; s/"80:80", "443:443"/"8443:443"/' > compose.yaml
+    sudo ss -ltnp 'sport = :443'
     docker compose up -d
     shelf "before a round"
   fi
