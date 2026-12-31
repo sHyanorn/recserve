@@ -85,7 +85,8 @@ add_action('wc_ajax_recserve_shelf', function () {
 	if (count($products) >= $row) {
 		wc_get_template('single-product/up-sells.php', ['upsells' => array_slice($products, 0, $row)]);
 	} elseif (current_user_can('manage_woocommerce')) {
-		echo '<p>No shelf. Only managers of the shop see this line. ' . esc_html($got['error'] ?? count($products) . ' products to show, and a row has ' . $row) . '</p>';
+		echo '<p>No shelf. Only managers of the shop see this line. ' . esc_html($got['error'] ?? (isset($got['items']) ? count($products) . ' products to show, and a row has ' . $row
+			: 'What answers at ' . RECSERVE_GATEWAY . ' is no recserve gateway')) . '</p>';
 	}
 });
 
