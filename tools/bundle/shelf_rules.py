@@ -1,11 +1,12 @@
 """What rules against a list that shows one other customer's purchases close, and what they cost in right items (docs/DECISIONS.md, D417).
 
-usage: shelf_rules.py tells|finds|bulk|helpers|sellers WORK [--shop NAME...] [--rule NAME...] [--jobs N]
+usage: shelf_rules.py tells|finds|auto|bulk|helpers|sellers WORK [--shop NAME...] [--rule NAME...] [--jobs N]
 
 A trial in this process: nothing of the product is changed, and what a gateway reads is replayed with build.py's own functions. tells asks, for a
 known buyer of a product, for the list of somebody new who ordered it too, and counts how many of the products there the buyer had, with the
 buyer's orders and without them. finds counts the right items among ten of the customers who buy in the 28 days after a build and had bought before,
-on periods from before the shops' validation cuts, which runs before have used for choosing. bulk has one customer of a small shop buy a product
+on periods from before the shops' validation cuts, which runs before have used for choosing. auto counts all right items of `own` "auto" there, for
+rules under which the ranker learns as today. bulk has one customer of a small shop buy a product
 on five days and counts who else sees it. helpers opens a gate with orders of accounts that somebody holds, and sellers counts in small shops what the
 best sellers alone tell of one customer and find for new ones. WORK gets the downloads and what the steps count, and
 the same command goes on after a stop.
@@ -188,9 +189,10 @@ class Model:
         self.rule, self.vecs, self.m, self.table = rule, vecs.astype(np.float64), build.fold_in_matrix(vecs, REG), table_of(rows, ix, rule)
         self.some = vecs.any(1)
 
-    def ask(self, state, hist, times, ts, asker=-1):
-        """The candidates, their scores by retrieval and their features for a history, and whether any of it was read."""
-        seen = np.append(hist, 0)
+    def ask(self, state, hist, times, ts, asker=-1, again=None):
+        """The candidates, their scores by retrieval and their features for a history, and whether any of it was read; given build.bought_again's
+        again, in place of the scores the products of the whole history with what their weights read."""
+        seen, (mine, events) = np.append(hist, 0), np.unique(hist, return_counts=True)
         if self.rule.others:
             kept = np.array([state.enough(i, ts, -1 if self.rule.counted else asker, self.rule.others) for i in hist.tolist()], bool)
             hist, times = hist[kept], times[kept]
@@ -209,7 +211,9 @@ class Model:
         named[seen] = False
         ids = np.flatnonzero(named)
         ids = ids[np.argsort(-score[ids], kind="stable")[: build.RANKER_ROWS]]
-        return ids, score[ids], build.features(self.vecs, scores, hist, uv, ids, now), len(hist) > 0
+        if again is not None:
+            score = mine, np.column_stack([build.features(self.vecs, scores, hist, uv, mine, now._replace(partners=None)), np.log1p(events), again[mine]])
+        return ids, score[ids] if again is None else score, build.features(self.vecs, scores, hist, uv, ids, now), len(hist) > 0
 
 
 class Shop:
@@ -240,6 +244,17 @@ class Shop:
                 queries[u] = x, y
         graph, stats = build.train_ranker([q for _, q in sorted(queries.items())], len(NAMES))
         return build.session(graph.SerializeToString()), stats
+
+    @functools.cached_property
+    def product(self):
+        """What build.main makes of the orders: the ranker, and the weights of a customer's own products."""
+        vecs, lessons = self.vectors(True, 0), {}
+        m, sources = build.fold_in_matrix(vecs, REG), functools.lru_cache(8)(lambda ts: build.streamed(self.state, ts, sh.W, True))
+        queries = build.ranker_queries(vecs, sources, dict.fromkeys(u for u, *_ in self.older), self.labels, self.ix, lambda h: build.unit(build.fold_in(m, vecs, h)),
+                                       build.retained(self.older, self.ix, self.state.retention), build.MOST, lessons, build.bought_again(self.older, self.ix), build.partner_table(self.older, self.ix))
+        lessons, trees = list(lessons.values()), len(queries) >= build.LEAST
+        graph, stats = build.train_ranker(list(queries.values()), len(NAMES), trees)
+        return build.session(graph.SerializeToString()), build.own_weights(lessons, build.unseen_scores(lessons, len(NAMES), trees), build.OWN_GENERAL), stats
 
     def lists(self, rule, asks, states=()):
         """For asks, (customer's number, history, times, time) each, ten products in each of the states, the shop's by default: those of the ranker, and for a
@@ -344,7 +359,7 @@ SMALL, SMALLS, JUDGES = 2000, 12, 1000  # orders of a small shop, how many are c
 
 
 def period_of(work, name):
-    """The orders before a build, and those who are asked for with the products that are right: (customer, history rows, right)."""
+    """The orders before a build, and those who are asked for, with what they buy then and what they had bought."""
     base, _, k = name.partition(" small ")
     base, _, at = base.partition("@")
     c = oa.case(base, work / "auto")
@@ -364,7 +379,42 @@ def period_of(work, name):
     for u, i, t in rows:
         if u in asked:
             (had if t < T else wanted)[u].add(i)
-    return known, [r for r in every if r[0] in asked], T, [(u, wanted[u] - had[u]) for u in who]
+    return known, [r for r in every if r[0] in asked], T, [(u, wanted[u], had[u]) for u in who]
+
+
+OWN = "likely", "half", "often"  # of a customer of whom nothing is read: their own products by their weights among the best sellers, five of those bought most often, or all
+
+
+def auto(a):
+    """finds for `own` "auto": of each customer all right products and the new ones among them, by each way of OWN."""
+    work, name, _, rules = a
+    out = work / "own" / f"{name}.json"
+    kept, began = json.loads(out.read_text()) if out.exists() else {}, time.time()
+    if not (rules := [r for r in rules if r not in kept and (r == "0.6.0" or not RULES[r].taught)]) or (got := period_of(work, name)) is None:
+        return
+    known, past, T, asked = got
+    shop = Shop(known)
+    raw, history, (sess, own, stats), again = [None, *shop.ix], together.timed(past, shop.ix), shop.product, build.bought_again(shop.known, shop.ix)
+    for r in rules:
+        model, right = Model(RULES[r], shop.known, shop.ix, shop.vectors(False, 0)), []
+        fill = shop.state.fill(T, RULES[r].floor)
+        for u, want, had in asked:
+            hist, times = history(u, T)[:2]
+            ids, (mine, own_x), x, read = model.ask(shop.state, hist, times, T, shop.state.number.get(u, -1), again)
+            scores = sess.run(["score"], {"features": x})[0] if len(ids) else np.zeros(0)
+            likely = build.own_scores(own, own_x) if own is not None else np.full(len(mine), -np.inf)
+            first = np.lexsort((np.append(ids, mine), -np.append(scores, likely)))[:K]
+            n = (first >= len(ids)).sum() if own is not None else 0
+            best = [i for i in fill[: len(mine) + 2 * K] if i not in mine]
+            new = [*(ids[np.lexsort((ids, -scores))[:K]].tolist() if read else []), *best]
+            often = sorted(set(hist.tolist()), key=lambda i: (-(hist == i).sum(), -np.flatnonzero(hist == i)[-1]))
+            for way in OWN:
+                first_ = mine[np.lexsort((mine, -likely))[:n]].tolist() if read or way == "likely" else often[: K // 2 if way == "half" else K]
+                ten = {raw[i] for i in [*first_, *list(dict.fromkeys(new))[: K - len(first_)]]}
+                right += len(ten & want), len(ten & want - had)
+        kept[r] = np.reshape(right, (-1, 2 * len(OWN))).tolist()
+        write(out, kept)
+        print(name, r, stats["model"], "own weights" if own is not None else "no own weights", np.mean(kept[r], 0).round(4).tolist(), f"{time.time() - began:.0f} s", flush=True)
 
 
 def finds(a):
@@ -376,10 +426,10 @@ def finds(a):
     known, past, T, asked = got
     shop = Shop(known)
     raw, history = [None, *shop.ix], together.timed(past, shop.ix)
-    asks = [(shop.state.number.get(u, -1), *(x.tolist() for x in history(u, T)[:2]), T) for u, _ in asked]
+    asks = [(shop.state.number.get(u, -1), *(x.tolist() for x in history(u, T)[:2]), T) for u, *_ in asked]
     for r in rules:
         (lists,), stats = shop.lists(RULES[r], asks)
-        right = np.array([[*(len(want & {raw[i] for i in ten}) for ten in tens), tens[0] == tens[2]] for (_, want), tens in zip(asked, lists)])
+        right = np.array([[*(len((want - had) & {raw[i] for i in ten}) for ten in tens), tens[0] == tens[2]] for (_, want, had), tens in zip(asked, lists)])
         kept[r] = right.tolist()
         write(out, kept)
         print(name, r, f"{stats['model']} of {stats['requests']}, {len(asked)} asked, right {right.mean(0).round(4).tolist()}, {time.time() - began:.0f} s", flush=True)
@@ -506,13 +556,13 @@ FINDS = [*(f"{n}@{k}" for n in PUBLIC for k in range(2)), *(f"{n} small {k}" for
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What rules against a list that shows one other customer's purchases close, and what they cost.")
-    p.add_argument("step", choices=("tells", "finds", "bulk", "helpers", "sellers"))
+    p.add_argument("step", choices=("tells", "finds", "auto", "bulk", "helpers", "sellers"))
     p.add_argument("work", type=lambda x: pathlib.Path(x).resolve())
     p.add_argument("--shop", nargs="+")
     p.add_argument("--rule", nargs="+", choices=RULES, default=list(RULES))
     p.add_argument("--jobs", type=int, default=os.cpu_count())
     a = p.parse_args()
-    shops_ = a.shop or {"tells": TELLS, "helpers": TELLS, "finds": FINDS, "bulk": BULKS, "sellers": SELLERS}[a.step]
+    shops_ = a.shop or {"tells": TELLS, "helpers": TELLS, "finds": FINDS, "auto": FINDS, "bulk": BULKS, "sellers": SELLERS}[a.step]
     todo = [(a.work, s, part, a.rule) for s in shops_ for part in (range(-1, 24) if a.step == "tells" else (0,))]
     with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
         list(ex.map(globals()[a.step], todo))
