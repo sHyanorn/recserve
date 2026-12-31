@@ -1,11 +1,12 @@
 """What an item page tells about one customer, and what the rule against it costs (docs/DECISIONS.md, D415).
 
-usage: pages_people.py attack|rows WORK OUT             (make bench-pages-people)
-       pages_people.py choice|confirm DATA WORK OUT     (make bench-pages-people STEP=choice|confirm)
+usage: pages_people.py attack|again|rows WORK OUT               (make bench-pages-people)
+       pages_people.py choice|order|confirm DATA WORK OUT
 
 attack asks for every purchase in a shop, as somebody does who knows of this one, and counts how many of the K items shown the same customer
 bought too. It asks a second time where a part of the customers, this one among them, never ordered: the difference is what the page tells about
-them. rows counts in the same shops how many items have a row at all. choice and confirm count p@10 on pages.py's periods of these names, with bundles of their own in WORK. WORK is shops.py's and own.py's, and
+them. again asks once more for the order of a row that came of it. rows counts in the same shops how many items have a row at all. choice and
+confirm count p@10 on pages.py's periods of these names, and order on three weeks of neither for that order, with bundles of their own in WORK. WORK is shops.py's and own.py's, and
 gets the downloads. OUT must not exist.
 """
 
@@ -42,8 +43,12 @@ JUDGED = 10, 20  # those by which the cap is chosen
 BEFORE = "0.5.0"
 COUNTS = "whole", "near"  # a pair's customers: those who bought both at any time, or within COOC_WINDOW places of each other
 CAPS = "others", "half"  # and besides at least PEOPLE who bought the asked item alone, or for an item with fewer than SMALL buyers at most half of them
-COUNT = "whole"  # by the step choice
-WAYS = {(count, cap): f"{count}, {cap}" for count in COUNTS for cap in CAPS}
+COUNT, CAP = "whole", "others"  # by the steps choice and attack
+# The order of a row: by the pair's customers, or by these in whole PEOPLEs and then the shown item's buyers in all, the most first or the fewest.
+ORDERS = "exact", "in fives", "in fives, fewest"
+WAYS = {"choice": [(count, cap, "exact") for count in COUNTS for cap in CAPS], "attack": [(COUNT, cap, "exact") for cap in CAPS],
+        "again": [(COUNT, CAP, order) for order in ORDERS[:2]], "order": [(COUNT, CAP, order) for order in ORDERS], "confirm": [(COUNT, CAP, order) for order in ORDERS[:2]]}
+TRIAL = pages.dates("2010-05-28", "2010-06-04", "2010-06-18")  # of the step order
 SIZES = (230, 300), (1000, 600), (6000, 3000)  # customers and items of a made-up shop; the first has about 2,000 purchases
 TAILS = {"long tail": synth.ETUDE["a"], "short tail": .5}  # the exponent of the items' weights; the first is bol.com's
 SEEDS = 1, 2, 3
@@ -52,17 +57,22 @@ CUTS = ("uci", 2000), ("electronics", 2000), ("cosmetics", 2000), ("electronics"
 YEAR = "Online Retail II, a year"
 
 
-def first(i, j, people, n):
-    """n rows of the at most ROW items j of each i, those of the most people first, ties to the lower ID, 0-padded."""
-    order = np.lexsort((j, -people, i))
+def named(way):
+    return ", ".join(way).removesuffix(", exact")
+
+
+def first(i, j, people, buyers, order, n):
+    """n rows of the at most ROW items j of each i in the order, one of ORDERS, ties to the lower ID, 0-padded."""
+    more = {"exact": 0 * j, "in fives": -buyers[j], "in fives, fewest": buyers[j]}[order]
+    order = np.lexsort((j, more, -(people if order == "exact" else people // PEOPLE), i))
     i, j, out = i[order], j[order], np.zeros((n, ROW), np.int64)
     place = np.arange(len(i)) - np.searchsorted(i, i)
     out[i[place < ROW], place[place < ROW]] = j[place < ROW]
     return out
 
 
-def tables(rows, ix, counts=COUNTS):
-    """The rows of an item page by 0.5.0's bundle and by each of WAYS with these counts."""
+def tables(rows, ix, ways):
+    """The rows of an item page by 0.5.0's bundle and by each of the ways, by name."""
     seqs, n = build.sequences(rows, ix), len(ix) + 1
     user = np.repeat(np.arange(len(seqs)), np.fromiter(map(len, seqs.values()), np.int64))
     item = np.fromiter((i for s in seqs.values() for i in s), np.int64)
@@ -71,7 +81,7 @@ def tables(rows, ix, counts=COUNTS):
     x.data[:] = 1
     buyers, both = np.diff(x.indptr), (x @ x.T).tocsr()
     out = {BEFORE: build.cooc_table(seqs, n)[0]}
-    for count in counts:
+    for count in {way[0] for way in ways}:
         if count == "whole":
             whole = both.tocoo()
             i, j, c = whole.row, whole.col, whole.data
@@ -83,9 +93,8 @@ def tables(rows, ix, counts=COUNTS):
         i, j, c = i[kept], j[kept], c[kept]
         had = np.asarray(both[i, j]).ravel() if len(i) else c
         others = buyers[i] - had >= PEOPLE
-        out[WAYS[count, "others"]] = first(i[others], j[others], c[others], n)
-        half = others & ((2 * had <= buyers[i]) | (buyers[i] >= SMALL))
-        out[WAYS[count, "half"]] = first(i[half], j[half], c[half], n)
+        kept = {"others": others, "half": others & ((2 * had <= buyers[i]) | (buyers[i] >= SMALL))}
+        out |= {named(way): first(*(x[kept[way[1]]] for x in (i, j, c)), buyers, way[2], n) for way in ways if way[0] == count}
     return out
 
 
@@ -149,7 +158,7 @@ def pairs_of(has, rng, most=5):
     return np.array(out).T
 
 
-def counted(rows):
+def counted(rows, ways):
     """The sums of the tables over every purchase of a shop's rows, by way, group of the asked item and figure: with everybody's orders, and
     without those of the customer's part of the shop."""
     ix = {i: n + 1 for n, i in enumerate(sorted({i for _, i, _ in rows}))}
@@ -161,7 +170,7 @@ def counted(rows):
         late[users[u], ix[i]] |= t >= week
 
     def asked(rows):
-        now, last = (tables(some, ix, (COUNT,)) for some in (rows, [r for r in rows if r[2] < week]))
+        now, last = (tables(some, ix, ways) for some in (rows, [r for r in rows if r[2] < week]))
         return {w: Asked(*shown(rows, ix, now[w], w == BEFORE), now[w], last[w]) for w in now}
 
     (u, i), (v, a, b), buyers = np.nonzero(has), pairs_of(has, rng), has.sum(0)
@@ -216,8 +225,8 @@ def public(work, name, orders, seed):
 
 def shop(args):
     """A shop's name and its figures."""
-    name, make, *of = args
-    return name, counted(make(*of))
+    ways, name, make, *of = args
+    return name, counted(make(*of), ways)
 
 
 def rate(x, a, b):
@@ -265,18 +274,18 @@ def rows_of(work, out, jobs):
     out.write_text("\n".join(lines + [f"| {name[0].upper() + name[1:]} | {a:,} | {b / a:.1%} | {d / c:.1%} |" for name, (a, b, c, d) in sums.items()]) + "\n")
 
 
-def attack(work, out, jobs):
+def attack(work, out, step, jobs):
     made, orders = every_shop(work)
     sums = defaultdict(lambda: defaultdict(Counter))
     with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("fork")) as ex:
-        for name, got in ex.map(shop, orders[::-1] + made[::-1]):  # the longest first
+        for name, got in ex.map(shop, [(WAYS[step], *t) for t in orders[::-1] + made[::-1]]):  # the longest first
             for k, x in got.items():
                 sums[name][k].update(x)
-    ways, names = [BEFORE, *(WAYS[COUNT, cap] for cap in CAPS)], list(dict.fromkeys(t[0] for t in made + orders))
+    ways, names = [BEFORE, *map(named, WAYS[step])], list(dict.fromkeys(t[0] for t in made + orders))
     lines = ["# What an item page tells about one customer", "",
-             f"`pages_people.py attack`, by D415. Asked is for each item of each customer, as by somebody who knows of this purchase, and counted is how many of the {K} items shown "
+             f"`pages_people.py {step}`, by D415. Asked is for each item of each customer, as by somebody who knows of this purchase, and counted is how many of the {K} items shown "
              f"the customer bought too: with everybody's orders, without those of a {FOLDS}th of the customers, this one among them, and the difference. `{ways[1]}` and `{ways[2]}` are the "
-             f"rule with its two caps. A shop is the sum of {len(SEEDS)} seeds, but for the year.", ""]
+             f"rule with its two {'caps' if step == 'attack' else 'orders of a row'}. A shop is the sum of {len(SEEDS)} seeds, but for the year.", ""]
     for name in names:
         got = sums[name]
         lines += [f"## {name[0].upper() + name[1:]}", "", "| buyers of the item | purchases |" + "".join(f" {w}, with | without | difference |" for w in ways),
@@ -287,8 +296,8 @@ def attack(work, out, jobs):
         every = {w: sum((got[w, g] for g in GROUPS), Counter()) for w in ways}
         lines += ["", "| |" + "".join(f" {w} |" for w in ways), "|---|" + "---:|" * len(ways)]
         lines += [f"| {what} |" + "".join(f" {rate(got[w, g] if g else every[w], a, b)} |" for w in ways) for what, g, a, b in MORE] + [""]
-    lines += ["## The cap", "", f"The share of the places that are no best sellers which a buyer of the asked item had bought, for items with {JUDGED[0]} to {JUDGED[1]} buyers, "
-              "as the mean of the shops where both caps leave 100 such places:", ""]
+    lines += ["## The cap" if step == "attack" else "## The order", "", f"The share of the places that are no best sellers which a buyer of the asked item had bought, for items with {JUDGED[0]} to {JUDGED[1]} buyers, "
+              "as the mean of the shops where both leave 100 such places:", ""]
     for kind, some in (("made up", names[: len(SIZES) * len(TAILS)]), ("public orders", names[len(SIZES) * len(TAILS) :])):
         some = [n for n in some if min(sums[n][w, "judged"]["with row"] for w in ways[1:]) >= 100]
         lines.append(f"- {kind}, {len(some)} shops: " + ", ".join(f"{w} {np.mean([sums[n][w, 'judged']['with row hits'] / sums[n][w, 'judged']['with row'] for n in some] or 0):.3f}" for w in ways[1:]))
@@ -301,7 +310,7 @@ SMALL_SHOP = pages.SHOP._replace(name="Online Retail II, cut to 2,000 orders")
 def period(args):
     """Of a period of pages.py each customer with an ask and the mean hits of the best sellers and of each way's items, and by way where the items
     come from, how many pages have one that is no best seller, and how many there are."""
-    data, start, work = args
+    data, start, work, step = args
     events, end = pages.EVENTS[data.name], start + data.days * pages.DAY
     if data.name == SMALL_SHOP.name:  # a shop for each week, with 2,000 orders before it
         mine = {u for u, *_ in cut([(u, i, pages.ms(t)) for u, i, t in events], 2000, start.toordinal(), pages.ms(start))}
@@ -309,12 +318,14 @@ def period(args):
     work = pages.place(work, data, start, pages.WINDOW) if data.name != SMALL_SHOP.name else work / f"small-{start:%Y-%m-%d}"
     version = own.build(work, events, start)
     lists = pages.Lists(work / "bundle" / version, [(u, i, pages.ms(t)) for u, i, t in events if t < end], today=True)
-    table = tables([r for s in ("train", "valid", "test") for r in fresh.read_split(work, "Shop", s)], lists.ix)
+    table = tables([r for s in ("train", "valid", "test") for r in fresh.read_split(work, "Shop", s)], lists.ix, WAYS[step])
     hits, places = [], defaultdict(Counter)
     for u, evs in sorted(pages.by_customer(events).items()):
         if (a := data.asks(evs, start, end)) is None:
             continue
         (t, items), sums = a, defaultdict(float)
+        if step == "order":  # the pages that have a row alone, which the order leaves as they are
+            items = [(i, others) for i, others in items if i in lists.ix and table[named(WAYS[step][0])][lists.ix[i], 0]]
         for i, others in items:
             got = lists.lists(i, pages.ms(t))
             shown, item = {pages.BEST: got[pages.BEST]}, lists.ix.get(i)
@@ -323,14 +334,15 @@ def period(args):
                 shown[BEFORE] = got["table"]
                 places[BEFORE].update(own=from_["cooc"] + from_["vector"], best=from_["popular"], pages=from_["popular"] < K, asked=1)
                 best = [j for j in lists.fill(pages.ms(t)).tolist() if j != item]
-                for w in WAYS.values():
+                for w in map(named, WAYS[step]):
                     row = [j for j in table[w][item, :K].tolist() if j]
                     ids = list(dict.fromkeys(row + best))[:K]
                     shown[w] = [lists.raw[j] for j in ids]
                     places[w].update(own=len(row), best=len(ids) - len(row), pages=len(row) > 0, asked=1)
             for w, ids in shown.items():
                 sums[w] += len(others & set(ids)) / len(items)
-        hits.append((u, dict(sums)))
+        if items:
+            hits.append((u, dict(sums)))
     return hits, dict(places)
 
 
@@ -338,11 +350,11 @@ def use(data, work, out, step, jobs):
     pages.EVENTS[pages.SHOP.name] = pages.EVENTS[SMALL_SHOP.name] = own.clean(own.sheet(work / "uci", "Year 2009-2010"))[0]
     pages.EVENTS[pages.AMAZON.name] = pages.amazon(data, pages.AMAZON.name)
     (at := work / "people" / step).mkdir(parents=True)
-    sets, names = (pages.SHOP, pages.AMAZON, SMALL_SHOP), (pages.BEST, BEFORE, *WAYS.values())
-    todo = [(d, start, at) for d in sets for start in d.starts[step]]
+    sets, names = (pages.SHOP, *(() if step == "order" else (pages.AMAZON,)), SMALL_SHOP), (pages.BEST, BEFORE, *map(named, WAYS[step]))
+    todo = [(d, start, at, step) for d in sets for start in (TRIAL if step == "order" else d.starts[step])]
     with ProcessPoolExecutor(jobs, mp_context=multiprocessing.get_context("fork")) as ex:
         got = list(ex.map(period, todo))
-    lines = [f"# The item page under the rule: {step}", "", f"`pages_people.py {step}`, by D415, on the periods of D099, whose result was known: post hoc. "
+    lines = [f"# The item page under the rule: {step}", "", f"`pages_people.py {step}`, by D415, on {'three weeks tried before, and their pages that have a row alone' if step == 'order' else 'the periods of D099, whose result was known: post hoc'}. "
              f"95% intervals over {own.RESAMPLES:,} resamples of the customers, seed {own.SEED}.", ""]
     over = {}
     for d in sets:
@@ -358,7 +370,7 @@ def use(data, work, out, step, jobs):
             lines.append(f"| {n} | {best[n][0]:.4f} | {less[0]} | {less[1]} | " + (f"{p['own'] / (p['own'] + p['best']):.1%} | {p['pages'] / p['asked']:.1%} |" if p else " | |"))
         lines.append("")
     if step == "choice":
-        mean = {c: np.sqrt(over[pages.SHOP.name][WAYS[c, "others"]] * over[pages.AMAZON.name][WAYS[c, "others"]]) for c in COUNTS}
+        mean = {c: np.sqrt(np.prod([over[d.name][f"{c}, others"] for d in (pages.SHOP, pages.AMAZON)])) for c in COUNTS}
         lines += [f"Geometric mean over the first two of p@10 over the best sellers', cap `others`: " + ", ".join(f"{c} {x:.3f}" for c, x in mean.items())
                   + f". Chosen: {'whole' if mean['whole'] >= pages.NEAR * mean['near'] else 'near'}.", ""]
     out.write_text("\n".join(lines))
@@ -367,17 +379,20 @@ def use(data, work, out, step, jobs):
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description="What an item page tells about one customer, and what the rule against it costs.")
     steps = p.add_subparsers(dest="step", required=True)
-    for step in ("attack", "rows", "choice", "confirm"):
+    alone = "attack", "again", "rows"  # which need no DATA
+    for step in (*alone, "choice", "order", "confirm"):
         a = steps.add_parser(step)
-        for name in ("work", "out") if step in ("attack", "rows") else ("data", "work", "out"):
+        for name in ("work", "out") if step in alone else ("data", "work", "out"):
             a.add_argument(name, type=lambda x: pathlib.Path(x).resolve())
         a.add_argument("--jobs", type=int, default=os.cpu_count())
     a = p.parse_args()
     if a.out.exists():
         sys.exit(f"{a.out} exists")
     a.out.parent.mkdir(parents=True, exist_ok=True)
-    if a.step in ("attack", "rows"):
-        {"attack": attack, "rows": rows_of}[a.step](a.work, a.out, a.jobs)
+    if a.step == "rows":
+        rows_of(a.work, a.out, a.jobs)
+    elif a.step in alone:
+        attack(a.work, a.out, a.step, a.jobs)
     else:
         use(a.data, a.work, a.out, a.step, a.jobs)
     print(a.out.read_text(), end="")

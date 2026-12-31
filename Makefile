@@ -205,9 +205,9 @@ bench-pages: build ## p@10 of what an item page and a customer without a history
 bench-pages-posthoc: ## What was asked of D099's confirming run after its result into bench-results/pages/posthoc.md, a new file, from the bundles that make bench-pages STEP=confirm left in DATA/own
 	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python pages_posthoc.py $(abspath $(DATA)) $(abspath $(DATA))/own $(abspath bench-results/pages/posthoc.md)
 
-bench-pages-people: ## What an item page tells about one customer, and what the rule against it costs (D415), for STEP attack, rows, choice or confirm into bench-results/pages/people-STEP.md, a new file: tools/bundle/pages_people.py, which downloads three shops' orders into DATA/shops; choice and confirm need make data CATEGORY=Musical_Instruments
+bench-pages-people: ## What an item page tells about one customer, and what the rule against it costs (D415), for STEP attack, again, rows, choice, order or confirm into bench-results/pages/people-STEP.md, a new file: tools/bundle/pages_people.py, which downloads three shops' orders into DATA/shops; choice and confirm need make data CATEGORY=Musical_Instruments
 	@test -n "$(STEP)" || { echo "set STEP"; exit 1; }
-	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python -I pages_people.py $(STEP) $(if $(filter-out attack rows,$(STEP)),$(abspath $(DATA))) $(abspath $(DATA))/shops $(abspath bench-results/pages)/people-$(STEP).md
+	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python -I pages_people.py $(STEP) $(if $(filter-out attack again rows,$(STEP)),$(abspath $(DATA))) $(abspath $(DATA))/shops $(abspath bench-results/pages)/people-$(STEP).md
 
 bench-sellers: build ## p@10 of the best sellers counted by events and by customers (D107), for customers without a history on UCI Online Retail II and RetailRocket's clicks, which it downloads into DATA/own, and of returning customers with bundles whose popular.npy counts either, into bench-results/sellers/result.md, a new file: tools/bundle/sellers.py
 	cd tools/bundle && uv run --locked --with openpyxl==3.1.5 python sellers.py $(abspath $(DATA))/own $(abspath bench-results/sellers/result.md)
