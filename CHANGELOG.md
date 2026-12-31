@@ -10,6 +10,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 - **Not mended: what more than five other customers bought.** From six others on a list tells about what it told before, and most of it can come from one of them. Whoever orders a product under six addresses can open it to the rule. If you sell what people keep to themselves, go on leaving these products out of the list for sale ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#products-that-people-keep-to-themselves)).
 - **The best sellers count customers.** A product of the last 14 days is among them once five customers have bought it. After these come the products that the most customers bought in the whole export. Until now one customer's orders could fill the best sellers of a small shop (D421).
 - **Shopify: an order that nobody has paid yet counts no longer.** Somebody could place such orders for nothing, as with cash on delivery or a bank transfer, and read from the lists what another customer bought. `shopify` now leaves out orders with the status `Payment pending` and counts them in its output. Mark an order as paid once you have the money, or the sale is missing from your lists ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#shopify)). The first round after the change says that rows of the last export are gone, and if they are over a tenth it stops: run it once with `--last ''`, and then the two commands that it prints if it ends with the old bundle (D452). If you make `orders.csv` another way, leave unpaid orders out too: `split` now names a column that says `pending payment`, `on hold` or `unpaid`.
+- **WooCommerce: an order with cash on delivery counts once you mark it as `Completed`.** WooCommerce calls it `Processing` at once, and so somebody could place some for nothing and read from the lists what another customer bought. The new plugin sends it only then, and a second line in the settings of the export leaves it out until then ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#woocommerce), D436).
 
 ### Before you upgrade
 
@@ -18,7 +19,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 - **Clear the pages that your shop keeps in a cache** after that round.
 - **The round after it needs no export** if your shop has sent its purchases for a week. Give this one your shop's time zone, since the files of 0.6.1 and before do not say from when on a purchase is new.
 - **A small shop's lists change** with that round, as below. Where 10 customers or more teach the ranker, the same orders give the bundle of 0.6.0, to the byte, but for the list of best sellers, `popular.npy`, and the new `behind.npy`, which counts the customers behind each item.
-- **WooCommerce:** take the [new plugin](https://github.com/sHyanorn/recserve/blob/main/docs/SHELF-WOOCOMMERCE.md) too. If you have changed the old file, as for the gateway's address, do so in the new one.
+- **WooCommerce:** take the [new plugin](https://github.com/sHyanorn/recserve/blob/main/docs/SHELF-WOOCOMMERCE.md) first, and paste the second line into the export's settings. If you have changed the old file, as for the gateway's address, do so in the new one.
 
 ### New
 

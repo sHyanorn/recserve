@@ -5269,6 +5269,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The line `To go back:`** of that round takes the old bundle and keeps the new version, since `.env.before` is made after `TAG` was changed. From 0.6.1 that is right. From 0.6.0 it shows best sellers alone, so the page says to go back to 0.6.0 as a whole. `weekly.sh` stays as it is: it does not know which version made a bundle
 - `scripts/readme-images.sh` moves a shop from 0.5.0 and one from 0.6.0 so and back, and asks for a customer all the while: no answer may be best sellers alone
 
+## D436 With cash on delivery an order in WooCommerce is a purchase once it is completed
+- Date: 2026-12-31
+- State: in for 0.7.0. Amends D172 and D452, whose last words on WooCommerce no longer hold
+- Problem, found by a second reader of 0.6.1: WooCommerce makes an order with cash on delivery `Processing` when it is placed (`includes/gateways/cod/class-wc-gateway-cod.php` of 11.4.2, `process_payment`). So six orders that cost nothing opened a product with one buyer to the rule of seven (D420). The plugin sent them at once, and a round without an export kept them, also when the shop had cancelled them
+- Decision: an order whose payment method is `cod` counts from `Completed` on, and any other from the first paid status on, as before. `deploy/recserve-shelf.php` sends each once by this rule, and docs/SHOPS.md gives the export a second line of PHP with the same rule, by the filter `woe_order_export_started` of Advanced Order Export (`classes/core/class-wc-order-export-engine.php:648` of 4.1.5). So a shop goes on exporting `Processing` and `Completed`, and an order by card that is not yet sent out is in both
+- Alternatives:
+  - to go by the time of payment. WooCommerce sets it for cash on delivery at `Completed` alone, but by a filter of that one gateway. Every other order gets it when it becomes `Processing`, also one of a plugin for invoices, so it finds no order more. Orders that came from another shop system may have none
+  - `Completed` alone in the export: orders by card that are not yet sent out would be missing, and a round without an export takes what came before the export's end from the export alone (D321)
+  - to let the plugin make such orders `On hold`: the shop's mails and its other plugins go by that status
+- What it costs: a shop that never marks these orders loses the sales from its lists, as on Shopify (D452). Until it does, the shelf can show the customer what they have ordered. Who may not enter PHP exports `Completed` alone, each week. Another way to pay that says `Processing` before the money is there is not known, and docs/SHELF-WOOCOMMERCE.md says what to do
+- Tried on WordPress 7.2 with WooCommerce 11.4.2 and the export's own page, with orders by the shop's checkout: three with cash on delivery, of which one was completed, one cancelled and one left, one by a card and one by bank transfer. The gateway got the card's when it was placed and the completed and the transferred when the shop marked them, once each. The export had the card's alone before, and the three after. A round without an export built its bundle from the three, and from none of the others
+
 ## D440 The best sellers of a category take a product of the last 14 days only from five customers on, and the end of the list keeps no such number
 - Date: 2026-12-31
 - State: in with D421, whose code does it. Nothing of its own but words
