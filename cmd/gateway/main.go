@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -92,9 +93,19 @@ func main() {
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	if err := run(log, *addr, *adminAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits, *tokenFile); err != nil {
-		log.Error("gateway stopped", "err", err)
+		log.Error("gateway stopped", "err", unread(err))
 		os.Exit(1)
 	}
+}
+
+// unread adds to the error of a file that the gateway may not read who must be
+// able to: in its image it runs as another user than the file's owner.
+func unread(err error) error {
+	var file *fs.PathError
+	if !errors.As(err, &file) || !errors.Is(file, fs.ErrPermission) {
+		return err
+	}
+	return fmt.Errorf("%w. The gateway runs as user %[2]d, who must be able to read it: chmod 644 the file and chmod 755 its directories, or chown %[2]d the file if it holds a token", err, os.Getuid())
 }
 
 func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, retention time.Duration, limits api.Limits, tokenFile string) (err error) {
