@@ -4656,3 +4656,20 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Problem: from 10 customers who can teach it the ranker learns from the shop, and below that it has the weights of other small shops (D349). A made-up shop with 165 customers went from 8 to 11, on to 14 and back to 6 within three weeks. Between two weeks below 10, seven to nine of ten items stayed. In the week that crossed the border 2.3 did, and on the way back 0.6 ([record](../bench-results/weekly/whole.md#a-shop-that-crosses-the-border)). The report shows three such lists before and now, and an owner takes them for a fault. The share beside them is counted in another way on each side, too
 - Decision: one line in the report of that week, with both numbers. In the other weeks there is none
 - Not done: a border that a shop has to pass by more than one customer. By 0.6.0, which had no such border, 0.7 to 3.3 of ten items stayed in every one of these weeks, so the lists above 10 are as restless as they were, and those below it are calmer
+
+## D390 How often `compare-bundles` may give a wrong word: the line, written before it was simulated
+- Date: 2026-12-31
+- State: open. The line and [the program](../bench-results/compare-bundles/verdicts.py) are pushed before the first run
+- Problem: a reader ran `compare-bundles` on a shop with 21 customers in the newest file. It said that the bundle beats the best sellers, with 8 right items to 2, and the reader did not believe it. The verdict comes from draws of the customers and their percentiles, and from D187's six customers who differ. Such percentiles are known to be too narrow for few customers, and D187 weighed one shop of 42 alone
+- What is simulated: files of 8, 12, 20, 40, 80, 200 and 1,000 customers, 10,000 of each. Each customer has two numbers of right items, drawn from [the counts](../bench-results/compare-bundles/pairs.json) that a bundle, the best sellers, a second bundle and the simple list of README.md had for the customers of real shops, whole and cut to 100 orders a week. Two lists are made equally good in three ways:
+  1. Each customer's two numbers change places with a chance of a half
+  2. The two numbers are drawn apart, so that the lists share no right item but by chance
+  3. The customers' weights move as little as it takes for both means to be the same. One list then goes on finding few items for many customers, and the other many for few
+- **The line: `beats` and `does worse` together in at most 5% of the files, for each kind of shop, each number of customers and each of the three ways.** A share up to 5.5% passes, since 10,000 files tell 5% to half a point and a 95% interval promises no more than 5%. Today's rule fails if one cell is above it
+- If it fails, these are tried in this order, the simplest first:
+  1. Today's interval with a larger FEWEST, the least up to 40 that holds
+  2. The t interval of the mean difference, with six customers
+  3. The t interval with a larger FEWEST, the least up to 40 that holds
+  4. The exact test of signs, with six customers
+- Of those that hold in every cell, the one with the most right words goes in: the mean share of files, over all shops and numbers of customers, in which it names the better list where one finds 1.2, 1.5 or 2 times the right items of the other. One that is simpler and at most one point behind goes in before it. If none holds in all three ways, the same is asked of the first two, and the documents say what stays in the third
+- The rule judges bundle against bundle too, so one rule goes in for all
