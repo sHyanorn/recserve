@@ -396,7 +396,11 @@ def held(work, out):
         at.mkdir(parents=True)
         b = ar.bundle(name, work, start(name, work, k), 1, False)
         shops.write(at / "orders.csv", b.known)
-        files, names = sh.three_files(at), [None, *sorted(b.ix, key=b.ix.get)]
+        try:
+            files, names = sh.three_files(at), [None, *sorted(b.ix, key=b.ix.get)]
+        except SystemExit:
+            text.append(f"| {name} | {k} | none: `split.py` refuses a shop with so few customers who come back | | | |")
+            continue
         version = sh.bundle(sh.ROOT, files, at / "bundle", "Shop", **sh.SHOP)
         with gzip.open(at / "week.csv.gz", "wt", newline="") as f:
             csv.writer(f).writerows([("user_id", "parent_asin", "rating", "timestamp"), *((u, i, 1, t) for u, i, t in b.week)])
