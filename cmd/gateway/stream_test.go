@@ -138,7 +138,7 @@ func TestRefusesAnotherRetention(t *testing.T) {
 		t.Run("start: "+c.name, func(t *testing.T) {
 			done := make(chan error, 1)
 			go func() {
-				done <- run(log, "127.0.0.1:0", "", bundletest.Write(t, c.edit), "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+				done <- run(log, "127.0.0.1:0", "", "", bundletest.Write(t, c.edit), "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
 					recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, c.retention, api.Limits{}, "")
 			}()
 			select {
@@ -195,7 +195,7 @@ func TestRefusesAWholeHistoryRanker(t *testing.T) {
 	want := fmt.Sprintf("bundle %s has a ranker without a stream window, trained on whole histories, and the gateway runs with -history-retention 1h0m0s", bundletest.VersionOf(t, dir))
 	done := make(chan error, 1)
 	go func() {
-		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), "127.0.0.1:0", "", dir, "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+		done <- run(slog.New(slog.NewTextHandler(io.Discard, nil)), "127.0.0.1:0", "", "", dir, "", "", "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
 			recommend.Budgets{}, 0, time.Minute, 0, 0, experiment.None(), false, false, time.Hour, api.Limits{}, "")
 	}()
 	select {
@@ -686,7 +686,7 @@ func runGatewayLog(t *testing.T, log *slog.Logger, dir, preload, brokers string)
 	}
 	done := make(chan error, 1)
 	go func() {
-		done <- run(log, addr, "", dir, "", preload, "", "", brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+		done <- run(log, addr, "", "", dir, "", preload, "", "", brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
 			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
 	}()
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -782,7 +782,7 @@ func TestRunRefusesAPreloadWithoutAUser(t *testing.T) {
 		bad := writeSplit(t, history.Event{User: "u", Item: "item2", TS: 1_700_000_000_010}, row)
 		dir, done := bundletest.Write(t), make(chan error, 1)
 		go func() {
-			done <- run(slog.New(slog.DiscardHandler), "127.0.0.1:0", "", dir, "", good+","+bad, "", "", "", 2*time.Second,
+			done <- run(slog.New(slog.DiscardHandler), "127.0.0.1:0", "", "", dir, "", good+","+bad, "", "", "", 2*time.Second,
 				shard.DefaultConfig, "", 0, time.Minute, recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
 		}()
 		var err error

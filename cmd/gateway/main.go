@@ -48,6 +48,7 @@ func main() {
 	addr := flag.String("addr", ":8080", "listen address")
 	tokenFile := flag.String("api-token-file", "", "file holding the bearer token that POST /v1/recommend, /v1/similar and /v1/events then require, read at start without one trailing newline; empty for none, which leaves them open to anyone who reaches -addr")
 	adminAddr := flag.String("admin-addr", defaultAdminAddr, "admin API listen address (POST /v1/admin/swap), without authentication; empty for none")
+	shelfAddr := flag.String("shelf-addr", "", "listen address of POST /v1/shelf alone, which tells nothing of any customer and may face the internet behind a proxy that terminates TLS; empty for none")
 	dir := flag.String("bundle", "", "bundle directory")
 	testSplit := flag.String("test-split", "", "test split file; its first event bounds the bundle's train cutoff")
 	preload := flag.String("preload", "", "comma-separated split files whose events are loaded into the history store at start")
@@ -91,13 +92,13 @@ func main() {
 		os.Exit(2)
 	}
 	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := run(log, *addr, *adminAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits, *tokenFile); err != nil {
+	if err := run(log, *addr, *adminAddr, *shelfAddr, *dir, *testSplit, *preload, *ortLib, *valkeyAddr, *kafkaBrokers, *eventsTimeout, shards, *shardAddrs, *hedgeDelay, *prepareTimeout, budgets, *cacheSize, *cacheTTL, *drain, *shutdownDelay, exp, *exposureLog, *streamScan, *retention, limits, *tokenFile); err != nil {
 		log.Error("gateway stopped", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, retention time.Duration, limits api.Limits, tokenFile string) (err error) {
+func run(log *slog.Logger, addr, adminAddr, shelfAddr, dir, testSplit, preload, ortLib, valkeyAddr, kafkaBrokers string, eventsTimeout time.Duration, shards shard.Config, shardAddrs string, hedgeDelay, prepareTimeout time.Duration, budgets recommend.Budgets, cacheSize int, cacheTTL time.Duration, drain, shutdownDelay time.Duration, exp *experiment.Experiment, exposureLog, streamScan bool, retention time.Duration, limits api.Limits, tokenFile string) (err error) {
 	if dir == "" {
 		return errors.New("-bundle is required")
 	}
@@ -315,7 +316,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	// In the chunks /v1/events takes, so that an event waits for the state
 	// no longer than for one of those.
 	srv.Preload = func(files []string) (int, error) { return load(store, files, api.MaxEvents) }
-	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits, srv.Token = prepare, producer, eventsTimeout, exp, limits, token
+	srv.Prepare, srv.Events, srv.EventsTimeout, srv.Experiment, srv.Limits, srv.Token, srv.Retention = prepare, producer, eventsTimeout, exp, limits, token, retention
 	if exposureLog {
 		srv.Exposures = api.NewExposures(os.Stdout)
 		srv.Register(srv.Exposures.Collector())
@@ -329,16 +330,19 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 	if adminAddr != "" {
 		servers = append(servers, &http.Server{Addr: adminAddr, Handler: srv.AdminHandler(), ReadHeaderTimeout: 5 * time.Second})
 	}
+	if shelfAddr != "" { // a stranger may hold back a body too
+		servers = append(servers, &http.Server{Addr: shelfAddr, Handler: srv.ShelfHandler(), ReadTimeout: 5 * time.Second})
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 	errc := make(chan error, len(servers)+1)
-	for i, hs := range servers {
+	for _, hs := range servers {
 		ln, err := net.Listen("tcp", hs.Addr)
 		if err != nil {
 			return err
 		}
-		if i == 1 && !loopback(ln.Addr()) { // the admin listener
+		if hs.Addr == adminAddr && !loopback(ln.Addr()) {
 			log.Warn("the admin API listens beyond this host and has no authentication", "addr", ln.Addr().String())
 		}
 		go func() { errc <- hs.Serve(ln) }()
@@ -357,7 +361,7 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 		}()
 	}
 	srv.SetReady(true)
-	log.Info("serving", "addr", addr, "admin_addr", adminAddr, "model_version", p.Bundle.ModelVersion, "newest_event", p.Bundle.NewestEvent(), "items", p.Bundle.ItemCount,
+	log.Info("serving", "addr", addr, "admin_addr", adminAddr, "shelf_addr", shelfAddr, "model_version", p.Bundle.ModelVersion, "newest_event", p.Bundle.NewestEvent(), "items", p.Bundle.ItemCount,
 		"shards", shards.Shards, "shard_mode", shards.Mode, "shard_addrs", shardAddrs, "zero_vectors", zeroVectors(p.Bundle),
 		"experiment", exp.Name, "ranker", p.Bundle.Ranker != nil)
 	var serveErr error

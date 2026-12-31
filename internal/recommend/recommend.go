@@ -138,6 +138,9 @@ type Request struct {
 	// Recent is the client's list of the user's latest items, oldest
 	// first, used as the history when the stored one cannot be read.
 	Recent []string
+	// Bought, if not nil, holds the user's history in place of the
+	// pipeline's store, which is not asked (D405).
+	Bought history.Store
 	// Arm is the user's arm; with mode Retrieval the ranker is not run.
 	Arm experiment.Arm
 }
@@ -792,7 +795,7 @@ func appendSet(b []byte, raws []string) []byte {
 }
 
 // history returns the user's latest MaxRecent stored events before req.TS,
-// with req.Now those after it too, or, if they cannot be read within hctx,
+// or those of req.Bought, with req.Now those after it too, or, if they cannot be read within hctx,
 // the request's context bounded by the history budget, req.Recent, as the
 // bundle's internal IDs, with their times, nil for those of req.Recent, and
 // their number: the store holds raw item IDs, and those the bundle does not
@@ -801,11 +804,14 @@ func (p *Pipeline) history(ctx, hctx context.Context, req Request, d *degradatio
 	err = p.stalled(hctx, stageHistory, -1)
 	var raw []string
 	if err == nil {
-		ts := req.TS
+		ts, store := req.TS, p.History
 		if req.Now {
 			ts = history.Open(ts)
 		}
-		raw, times, err = p.History.Before(hctx, req.User, ts, MaxRecent)
+		if req.Bought != nil {
+			store = req.Bought
+		}
+		raw, times, err = store.Before(hctx, req.User, ts, MaxRecent)
 	}
 	if err != nil {
 		if err := ended(ctx, stageHistory); err != nil {

@@ -48,7 +48,7 @@ func runOnValkey(t *testing.T, log *slog.Logger, addr, brokers, preload string) 
 	dir := bundletest.Write(t)
 	done = make(chan error, 1)
 	go func() {
-		done <- run(log, listen[0], listen[1], dir, "", preload, "", addr, brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+		done <- run(log, listen[0], listen[1], "", dir, "", preload, "", addr, brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
 			recommend.Budgets{}, 100, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
 	}()
 	url, admin = "http://"+listen[0], "http://"+listen[1]

@@ -87,8 +87,10 @@ type Server struct {
 	// with 503 beyond a rate or a number in flight, as Handler finds it.
 	Limits Limits
 	gate   *gate
-	Now    func() time.Time
-	Log    *slog.Logger
+	// Retention is that of History, for the purchases of POST /v1/shelf.
+	Retention time.Duration
+	Now       func() time.Time
+	Log       *slog.Logger
 
 	ready           atomic.Bool
 	requests        *prometheus.CounterVec
@@ -409,12 +411,19 @@ func ParseRecommend(r io.Reader, now int64) (recommend.Request, error) {
 		return recommend.Request{}, err
 	}
 	req := recommend.Request{User: in.UserID, K: in.K, Own: in.Own.N, OwnAuto: in.Own.Auto, TS: ts, Now: in.TS == nil, Exclude: in.Exclude, Recent: in.Recent}
-	if in.Category != nil {
-		if req.Category = *in.Category; req.Category == "" {
-			return recommend.Request{}, badRequest(errors.New("category is empty; leave it out for items of the whole shop"))
-		}
+	req.Category, err = category(in.Category)
+	return req, err
+}
+
+// category returns a request's category, "" if it is absent.
+func category(name *string) (string, error) {
+	if name == nil {
+		return "", nil
 	}
-	return req, nil
+	if *name == "" {
+		return "", badRequest(errors.New("category is empty; leave it out for items of the whole shop"))
+	}
+	return *name, nil
 }
 
 // requestTime returns a request's ts, or now if it is absent.
@@ -431,18 +440,28 @@ func requestTime(ts *int64, now int64) (int64, error) {
 }
 
 func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
-	now := s.Now()
-	if !s.gate.allow(now) {
-		return s.turnAway(w, shedRate)
-	}
-	req, err := ParseRecommend(r.Body, now.UnixMilli())
+	resp, err := s.answer(w, r, ParseRecommend)
 	if err != nil {
 		return err
+	}
+	return writeJSON(w, http.StatusOK, resp)
+}
+
+// answer runs the recommendation request that parse reads from r's body,
+// under the admission limits, and counts it.
+func (s *Server) answer(w http.ResponseWriter, r *http.Request, parse func(io.Reader, int64) (recommend.Request, error)) (recommend.Response, error) {
+	now := s.Now()
+	if !s.gate.allow(now) {
+		return recommend.Response{}, s.turnAway(w, shedRate)
+	}
+	req, err := parse(r.Body, now.UnixMilli())
+	if err != nil {
+		return recommend.Response{}, err
 	}
 	// The slot is taken once the body is read: a client that holds back
 	// its body holds no slot.
 	if !s.gate.enter() {
-		return s.turnAway(w, shedInFlight)
+		return recommend.Response{}, s.turnAway(w, shedInFlight)
 	}
 	defer s.gate.leave()
 	req.Arm = s.Experiment.Assign(req.User)
@@ -452,10 +471,10 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 	s.historyItems.WithLabelValues(historyUnknown).Add(float64(resp.HistoryUnknown))
 	s.countLookup(resp)
 	if errors.Is(err, recommend.ErrUnknownCategory) {
-		return httpError{http.StatusNotFound, err}
+		return recommend.Response{}, httpError{http.StatusNotFound, err}
 	}
 	if err != nil {
-		return err
+		return recommend.Response{}, err
 	}
 	if resp.Dropped > 0 {
 		s.rankerTruncated.Inc()
@@ -486,7 +505,7 @@ func (s *Server) recommend(w http.ResponseWriter, r *http.Request) error {
 			ModelVersion: resp.ModelVersion, Items: items, Own: own, Degraded: resp.Degraded, Cached: resp.Cached != nil && *resp.Cached,
 		})
 	}
-	return writeJSON(w, http.StatusOK, resp)
+	return resp, nil
 }
 
 // countLookup counts a response's cache lookup, if it made one.
@@ -601,6 +620,22 @@ type EventsResponse struct {
 	Unknown *int `json:"unknown_items,omitempty"`
 }
 
+// checkEvents returns what is wrong with the first bad event of evs.
+func checkEvents(evs []events.Event, now int64) error {
+	for i, e := range evs {
+		if err := e.Validate(); err != nil {
+			return badRequest(fmt.Errorf("event %d: %w", i, err))
+		}
+		if e.TS < dataset.MinTS {
+			return badRequest(fmt.Errorf("event %d: %w", i, tooEarly(e.TS)))
+		}
+		if e.TS > now+MaxEventLead.Milliseconds() {
+			return badRequest(fmt.Errorf("event %d: ts %d is more than a day after the server clock, %d; ts counts milliseconds since the Unix epoch", i, e.TS, now))
+		}
+	}
+	return nil
+}
+
 // events hands the request's events to the producer and answers 202 once
 // it has accepted them all: stored, or acknowledged by the broker (D034).
 // It answers 503 if the producer fails or takes longer than EventsTimeout;
@@ -614,17 +649,8 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) error {
 	if len(in.Events) == 0 || len(in.Events) > MaxEvents {
 		return badRequest(fmt.Errorf("events must hold 1..%d events", MaxEvents))
 	}
-	now := s.Now().UnixMilli()
-	for i, e := range in.Events {
-		if err := e.Validate(); err != nil {
-			return badRequest(fmt.Errorf("event %d: %w", i, err))
-		}
-		if e.TS < dataset.MinTS {
-			return badRequest(fmt.Errorf("event %d: %w", i, tooEarly(e.TS)))
-		}
-		if e.TS > now+MaxEventLead.Milliseconds() {
-			return badRequest(fmt.Errorf("event %d: ts %d is more than a day after the server clock, %d; ts counts milliseconds since the Unix epoch", i, e.TS, now))
-		}
+	if err := checkEvents(in.Events, s.Now().UnixMilli()); err != nil {
+		return err
 	}
 	ctx := r.Context()
 	if s.EventsTimeout > 0 {
