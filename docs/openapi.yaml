@@ -94,11 +94,11 @@ paths:
         that at least five customers bought with the asked one, while at
         least five bought the asked one without them (D415). Places left go
         to the best sellers of the item's category, the one with the fewest
-        items if it is in several, and then of the whole shop (D441): those
-        of the bundle's stream window first, if it names one. `source` marks
-        each item. The answer is the same for every customer: name in
-        `exclude` what this one already has (D100). A bundle built before
-        0.6.0 gives best sellers alone.
+        items if it is in several that hold another item too (D433), and then
+        of the whole shop (D441): those of the bundle's stream window first,
+        if it names one. `source` marks each item. The answer is the same for
+        every customer: name in `exclude` what this one already has (D100). A
+        bundle built before 0.6.0 gives best sellers alone.
 
         The deadlines and `degraded` are those of `/v1/recommend`, and
         `-max-rate` and `-max-inflight` count both. An item the bundle does

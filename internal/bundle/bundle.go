@@ -212,11 +212,11 @@ func (c *Category) Has(id int32) bool {
 }
 
 // Narrowest returns the category with the fewest items of those that hold the
-// item, of equals the first by name, nil without one.
+// item and another one, of equals the first by name, nil without one (D433).
 func (b *Bundle) Narrowest(id int32) *Category {
 	var least string
 	for name, c := range b.Categories {
-		if old := b.Categories[least]; c.Has(id) && (old == nil || cmp.Or(cmp.Compare(len(c.IDs), len(old.IDs)), cmp.Compare(name, least)) < 0) {
+		if old := b.Categories[least]; len(c.IDs) > 1 && c.Has(id) && (old == nil || cmp.Or(cmp.Compare(len(c.IDs), len(old.IDs)), cmp.Compare(name, least)) < 0) {
 			least = name
 		}
 	}

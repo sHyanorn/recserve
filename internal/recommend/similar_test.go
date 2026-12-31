@@ -76,11 +76,12 @@ func naiveSellers(count []int, lists ...[]int32) []int32 {
 }
 
 // naiveNarrowest returns the category with the fewest items of those that hold
-// the item, of equals the first by name, and nil for an item in none.
+// the item and another one (D433), of equals the first by name, and nil for an
+// item in none.
 func naiveNarrowest(b *bundle.Bundle, item int32) *bundle.Category {
 	var least *bundle.Category
 	for _, name := range slices.Sorted(maps.Keys(b.Categories)) {
-		if c := b.Categories[name]; slices.Contains(c.IDs, item) && (least == nil || len(c.IDs) < len(least.IDs)) {
+		if c := b.Categories[name]; slices.Contains(c.IDs, item) && len(c.IDs) > 1 && (least == nil || len(c.IDs) < len(least.IDs)) {
 			least = c
 		}
 	}
