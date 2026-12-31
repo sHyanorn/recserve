@@ -61,8 +61,8 @@ def first(i, j, people, n):
     return out
 
 
-def tables(rows, ix):
-    """The rows of an item page by 0.5.0's bundle and by each of WAYS."""
+def tables(rows, ix, counts=COUNTS):
+    """The rows of an item page by 0.5.0's bundle and by each of WAYS with these counts."""
     seqs, n = build.sequences(rows, ix), len(ix) + 1
     user = np.repeat(np.arange(len(seqs)), np.fromiter(map(len, seqs.values()), np.int64))
     item = np.fromiter((i for s in seqs.values() for i in s), np.int64)
@@ -70,11 +70,15 @@ def tables(rows, ix):
     x.sum_duplicates()
     x.data[:] = 1
     buyers, both = np.diff(x.indptr), (x @ x.T).tocsr()
-    a, b = fresh.near(user, np.arange(len(user)), build.COOC_WINDOW)
-    pair, people = np.unique(np.unique((item[a] * n + item[b]) * len(seqs) + user[a]) // len(seqs), return_counts=True)
-    whole = both.tocoo()
     out = {BEFORE: build.cooc_table(seqs, n)[0]}
-    for count, (i, j, c) in {"whole": (whole.row, whole.col, whole.data), "near": (pair // n, pair % n, people)}.items():
+    for count in counts:
+        if count == "whole":
+            whole = both.tocoo()
+            i, j, c = whole.row, whole.col, whole.data
+        else:
+            a, b = fresh.near(user, np.arange(len(user)), build.COOC_WINDOW)
+            pair, c = np.unique(np.unique((item[a] * n + item[b]) * len(seqs) + user[a]) // len(seqs), return_counts=True)
+            i, j = pair // n, pair % n
         kept = (c >= PEOPLE) & (i != j)
         i, j, c = i[kept], j[kept], c[kept]
         had = np.asarray(both[i, j]).ravel() if len(i) else c
@@ -157,7 +161,7 @@ def counted(rows):
         late[users[u], ix[i]] |= t >= week
 
     def asked(rows):
-        now, last = tables(rows, ix), tables([r for r in rows if r[2] < week], ix)
+        now, last = (tables(some, ix, (COUNT,)) for some in (rows, [r for r in rows if r[2] < week]))
         return {w: Asked(*shown(rows, ix, now[w], w == BEFORE), now[w], last[w]) for w in now}
 
     (u, i), (v, a, b), buyers = np.nonzero(has), pairs_of(has, rng), has.sum(0)
@@ -234,6 +238,8 @@ MORE = [("shown for an item that nobody named, of 10, bought by the customer", N
 
 def every_shop(work):
     """The shops of attack and rows: a name, which their seeds share, and how to make it; those made up and those of public orders."""
+    for name in dict(CUTS):
+        shops.lines(work, name, 0)  # which keeps its lines beside the download, before many processes want them
     made = [(f"made up, {c:,} customers, {i:,} items, {tail}", made_up, c, i, tail, seed) for c, i in SIZES for tail in TAILS for seed in SEEDS]
     return made, [(f"{name}, {n:,} orders", public, work, name, n, seed) for name, n in CUTS for seed in SEEDS] + [(YEAR, year, work)]
 
