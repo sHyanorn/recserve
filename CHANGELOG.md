@@ -2,6 +2,21 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Security
+
+- **A list reads of a customer's purchases only what at least seven customers bought,** that customer among them (D420). Until 0.6.0 whoever ordered a product that only one or two others bought was shown by `/v1/recommend` mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought. Now it is 24%, 9% and 0%, as with the best sellers ([figures](https://github.com/sHyanorn/recserve/blob/main/bench-results/recommend-people/shelf-orders.md)). With two buyers, and with three to five, a list now tells as little ([figures](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#what-a-list-tells-of-another-customer)).
+- **What you do:** a round of `weekly.sh` with the new version, today and before you change the gateway by hand. Then clear the pages that your shop keeps in a cache.
+- **Not mended: what more than five other customers bought.** From six others on a list tells about what it told before, and most of it can come from one of them. Whoever orders a product under six addresses can open it to the rule. If you sell what people keep to themselves, go on leaving these products out of the list for sale ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#products-that-people-keep-to-themselves)).
+- **The best sellers count customers.** A product of the last 14 days is among them once five customers have bought it. After these come the products that the most customers bought in the whole export. Until now one customer's orders could fill the best sellers of a small shop (D421).
+
+### Before you upgrade
+
+- **Run the round with the new version first,** by [these commands](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-060-to-070). The gateway of 0.6.0 takes the new bundle, and the new gateway then starts with it. The other way round everybody sees best sellers alone until a round is through, since a bundle of 0.6.0 does not say how many customers bought a product (D422).
+- **From 0.5.0** the round ends with a refusal, and the page says how to go on from there.
+- **0.6.0 has the fault with any bundle.** Whoever goes [back to it](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#back-to-060) has it again.
+
 ## [0.6.0] - 2026-12-31
 
 ### Security
