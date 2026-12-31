@@ -562,7 +562,7 @@ def write(path, x):
 # What the two versions find where 0.6.0 was judged
 
 
-LISTS = {"without own": {}, "own 5": {"own": 5}, "own auto": {"own": "auto"}}
+LISTS = {"without own": {}, "own 5": {"own": 5}, "own auto": {"own": "auto"}, "own 10": {"own": 10}}  # the last was added after the registered run, for the small shops by the new version alone (D423)
 
 
 def orders(work, names):
@@ -598,7 +598,9 @@ def of_events(work, name, at, trees, to):
     for side, tree in trees.items():
         shown = ba.replayed(tree, to / side, sh.bundle(tree, data, to / side / "bundle", "Shop", **sh.SHOP), own.preloads(data), events, asks)
         right[f"{side}, without own"] = [[int(i in ten)] * 2 for (_, i, _), ten in zip((e for e, ask in zip(events, asks) if ask), shown, strict=True)]
-    return right
+    for k in (int(at), int(at) + 1):  # added after the registered run, as candidate.py's events_of has it (D423)
+        candidate.p.simple((name, k, work / "data", to))
+    return right | {"the weighed BM25": [[int(x)] * 2 for x in candidate.p.simple_rival(name, int(at) + 1, to)[1]]}
 
 
 def of_customers(work, name, _, trees, to):
@@ -755,24 +757,57 @@ def table(work, out):
     out.write_text("\n".join(text + judged_table(work)))
 
 
+AGAINST = ("own auto", "own auto/list a", 0), ("own 10", "own auto/list a", 0), ("without own", "without own/the simple way", 1), ("without own", "without own/BM25", 1), ("without own", "without own/the best sellers", 1)  # candidate.py's list a goes by the times bought, then current sales, then best sellers, and its simple way is the weighed BM25
+
+
 def judged_table(work):
     """Where 0.6.0 was judged: by set, and of the small shops by size, what the new version finds over 0.6.0 and over the best sellers."""
     by = defaultdict(list)
     for f in sorted((work / "judged").glob("*.json")):
         x = json.loads(f.read_text())
-        for name in {re.sub(r"^(X5)-.*|^([a-z]+-\d+)-.*|-\d+$", lambda m: m[1] or m[2] or "", f.stem), *([f.stem] if f.stem.startswith("X5") else [])}:
+        for name in sorted({re.sub(r"^(X5)-.*|^([a-z]+-\d+)-.*|-\d+$", lambda m: m[1] or m[2] or "", f.stem), *([f.stem] if f.stem.startswith("X5") else [])}):
             by[name].append(x)
     text = []
     for name, shops_ in by.items():
         x = {k: np.concatenate([np.reshape(s[k], (-1, 2)) for s in shops_]) for k in shops_[0] if not k.endswith("ms")}
         took = {k: np.percentile(np.concatenate([s[k] for s in shops_]), [50, 99]) for k in shops_[0] if k.endswith("ms")}
         row = lambda what, a, b, c: [what, f"{x[a][:, c].mean():.4f}", f"{x[b][:, c].mean():.4f}", over(x[a][:, c], x[b][:, c])]
-        lists = [how for how in LISTS if f"new, {how}" in x]
-        text += [f"### {name.replace('-', ', shops of ')}{' customers' * ('-' in name)}", "", f"{len(shops_)} {'periods' if len(lists) == 1 else 'shops'}, {len(x['new, without own']):,} asked.", "",
-                 *lines_of(["list", "this version", "0.6.0, or the best sellers", "change"], [*(row(f"{how}, all right products", f"new, {how}", f"old, {how}", 0) for how in lists if len(lists) > 1), *(row(f"{how}, new ones", f"new, {how}", f"old, {how}", 1) for how in lists),
-                                                                                             *([row("without own, over the best sellers", "new, without own", "new, best sellers", 1), row("the best sellers, this version's over 0.6.0's", "new, best sellers", "old, best sellers", 1)] if len(lists) > 1 else [])]),
+        lists = [how for how in LISTS if f"old, {how}" in x]
+        text += ["### " + re.sub("^X5-", "X5, the customers of remainder ", re.sub(r"^([a-z]+)-(\d+)$", r"\1, shops of \2 customers", name)), "", f"{len(shops_)} {'periods' if len(lists) == 1 else 'shops'}, {len(x['new, without own']):,} asked.", "",
+                 *lines_of(["list", "this version", "0.6.0, or what is named", "change"], [*(row(f"{how}, all right products", f"new, {how}", f"old, {how}", 0) for how in lists if len(lists) > 1), *(row(f"{how}, new ones", f"new, {how}", f"old, {how}", 1) for how in lists),
+                                                                                             *([row("without own, over the best sellers", "new, without own", "new, best sellers", 1), row("the best sellers, this version's over 0.6.0's", "new, best sellers", "old, best sellers", 1)] if len(lists) > 1 else []),
+                                                                                             *([row(f"own 10, over {version}'s own auto, {what}", "new, own 10", f"{side}, own auto", c) for side, version in (("old", "0.6.0"), ("new", "this version")) for c, what in enumerate(("all right products", "new ones"))] if "new, own 10" in x else []),
+                                                                                             *([row("without own, over the weighed BM25", "new, without own", "the weighed BM25", 1)] if "the weighed BM25" in x else [])]),
                  *(["An answer without `own` took {:.1f} ms in the middle and {:.1f} at the 99th percentile, and 0.6.0's {:.1f} and {:.1f}.".format(*took["new, without own, ms"], *took["old, without own, ms"]), ""] if took else [])]
-    return ["## Where 0.6.0 was judged, by the two versions' own builders and gateways", "", "Right products among ten, a customer, or an event of a category.", "", *text] if by else []
+    return ["## Where 0.6.0 was judged, by the two versions' own builders and gateways", "", "Right products among ten, a customer, or an event of a category.", "", *text, *beside_lists(work)] if by else []
+
+
+def beside_lists(work):
+    """This version at the small shops against the simple lists that 0.6.0 was held against, whose right products of each shop its record has: the mean of the two marketplaces and its 95% interval over draws of each one's shops."""
+    with gzip.open(sh.ROOT / "bench-results/candidate-060/small.json.gz", "rt") as f:
+        record = json.load(f)["small"]
+    by, shape = defaultdict(lambda: defaultdict(list)), defaultdict(list)
+    for r, at in zip(record, sorted(q.parent for q in (work / "small").glob("*/*/orders.json.gz")), strict=True):
+        x, inside = json.loads((work / "judged" / f"{at.parent.name}-{at.name}.json").read_text()), r["who"]["inside"]
+        assert at.parent.name == r["set"] and len(x["new, own auto"]) == inside["own auto/list a"][3], at
+        by[r["group"]][r["set"]].append([(np.sum(x[f"new, {how}"], 0)[c], inside[other][0] + inside[other][1]) for how, other, c in AGAINST])
+        with gzip.open(at / "orders.json.gz", "rt") as f:
+            shop = json.load(f)
+        mine = set(shop["mine"])
+        known = [(u, i) for u, i, t in shop["rows"] if u in mine and t < shop["T"]]
+        buyers = Counter(i for _, i in set(known))
+        shape[r["set"]].append((len(known) / len(buyers), sum(buyers[i] >= 7 for _, i in known) / len(known)))
+    text = ["### What the small shops are like", "", *lines_of(["set", "order lines per item", "of these on items that seven customers bought, the middle shop"], [[name, f"{min(x)[0]:.1f} to {max(x)[0]:.1f}", f"{np.median(x, 0)[1]:.0%}"] for name, x in sorted(shape.items())])]
+    for group in ("1 to 9", "10 to 49", "50 or more"):
+        rng, changes = np.random.default_rng(SEED), []
+        for shops_ in (by[group][name] for name in sorted(by[group])):
+            drawn = np.vstack([np.ones(len(shops_)), rng.multinomial(len(shops_), np.full(len(shops_), 1 / len(shops_)), RESAMPLES)])
+            sums = np.tensordot(drawn, np.array(shops_), 1)
+            changes.append(sums[..., 0] / sums[..., 1] - 1)
+        cell = lambda v: f"{v[0]:+.1%} ({np.percentile(v[1:], 2.5):+.1%} to {np.percentile(v[1:], 97.5):+.1%})"
+        text += [f"### Small shops where {group} customers bought an item again, their own customers", "",
+                 *lines_of(["this version, over", "both, the mean", *sorted(by[group])], [[f"{how}, over {other.partition('/')[2]}, {('all right products', 'new ones')[c]}", *(cell(v[:, n]) for v in (np.mean(changes, 0), *changes))] for n, (how, other, c) in enumerate(AGAINST)])]
+    return text
 
 
 if __name__ == "__main__":
