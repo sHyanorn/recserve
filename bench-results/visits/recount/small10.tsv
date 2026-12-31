@@ -1,0 +1,25 @@
+set	way	against	places	next	of_100	of_100_against	change	low	high	better	same	worse
+small shops of cosmetics	G	NEW	4	with	1.870	1.744	+7.2	+5.3	+9.1	54	0	9
+small shops of cosmetics	E	NEW	4	with	1.858	1.744	+6.5	+3.9	+9.3	47	1	15
+small shops of cosmetics	F	NEW	4	with	1.739	1.744	-0.3	-1.8	+1.3	30	0	33
+small shops of cosmetics	G	NEW	4	without	1.175	1.111	+5.8	+3.3	+8.2	46	3	14
+small shops of cosmetics	E	NEW	4	without	1.217	1.111	+9.6	+6.1	+13.1	49	0	14
+small shops of cosmetics	F	NEW	4	without	1.154	1.111	+3.9	+1.7	+6.1	44	2	17
+small shops of cosmetics	G	NEW	10	with	1.264	1.206	+4.8	+3.9	+5.7	63	0	0
+small shops of cosmetics	E	NEW	10	with	1.306	1.206	+8.3	+6.7	+9.9	57	0	6
+small shops of cosmetics	F	NEW	10	with	1.243	1.206	+3.0	+1.6	+4.5	42	1	20
+small shops of cosmetics	G	NEW	10	without	0.853	0.818	+4.3	+3.2	+5.6	55	5	3
+small shops of cosmetics	E	NEW	10	without	0.916	0.818	+12.0	+9.9	+14.1	57	0	6
+small shops of cosmetics	F	NEW	10	without	0.877	0.818	+7.2	+5.2	+9.2	54	0	9
+small shops of marketplace	G	NEW	4	with	1.023	0.727	+40.7	+35.9	+45.6	225	0	17
+small shops of marketplace	E	NEW	4	with	1.055	0.727	+45.2	+40.5	+50.2	226	0	16
+small shops of marketplace	F	NEW	4	with	0.739	0.727	+1.7	+0.7	+2.6	84	103	55
+small shops of marketplace	G	NEW	4	without	0.620	0.466	+32.9	+27.4	+38.8	195	5	42
+small shops of marketplace	E	NEW	4	without	0.654	0.466	+40.3	+34.7	+46.3	203	5	34
+small shops of marketplace	F	NEW	4	without	0.478	0.466	+2.4	+1.2	+3.7	81	120	41
+small shops of marketplace	G	NEW	10	with	0.700	0.557	+25.7	+23.1	+28.4	221	1	20
+small shops of marketplace	E	NEW	10	with	0.732	0.557	+31.3	+28.5	+34.2	230	0	12
+small shops of marketplace	F	NEW	10	with	0.555	0.557	-0.4	-0.9	+0.1	62	101	79
+small shops of marketplace	G	NEW	10	without	0.455	0.380	+19.8	+16.8	+22.9	201	1	40
+small shops of marketplace	E	NEW	10	without	0.484	0.380	+27.4	+24.1	+30.8	213	0	29
+small shops of marketplace	F	NEW	10	without	0.378	0.380	-0.4	-1.1	+0.2	57	112	73
