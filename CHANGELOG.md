@@ -14,6 +14,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 - **A weekly round without an export.** With `deploy/compose.yaml` and a shop that sends its purchases, `bash weekly.sh` alone builds the new bundle from the last round's orders and what the shop has sent since. With the same orders and the same list for sale it is the bundle that an export gives, to the byte. It stops if no purchases come, if they do not follow the last export, or if that has another time zone, and warns if far fewer come than usual (D320 to D322, D330 to D333, D357).
 - **Make a new export every four weeks.** Refunds, orders from elsewhere and items that are new on the list for sale never come as purchases. The round's report gives the date ([how](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-round-without-an-export), D323).
+- **A visitor without an order sees products of the same category on a product's page** of a WooCommerce shop, where the shelf showed the whole shop's best sellers. Offline at four shops, 0.28 to 1.50 of 100 products shown were then ones that the visitor bought within a week and had not looked at, and 0.21 to 0.88 of the whole shop's (D372, D373).
 - **Is it better than a list that you can write yourself?** `compare-bundles` now says so in the same run: `"own":"auto"` against what the customer bought most often and then the best sellers, with items bought before counted too (D392).
 
 ### Small shops
