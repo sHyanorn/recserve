@@ -157,7 +157,7 @@ This is for WooCommerce. One file shows a row of products and sends each purchas
 
 **On the page of a category** the shelf is of that category, and on every other page of the whole shop. On the page of a product it leaves that product out. `[recserve_shelf category="Clothing > Hoodies"]` shows that category on any page: write it with those above it, as in the export of the products, but a comma without `\`. `[recserve_shelf category=""]` shows the whole shop on the page of a category too.
 
-**When it works,** the page has a row of products under "You may also like…", in the shop's language and with its own prices, buttons and links. The row is as long as those of your shop page. Open the page in a private window for what a visitor gets: the best sellers of 14 days. A customer who is logged in and has an order that you have marked as `Completed` gets products that they have not bought in the last year.
+**When it works,** the page has a row of products under "You may also like…", in the shop's language and with its own prices, buttons and links. The row is as long as those of your shop page. `Add to cart` leaves the visitor on the page and shows `View cart` under the button, if the shop's setting for AJAX buttons is on. Open the page in a private window for what a visitor gets: the best sellers of 14 days. A customer who is logged in and has an order that you have marked as `Completed` gets products that they have not bought in the last year.
 
 **When it does not,** the place stays empty, and the rest of the page is as it was. If you are logged in as a manager of the shop, a line there says why:
 

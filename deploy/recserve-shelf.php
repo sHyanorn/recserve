@@ -38,6 +38,10 @@ add_shortcode('recserve_shelf', function ($given, $content = '') {
 		return $content;
 	}
 	$category = html_entity_decode($given['category'] ?? (is_product_category() ? substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3) : ''), ENT_QUOTES);
+	// WooCommerce's own script keeps the visitor on the page at a click on Add to cart. A block theme's product buttons, which have another, take it out of the head.
+	if (get_option('woocommerce_enable_ajax_add_to_cart') === 'yes') {
+		add_action('wp_footer', fn() => wp_enqueue_script('wc-add-to-cart'));
+	}
 	$id = wp_unique_id('recserve-shelf-');
 	// A browser keeps a page as it was for its button Back, also after somebody has logged out. So the shelf goes when the page does, one that is on its way
 	// too, and is asked for again when the page is back. The address is the page's own, so that a shop in several languages answers in that of the page.
