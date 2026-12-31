@@ -11,7 +11,7 @@ Somebody who had no part in [the study](../last.md) counted it again on 2026-12-
 | [rule11.tsv](rule11.tsv), [small11.tsv](small11.tsv) | a product's page as D441 fills it | 11 | `once11.py`, `small11.py` |
 | [rule12.tsv](rule12.tsv), [small12.tsv](small12.tsv) | the file with 14, 28, 56 and all days | 12 | `once12.py`, `small12.py` |
 
-`of_100` is right products of 100 places. Changes and their 95% intervals are in percent.
+`of_100` is right products of 100 places. Changes and their 95% intervals are in percent. In `period.tsv` the intervals without the next product, over the registered mix and over the category come from the ratio's own variance. All others are of 10,000 draws.
 
 **The data:** `cosmetics`, `events` and one visitor in eight of `marketplace` of REES46 ("You can use this dataset for free. Just mention the source of it") and `retailrocket` (CC BY-NC-SA 4.0), linked in D370, and YOOCHOOSE (CC BY-NC-ND 4.0, D375). Only figures are kept.
 
@@ -22,9 +22,11 @@ Somebody who had no part in [the study](../last.md) counted it again on 2026-12-
 
 Since then the views joined with the mix gain 29.2% at `retailrocket` and no longer 31.5%. The other four sets show the same figures.
 
+The times of `retailrocket` are now cut to whole seconds, those of one second in the order of the file, as the study reads them. It has 1,858 visitors and 3,950 pages, where it had 1,862 and 3,956. This was a way of reading and no fault.
+
 **What shows that it is right now.** Of 200 values that the study prints for four sets, `gate1.py` gives 199 to the last digit. The other is 0.599 for 0.600, which the study took from a gateway that was given the time of the day's first order. At YOOCHOOSE the category's list, 0.649, and the rows from views, 1.362, are those of [yoochoose.md](../yoochoose.md). `gate2.py` and `gate3.py` read 3,800 and 3,600 pages one by one in plain Python from the raw events, `window12.py` the rows of 2,400 products, and none differs. The tables give equal scores to the lower number, so 12 values at `cosmetics` and 8 at `marketplace` are one off the study's in the last digit.
 
-**Not checked:** `otto`, the large categories of last.md, the ways of the study that no rule names (by share, by cosine, looked at and then bought, VMIS-kNN, and two that need a gateway), and in rule 12 the rows of products with 20,000 views or more.
+**Not checked:** `otto`, the large categories of last.md, the ways of the study that no rule names (by share, by cosine, looked at and then bought, VMIS-kNN, and two that need a gateway), the lists of the small shops, which the same functions make, and in rule 12 the rows of products with 20,000 views or more.
 
 **Seen before.** The figures of the last 28 days had been seen, the study's and those of the first count, so rules 7 to 9 are a second count of them. Rules 10-3, 11 and 12 were counted once, after the mending.
 
