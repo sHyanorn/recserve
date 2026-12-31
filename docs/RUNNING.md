@@ -246,6 +246,8 @@ A page that sends no `own` gets the same answers in both arms. The exposure log 
 
 ## Item pages
 
+**If your item pages show `/v1/similar`, take it off them now.** In 0.2.0 to 0.5.0 the page of an item that only a few customers bought can show everybody what else these customers bought, and no setting prevents it. Until 0.6.0 ask for the best sellers there, `/v1/recommend` with a customer ID that nobody has: `{"user_id":"item-page","k":10,"exclude":["sku-07"]}`, `sku-07` being the page's item. Then clear your cached pages, and let nobody outside your shop reach the gateway without a [token](#a-token-on-the-api), since it goes on answering `/v1/similar`.
+
 `/v1/similar` lists what goes with one item:
 
 ```bash
