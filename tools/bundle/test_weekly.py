@@ -343,7 +343,7 @@ def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
 @pytest.mark.parametrize("note", ["note: for-sale.csv is the file of the last export, letter for letter",
                                   "left out: 12 purchases came after the last order of the last export and before its file was made, so they count as cancelled",
                                   "left out: 6 purchases without a customer or an item, or with a time over 30 days before the last export's end",
-                                  "note: 90 of the 100 customers of the last 365 days bought no product that 7 customers bought",
+                                  "note: 90 of the 100 customers of the last 365 days bought no product that 7 customers bought, so their lists are the best sellers. That is most of them",
                                   "note: 3 users are here under two IDs or more that differ in capital letters alone", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)",
                                   "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70",
                                   "606 rows of the last export are gone: 6 of 2026-06-17, 6 of 2026-08-22, 5 of 2025-10-09, 589 of other days",
