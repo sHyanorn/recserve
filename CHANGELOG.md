@@ -53,6 +53,7 @@ A bold change is a loss for certain. The small shops are cut from the orders of 
 - **The first purchase after a restart** could take 5 seconds to its customer's history, and a gateway 5 seconds more to start. Both now wait half a second at most (D317).
 - **An export with its customers mixed up,** as after somebody sorted one column by itself. The first split asks about the column of customers if it holds a few dozen values, or one with most of the rows, as a country's does, and names the column that looks more like customers. If a round has taken such a file, the next one stops and says that the last export may be the wrong one ([what to do](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#when-the-last-export-was-wrong)).
 - **Days without an order** since the last export are named, if the shop usually sells on them.
+- **The commands for [a token on the API](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#a-token-on-the-api)** made a file that the gateway's container could not read. The page has a line for a container now.
 
 ## [0.5.0] - 2026-12-31
 
