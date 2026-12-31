@@ -751,9 +751,6 @@ def main(argv):
                 listed_names[row[at].strip()] = name
         with open(a.for_sale, "rb") as f:
             listed = hashlib.file_digest(f, "sha256").hexdigest()
-    elif a.last and a.since is None and os.path.exists(list_sum(a.last, a.category)):
-        sys.exit("the last export came with a list of the items for sale, and this one has none, so what that list left out would be recommended to everybody. Name the new "
-                 f"list with --for-sale FILE. If every item in {a.csv} is for sale now, add --last '' to this one run ({a.last})")
 
     now = now_ms()
     if a.since is not None and os.path.exists(path := names_of(a.last, a.category)):
