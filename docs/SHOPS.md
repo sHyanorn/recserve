@@ -152,7 +152,7 @@ It is the SHA-256 of the e-mail address, in small letters and without blanks aro
 This is for WooCommerce. One file shows a row of products and sends each purchase to the gateway. It was tried with WordPress 7.2 and WooCommerce 11.4.1, on the themes Ipsum, Twenty Twenty-Five and Storefront.
 
 1. Put [`recserve-shelf.php`](../deploy/recserve-shelf.php) into `wp-content/plugins/` of the shop. There you can switch it off in the admin, which `mu-plugins/` does not allow.
-2. If the gateway runs on another machine, change the address at the top of the file, and `127.0.0.1:8080:8080` in `compose.yaml` to that machine's private address. Let only the shop reach that port, since the gateway answers whoever asks.
+2. If the gateway runs on another machine, change the address at the top of the file, and `127.0.0.1:8080:8080` in `compose.yaml` to that machine's private address. Let only the shop reach that port, since the gateway answers whoever asks. If yours asks for [a token](RUNNING.md#a-token-on-the-api), write `define('RECSERVE_TOKEN', '<the token>');` into the shop's `wp-config.php`, above the line that says to stop editing.
 3. In the admin open Plugins and activate `recserve shelf`.
 4. Open the page that is to have the shelf, as the home page, add the block `Shortcode` and write `[recserve_shelf]` into it, and nothing else. A page can have several, each in a block of its own.
 5. For the pages of the categories open Appearance, Editor, Templates, `Product Catalog`, and add the same block under the products. This template also makes the page of the shop. A classic theme, as Storefront, has no such editor: there open Products, Categories, and write `[recserve_shelf]` into the `Description` of each category.
@@ -164,6 +164,7 @@ This is for WooCommerce. One file shows a row of products and sends each purchas
 **When it does not,** the place stays empty, and the rest of the page is as it was. If you are logged in as a manager of the shop, a line there says why:
 
 - `Failed to connect`: the gateway is stopped, still loads its files, or has another address.
+- `unauthorized`: the gateway asks for a token, and `wp-config.php` has none or another.
 - `What answers at … is no recserve gateway`: the address at the top of the file is another service's, as that of the shop itself, or has the port 8081 or a path as `/v1` behind it.
 - `Operation timed out`: it took longer than a second. The page does not wait for it. For the next 30 seconds no shelf asks, so that a gateway that hangs does not slow the shop. So a shelf can come back 30 seconds after the gateway. Orders are sent all the same.
 - `2 products to show, and a row has 4`: hidden and sold out products are left out, and a row that is not full is not shown. A small category may have no more.
