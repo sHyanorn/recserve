@@ -378,7 +378,7 @@ def ceiling(work, out):
                    "## What of it could still be found", "", "Of the products in first orders, those looked at in the same visit before, those looked at in an earlier visit alone, and those never. A page is a product's page opened for the first time in a visit, in the seven days before the first order. The last column is the ceiling: the share of these pages, the mean over the visitors who opened one, at which a product of the order had not been looked at yet.", "",
                    *table(["looked at in the visit", "in an earlier visit alone", "never", "visitors who opened a page", "pages with a product to find"],
                           lambda n, x: [f"{x[c]:.1%}" for c in ("inside", "earlier", "never", "asked", "open")]),
-                   "## Who knows the products to find", "", "Of the products to find at these pages, up to five pages of a visitor: those that anybody had bought before the period, which is all that a build from orders can show, those that anybody had looked at, and those of a category that the visit had looked at.", "",
+                   "## Who knows the products to find", "", "Of the products to find at these pages, up to five pages of a visitor: those that anybody had bought before the period, which is all that a build from orders can show, those that anybody had looked at, and those of a category that the visit had looked at. `otto` names no categories.", "",
                    *table(["bought before by anybody", "looked at before by anybody", "of a category looked at"], lambda n, x: [f"{x[c]:.1%}" for c in ("known", "viewed", "alike")])][:-1])
 
 
