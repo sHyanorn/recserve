@@ -4544,7 +4544,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 ## D363 Texts do not go into the product: the column of likeness fails the check
 - Date: 2026-12-31
 - State: refused by D361's rule. Nothing is built. The check was read once, for the column that D362 took. The table is `bench-results/new-items/check.md`
-- **The answer.** The text of an export does not make lists better at every kind of shop. The column gains where many items are new or names say much, and it costs sales where customers come back to the same goods
+- **The answer.** The text of an export does not make lists better at every kind of shop. The column gains for certain at `uci`, `pakistan` and four of Amazon's five, loses for certain at `cosmetics` and X5, and shows neither at `electronics` and `jewelry`
 
   | Point of the rule | Found | Holds |
   |---|---|---|
