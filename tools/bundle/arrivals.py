@@ -9,6 +9,7 @@ usage: arrivals.py orders WORK [NAME...]
        arrivals.py check WORK WAY OUT
        arrivals.py early WORK [--jobs N]
        arrivals.py texts WORK OUT
+       arrivals.py limit WORK OUT [--jobs N]
 
 NAME is one of SETS. orders downloads a set and keeps the customer, the item
 and the time of each purchase in WORK, and what the set says of each item, and
@@ -30,7 +31,8 @@ which widths says how much the check will be able to tell, and keeps in WORK wha
 is right; it goes on where it was. At MARKED it asks a text model too. choose and
 check write the table of their half and apply D361's rule. early asks two shops
 for a month of 2018, with the texts of 2023 and with those of 2018, and texts
-writes what that changes.
+writes what that changes. limit counts how many right items the column's
+candidates push out of those that the ranker sees.
 
 OUT must not exist. It needs three packages more: uv run --with pyarrow==22.0.0
 --with openpyxl==3.1.5 --with orjson==3.11.4. None of what WORK holds enters the
@@ -917,6 +919,32 @@ def check(work, way, out):
                    "", *shop_table(x), "", "## By how often the customer had bought", "", "| Shop | " + " | ".join(groups) + " |", "|---" * 4 + "|", *(f"| {name} | " + " | ".join(said(*changes[name, who]) for who in groups) + " |" for name in x), *beside(work, x, "check")])
 
 
+MIDDLE = {"uci": 38, "electronics": 16, "cosmetics": 5, PARTS[0]: 0, "jewelry to its end": 40, "pakistan to its end": 40}  # a bundle of each shop that checks
+
+
+def crowded(a):
+    """For the customers of a bundle, by 0.7.0's sources and by the column's: how many candidates they have, how many right items are among these, and how many among those that the ranker sees. No ranker is taught."""
+    (name, k), work = a
+    p.SPAN = span(name)
+    b = bundle(name, work, starts_of(name, work)[k], k % 3 + 1, True)
+    rows, both, out = b.known + b.week, tables(b, words_of(said_of(name, work, b))), []
+    side = p.Side(vectors(name, work, b)[1], build.BASELINE_ALS["regularization"], fresh.State(rows, b.ix, p.YEAR), {n: (how, table) for n, (how, _, table) in both.items()}, used=LIKENESS.sources)
+    x = p.Asked(p.Case(rows, [b.T], True), 0, rows, b.ix, True)
+    asks = [r for r, hist in enumerate(x.hists) if len(hist)]
+    for r, (ids, bits, *_) in zip(asks, side.ask([(x.hists[r], x.ts[r], x.times[r]) for r in asks])):
+        want = np.isin(ids, list(x.wanted[r]))
+        out.append([n for way in (COLUMNS, LIKENESS) for n in ((bits & way.sources > 0).sum(), want[bits & way.sources > 0].sum(), want[way.rows(bits)].sum())])
+    return name, len(out), np.mean(out, 0)
+
+
+def limit(work, out, jobs):
+    """Why the column loses where it does."""
+    with ProcessPoolExecutor(jobs, max_tasks_per_child=1) as pool:
+        lines = [f"| {name} | {n:,} | {x[0]:.0f} | {x[3]:.0f} | " + " | ".join(f"{100 * v:.1f}" for v in x[[1, 4, 2, 5]]) + f" | {x[5] / x[2] - 1:+.1%} |" for name, n, x in pool.map(crowded, [(at, work) for at in MIDDLE.items()])]
+    sh.write(out, ["# What the likest items push out of the ranker's candidates", "", f"`arrivals.py limit` at {sh.head()}: one bundle of each shop that checks, counted after the check to say why the column loses there. The ranker sees {build.RANKER_ROWS} candidates at most. Right items are those of 100 requests.", "",
+                   "| Shop | Requests | Candidates of a request, 0.7.0 | with the likest 200 | Right among all, 0.7.0 | with the likest 200 | Right among those that the ranker sees, 0.7.0 | with the likest 200 | Change of these |", "|---" * 9 + "|", *lines])
+
+
 def widths(work, out):
     """How wide the intervals of the check's first lines will be, before anything of it is read, by weeks that were read before: those of `electronics` that choose, and the last 24 of `jewelry` and `pakistan` before the days that are unread. The check has twice as many of `jewelry`. It says how many right items 0.7.0 has there and half the width of each way's interval, and no change of any way."""
     x = {name: found(work, name, ks) for name, ks in half(work, "widths").items()}
@@ -932,7 +960,7 @@ def widths(work, out):
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("step", choices=("orders", "ceiling", "ask", "choose", "check", "early", "texts", "widths"))
+    p.add_argument("step", choices=("orders", "ceiling", "ask", "choose", "check", "early", "texts", "widths", "limit"))
     p.add_argument("work", type=pathlib.Path)
     p.add_argument("rest", nargs="*")
     p.add_argument("--jobs", type=int, default=3)
@@ -959,6 +987,8 @@ def main():
         texts_apart(a.work, pathlib.Path(*a.rest))
     elif a.step == "widths":
         widths(a.work, pathlib.Path(*a.rest))
+    elif a.step == "limit":
+        limit(a.work, pathlib.Path(*a.rest), a.jobs)
     else:
         choose(a.work, pathlib.Path(*a.rest))
 
