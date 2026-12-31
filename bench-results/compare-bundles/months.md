@@ -2,7 +2,7 @@
 
 Counted on 2026-12-31 for D390 by [months.py](months.py), whose head says how to run it, after a second reader had found it by a program of their own. UCI Online Retail II, a wholesaler, was exported as it stood at the start of 13 months. Each export was split and built with `--cutoff`, and [compare_bundles.py](../../tools/bundle/compare_bundles.py) asked the gateway. [months.json](months.json) has the counts. These orders had been read before, for other questions.
 
-The last tables ask what the t interval says where both lists are equally good over the year. Each month keeps the part of its difference that the draw of the customers does not explain, and the 13 parts have a mean of 0. A file has its customers from one month, and there are 40,000 for each month. Each word may be right for the weeks of its file. It is wrong for the year.
+The last table of each part asks what the t interval says where one list finds as much as the other over the year, or 1.2 or 1.5 times as much. Each month keeps the part of its difference that the draw of the customers does not explain. A file has its customers from one month, and there are 40,000 for each month. A word may be right for the weeks of its file and wrong for the year.
 
 ## New items, against the best sellers
 
@@ -24,13 +24,19 @@ Over the 13 exports the bundle finds 0.204 right items a customer more. The stan
 | 2011-11-01 | 2011-09-16 | 1,831 | +0.239 (+0.194 to +0.283) |
 | 2011-12-01 | 2011-10-24 | 1,890 | +0.183 (+0.134 to +0.231) |
 
-| customers | one export | two months that follow say the same | three | two exports whose newest files share no order | three |
-|---:|---:|---:|---:|---:|---:|
-| 40 | 6.7% | 0.3% | 0.0% | 0.2% | 0.0% |
-| 200 | 15.3% | 2.2% | 0.3% | 1.2% | 0.0% |
-| 1,000 | 46.4% | 22.4% | 11.2% | 11.6% | 0.0% |
+Each share is of the runs, or pairs or threes of runs, that all say that the bundle beats the other. Without a shared order there are 11 pairs and 9 threes.
 
-Pairs without a shared order: 11, and threes: 9.
+| over the year the bundle finds | customers | one run | two exports a month apart | two without a shared order | three | two of months drawn at random | three |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| as much | 40 | 2.3% | 0.1% | 0.0% | 0.0% | 0.1% | 0.0% |
+| as much | 200 | 7.2% | 0.8% | 0.7% | 0.0% | 0.5% | 0.0% |
+| as much | 1,000 | 22.9% | 8.6% | 7.5% | 0.0% | 5.2% | 1.2% |
+| 1.2 times | 40 | 18.1% | 4.1% | 3.5% | 0.4% | 3.3% | 0.6% |
+| 1.2 times | 200 | 59.1% | 42.0% | 36.4% | 15.6% | 35.0% | 20.7% |
+| 1.2 times | 1,000 | 89.3% | 80.2% | 77.2% | 66.4% | 79.7% | 71.1% |
+| 1.5 times | 40 | 71.1% | 52.9% | 52.5% | 36.7% | 50.6% | 36.0% |
+| 1.5 times | 200 | 99.7% | 99.4% | 99.4% | 99.1% | 99.5% | 99.2% |
+| 1.5 times | 1,000 | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
 
 ## All items, `"own":"auto"` against the simple list
 
@@ -52,12 +58,18 @@ Over the 13 exports the bundle finds 0.158 more. The standard deviation is 0.082
 | 2011-11-01 | 2011-09-16 | 1,831 | +0.080 (+0.019 to +0.141) |
 | 2011-12-01 | 2011-10-24 | 1,890 | +0.214 (+0.152 to +0.277) |
 
-| customers | one export | two months that follow say the same | three | two exports whose newest files share no order | three |
-|---:|---:|---:|---:|---:|---:|
-| 40 | 6.1% | 0.2% | 0.0% | 0.2% | 0.0% |
-| 200 | 12.4% | 1.1% | 0.1% | 0.5% | 0.0% |
-| 1,000 | 39.9% | 12.5% | 2.0% | 4.1% | 0.1% |
+Each share is of the runs, or pairs or threes of runs, that all say that the bundle beats the other. Without a shared order there are 11 pairs and 9 threes.
 
-Pairs without a shared order: 11, and threes: 9.
+| over the year the bundle finds | customers | one run | two exports a month apart | two without a shared order | three | two of months drawn at random | three |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| as much | 40 | 2.6% | 0.1% | 0.1% | 0.0% | 0.1% | 0.0% |
+| as much | 200 | 6.0% | 0.5% | 0.1% | 0.0% | 0.4% | 0.0% |
+| as much | 1,000 | 20.1% | 6.2% | 0.5% | 0.1% | 4.0% | 0.8% |
+| 1.2 times | 40 | 71.4% | 49.7% | 49.5% | 35.4% | 51.0% | 36.4% |
+| 1.2 times | 200 | 99.9% | 99.8% | 99.9% | 99.8% | 99.8% | 99.8% |
+| 1.2 times | 1,000 | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
+| 1.5 times | 40 | 100.0% | 100.0% | 100.0% | 99.9% | 100.0% | 99.9% |
+| 1.5 times | 200 | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
+| 1.5 times | 1,000 | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% | 100.0% |
 
-A newest file holds three to eleven weeks here, so two exports one month apart share many of its orders, and with them their word. This is one shop. How far lists trade places at a retailer is not known.
+A newest file holds three to eleven weeks here, so two exports one month apart share many of its orders, and with them their word. The pairs and threes without a shared order are few, so beside them stand months drawn at random. This is one shop. How far lists trade places at a retailer is not known.

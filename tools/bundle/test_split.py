@@ -1011,6 +1011,15 @@ def test_what_differs_from_the_last_export(weeks, capsys):
     assert "%, are in this one (" + str(d / "last") + ")\nno row is new: is this the last export again?\n" in capsys.readouterr().out
 
 
+def test_an_export_that_begins_later(weeks, capsys):
+    """The rows from before it are in no share: a swap warns if they are many (D155), and the split says how many they are."""
+    d, rows = weeks
+    split.main([written(d, "next", [r for r in rows if r[2] >= day(60)]), str(d / "next"), "--last", str(d / "last")])
+    older = {r[2] for r in rows if r[2] < day(60)}
+    n = len({r for r in rows if r[2] < day(60)})
+    assert f"100.0%, are in this one ({d}/last). Its {n} earlier rows, from {iso(min(older))[:10]} on, are not compared, since this one begins later\n" in capsys.readouterr().out
+
+
 def test_items_that_an_old_list_brings_back(weeks, capsys):
     """The last export's list had left i70 to i79 out. The next one has two of them again and a new item, as a list from before that does. A list that
     is as it was brings nothing back, nor do orders from before the last export's first."""

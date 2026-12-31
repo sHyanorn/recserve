@@ -48,7 +48,7 @@ TODAY = ("What you can do today: {} show the best sellers, which the gateway giv
          "Compare again when you have more orders.")
 NOTE = ("A right item is one that the customer buys in this file, and but for the last table one that they never bought before. The simple list there is one that a shop "
         f"can write itself: what the customer bought most often, of equals what sold more in the {STREAM} days before, and then the best sellers. They bought these items "
-        "without having been shown them, so only an A/B test tells what a bundle sells. This file speaks for its own weeks: compare on later exports too before you decide, and judge a bundle that you chose by this file on the next one. "
+        "without having been shown them, so only an A/B test tells what a bundle sells. This file speaks for its own weeks: before you decide, compare again on the orders from before it, as tools/bundle/README.md says. Judge a bundle that you chose by this file on the next one. "
         f"It takes {FEWEST} customers with another number of right items to say that one is better. "
         "If you built the one you keep with --cutoff, build it again without and serve that.")
 
