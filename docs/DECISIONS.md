@@ -1913,6 +1913,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The items for sale come from WooCommerce's own export of products, by a line of awk that keeps the published ones. `Product Id` in the orders is the product's number for a variation too, so all variations are one item, and the export of products leaves them out
 - Checked by hand on WordPress 7.2 with WooCommerce 11.4.1 and the plugin 4.1.5, through its page in a browser as docs/SHOPS.md says, on seven invented orders. Jane@Example.com and jane@example.com came out as one ID, an order without an address with none, and a returned line, a refunded, a cancelled and an unpaid order were not in the file
 - Limits: the plugin may change its names. The box for PHP needs the right `edit_themes`, and the page gives `tr` for those without it. Nothing in the file marks a test order
+- Amended 2026-12-31: `On hold` is out too. Such an order waits for its payment, and somebody could place some for nothing and read from the lists what others bought (D415). Once paid it is `Processing`, and the next export has it. The plugin sent paid orders alone already. Tried with `split.py` on a made-up shop: the first export without such orders says `rows of the last export are gone`, and stops if they are over a tenth of the last one, for which docs/SHOPS.md gives `--last ''`. The export after it, with the same orders paid, goes through without a word
 
 ## D173 A Shopify export that a spreadsheet has spoiled or that is only a part is refused
 - Date: 2026-12-24
