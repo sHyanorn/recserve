@@ -5,7 +5,7 @@ usage: shelf_rules.py tells|finds|auto|bulk|helpers|sellers WORK [--shop NAME...
 
 A trial in this process: nothing of the product is changed, and what a gateway reads is replayed with build.py's own functions. tells asks, for a
 known buyer of a product, for the list of somebody new who ordered it too, and counts how many of the products there the buyer had, with the
-buyer's orders and without them. finds counts the right items among ten of the customers who buy in the 28 days after a build and had bought before,
+buyer's orders, without them, and with another customer who bought the product in the buyer's place, so that it has as many as before. finds counts the right items among ten of the customers who buy in the 28 days after a build and had bought before,
 on periods from before the shops' validation cuts, which runs before have used for choosing. auto counts all right items of `own` "auto" there, for
 rules under which the ranker learns as today. bulk has one customer of a small shop buy a product
 on five days and counts who else sees it. helpers opens a gate with orders of accounts that somebody holds, and sellers counts in small shops what the
@@ -20,6 +20,7 @@ HERE = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
+import bisect
 import functools
 import json
 import os
@@ -284,7 +285,7 @@ class Shop:
 
 GROUPS = {"1": (1, 1), "2": (2, 2), "3 to 4": (3, 4), "5": (5, 5), "6 to 10": (6, 10), "11 to 20": (11, 20)}
 ASKED, PART = 300, .05  # products of a group, and the most of the customers who are left out at once
-CASES = ("one", "eight more", "two")
+SWAPPED = 24  # more than the parts of any shop
 
 
 def asked_of(rows, seed):
@@ -313,9 +314,26 @@ def asked_of(rows, seed):
     return out, had
 
 
+def in_their_place(asks, had):
+    """The orders by which other customers stand in for the buyers of the asks: of what was asked about, at the buyer's time, by the customer who has not bought it,
+    stands in for nobody yet and whose number of products is nearest to the buyer's others."""
+    gone, taken, out = {v for *_, v in asks}, set(), {}
+    left = sorted((u for u in had if u not in gone), key=lambda u: (len(had[u]), u))
+    sizes = [len(had[u]) for u in left]
+    for case, _, items, v in asks:
+        about = tuple(items if case == "two" else items[-1:])
+        if (v, about) not in out:
+            at = bisect.bisect_left(sizes, len(had[v]) - len(about))
+            near = (left[n] for d in range(len(left)) for n in (at + d, at - d - 1) if 0 <= n < len(left))
+            u = next(u for u in near if u not in taken and not had[u].keys() & set(about))
+            taken.add(u)
+            out[v, about] = [(u, i, had[v][i]) for i in about]
+    return [r for rows in out.values() for r in rows]
+
+
 def tells(a):
     """Of one shop for each rule and ask the buyer, by a number, and of the first four and of ten how many are theirs and how many there are: with
-    everybody's orders, or without those of a part of the buyers looked for."""
+    everybody's orders, without those of a part of the buyers looked for, or from part SWAPPED on with others in the place of these."""
     work, name, part, rules = a
     out = work / "tells" / f"{name}.{part}.json"
     kept, began = json.loads(out.read_text()) if out.exists() else {}, time.time()
@@ -323,14 +341,14 @@ def tells(a):
         return
     rows, seed = rows_of(work, name)
     asks, had = asked_of(rows, seed)
-    parts = parts_of(asks, had)
-    if part >= parts:
+    parts, swapped = parts_of(asks, had), part >= SWAPPED
+    if part % SWAPPED >= parts and part >= 0:
         return
     looked = {v: n for n, v in enumerate(dict.fromkeys(v for *_, v in asks))}
-    numbers = [n for n, x in enumerate(asks) if part < 0 or looked[x[-1]] % parts == part]
+    numbers = [n for n, x in enumerate(asks) if part < 0 or looked[x[-1]] % parts == part % SWAPPED]
     asks = [asks[n] for n in numbers]
     mine, end = {x[-1] for x in asks} if part >= 0 else set(), max(t for *_, t in rows)
-    shop = Shop([r for r in rows if r[0] not in mine])
+    shop = Shop([r for r in rows if r[0] not in mine] + (in_their_place(asks, had) if swapped else []))
     ix, raw, rng = shop.ix, [None, *shop.ix], np.random.default_rng(seed)
     known = [[ix[i] for i in items if i in ix] for _, _, items, _ in asks]
     of = [(-1, h, [end + MINUTE] * len(h), end + 2 * MINUTE) for h in known]
@@ -565,7 +583,7 @@ def kept_of(work, step):
     return out
 
 
-CHIEF = "0.6.0", "gate 6", "gate 11", *(r for r in RULES if "in all" in r)  # the rules that every case is told of; the first is told of all
+CHIEF = "0.6.0", *(r for r in RULES if "in all" in r)
 
 
 def lines_of(names, rows):
@@ -573,28 +591,29 @@ def lines_of(names, rows):
     return ["| " + " | ".join(names) + " |", "|---" + "|---:" * (len(names) - 1) + "|", *("| " + " | ".join(row) + " |" for row in rows), ""]
 
 
-def told(by, case, at):
-    """For a rule and a group how many points more of the products shown are the buyer's with everybody's orders than without the buyers', with the 95% interval over
-    the buyers and the number of asks."""
+def told(by, case, at, swapped):
+    """For a rule and a group how many points more of the products shown are the buyer's with everybody's orders than without the buyers', or with others in their
+    place, with the 95% interval over the buyers and the number of asks."""
     of = lambda g: ("3 to 4", "5") if g == "3 to 5" else (g,)
     place = 1 if at == FIRST else 3
 
     def cell(r, g):
-        both = {True: {}, False: {}}
+        there, gone = {}, {}
         for name, rules in by.items():
             shop, _, part = name.rpartition(".")
-            for one in of(g):
-                both[part == "-1"] |= {(shop, n): x for n, x in rules[r].get(f"{case}/{one}", {}).items()}
+            if part == "-1" or (int(part) >= SWAPPED) == swapped:
+                for one in of(g):
+                    (there if part == "-1" else gone).update({(shop, n): x for n, x in rules[r].get(f"{case}/{one}", {}).items()})
         buyers = defaultdict(lambda: np.zeros(4))
-        for (shop, n), x in both[True].items():
+        for (shop, n), x in there.items():
             # Of today the share of those who ask who are shown the product after the order, and before it.
-            buyers[shop, x[0]] += (x[place], 1, x[place + 1], 1) if case == "today" else (*x[place : place + 2], *both[False][shop, n][place : place + 2])
+            buyers[shop, x[0]] += (x[place], 1, x[place + 1], 1) if case == "today" else (*x[place : place + 2], *gone[shop, n][place : place + 2])
         if not buyers:
             return "", 0
         x = np.stack(list(buyers.values()))
         drawn = np.random.default_rng(SEED).multinomial(len(x), np.full(len(x), 1 / len(x)), RESAMPLES) @ x
         points = lambda x: 100 * (x[..., 0] / np.maximum(x[..., 1], 1) - x[..., 2] / np.maximum(x[..., 3], 1))
-        return "{:+.1f} ({:+.1f} to {:+.1f})".format(points(x.sum(0)), *np.percentile(points(drawn), [2.5, 97.5])), len(both[True])
+        return "{:+.1f} ({:+.1f} to {:+.1f})".format(points(x.sum(0)), *np.percentile(points(drawn), [2.5, 97.5])), len(there)
     return cell
 
 
@@ -609,15 +628,17 @@ def over(a, b):
 def table(work, out):
     text, cases = ["# Rules against a list that shows another customer's purchases: small trials", "", f"`shelf_rules.py table` at {sh.head()}. What each rule is stands at `RULES` there. 95% intervals over {RESAMPLES:,} draws of the customers, or of the buyers looked for.", ""], kept_of(work, "tells")
     groups = [*list(GROUPS)[:4], "3 to 5", *list(GROUPS)[4:]]
-    for case, at, what in (("one", FIRST, "Somebody new orders a product that so many customers have. How many of the first four are other products of one of those buyers, in points over the same without that buyer's orders"),
-                           ("one", K, "The same among the first ten"), ("eight more", FIRST, "The same for somebody with eight more products of their own, first four"),
-                           ("two", FIRST, "The same for somebody who orders two products that only this buyer has both, first four"),
-                           ("today", FIRST, "Somebody orders the product today and with it one that nobody had with it. How many points more of those who ask are shown that one among the first four")):
+    new, over_ = "Somebody new orders a product that so many customers have.", {False: "without that buyer's orders", True: "with another customer who bought it in that buyer's place"}
+    first = f"{new} How many of the first four are other products of one of those buyers, in points over the same"
+    for case, at, swapped, what in (*(("one", FIRST, x, f"{first} {over_[x]}") for x in over_), *(("one", K, x, f"The first ten, over the same {over_[x]}") for x in over_),
+                                    *(("eight more", FIRST, x, f"Somebody with eight more products of their own, first four, over the same {over_[x]}") for x in over_),
+                                    *(("two", FIRST, x, f"Somebody who orders two products that only this buyer has both, first four, over the same {over_[x]}") for x in over_),
+                                    ("today", FIRST, False, "Somebody orders the product today and with it one that nobody had with it. How many points more of those who ask are shown that one among the first four")):
         text += [f"## {what}", ""]
         for name, by in cases.items():
-            cell = told(by, case, at)
+            cell = told(by, case, at, swapped)
             of = ["all"] if case == "two" else groups
-            text += [f"### {name}", "", *lines_of(["rule", *(f"{g}, {cell('0.6.0', g)[1]:,} asked" for g in of)], [[r, *(cell(r, g)[0] for g in of)] for r in (RULES if (case, at) == ("one", FIRST) else CHIEF) if all(r in x for x in by.values())])]
+            text += [f"### {name}", "", *lines_of(["rule", *(f"{g}, {cell('0.6.0', g)[1]:,} asked" for g in of)], [[r, *(cell(r, g)[0] for g in of)] for r in CHIEF if all(r in x for x in by.values())])]
     text += ["## Right new products among ten, of customers with a history", ""]
     for name, by in kept_of(work, "finds").items():
         cells = {r: np.concatenate([np.reshape(x[r], (-1, 4)) for x in by.values()]) for r in RULES if all(r in x for x in by.values())}
@@ -658,6 +679,6 @@ if __name__ == "__main__":
     if a.step == "table":
         sys.exit(table(a.work, a.out))
     shops_ = a.shop or {"tells": TELLS, "helpers": TELLS, "finds": FINDS, "auto": FINDS, "bulk": BULKS, "sellers": SELLERS}[a.step]
-    todo = [(a.work, s, part, a.rule) for s in shops_ for part in (range(-1, 24) if a.step == "tells" else (0,))]
+    todo = [(a.work, s, part, a.rule) for s in shops_ for part in (range(-1, 2 * SWAPPED) if a.step == "tells" else (0,))]
     with ProcessPoolExecutor(a.jobs, max_tasks_per_child=1) as ex:
         list(ex.map(globals()[a.step], todo))
