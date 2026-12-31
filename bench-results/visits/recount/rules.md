@@ -36,7 +36,7 @@ Set before the figures of the period were looked at. Each is counted once there.
 
 Added: the last words are wrong, which has no part in the outcome. The first four places of A against the mix had been seen in a log of rule 7.
 
-Added: the small shops of rules 10 to 12 were first dealt here. The customers of a set are dealt by lot, seed 8, into shops of about 2,000 orders before the period, a customer's day being an order, and nobody is in two. `cosmetics` gives 63 and `marketplace` 243, of which the first 242 are counted. The visitors asked are a shop's own, and intervals come from draws of the shops.
+Added: the small shops of rules 10 to 14 were first dealt here. The customers of a set are dealt by lot, seed 8, into shops of about 2,000 orders before the period, a customer's day being an order, and nobody is in two. `cosmetics` gives 63 and `marketplace` 243, of which the first 242 are counted. The visitors asked are a shop's own, and intervals come from draws of the shops.
 
 ## Rule 9: one setting for every shop (11:17:52)
 
@@ -118,3 +118,38 @@ Settled before the count:
 - The small shops have the lots, the seed and the intervals of rule 8, and the views of their own visitors.
 - **Checked first:** the same program builds the rows from all days, and they must equal those of rule 10-3 entry by entry before anything is counted. The rows of each number of days are also read product by product from the raw events.
 - **Seen before:** G and E with all views. In `bought.md`, rows of all events of the last 28 days against the mix at four sets, which `gate1.py` counted again. YOOCHOOSE with views that end a week earlier. No figure of G or E with 14, 28 or 56 days.
+
+## Rule 13: what the visit has looked at stays in the lists, as on a real page (13:42:32)
+
+1. **A page names its own product alone,** so only this product is taken out of its lists. The others that this visit has looked at keep their places. What is right stays as it was: a product looked at before is not.
+2. **Three ways:** NEW, RIVAL, and G with w = 1 and all views, at the five large sets and the two lots of small shops, in the period, in the first four places and the first ten, with and without the next product, with 95% intervals.
+3. **Reported:** G against NEW, NEW against RIVAL, and each of the three against itself with the products looked at taken out.
+4. **There is no line.** If NEW against RIVAL does not hold any more by the line of rule 11 (at none of the five sets the whole interval below 0, and a geometric mean of at least 10% more, both in the first four places and in ten), it is told at once. The registered outcome of rule 11 is not changed by it.
+
+Settled before the count:
+
+- But for the products taken out, the three ways are those of rules 10-3 and 11 to the word: step 1, the rows from views, w, the least number of five, the live best sellers of 14 days and the order of the steps. The scores of G and NEW look at the page's own product alone already.
+- The lists with and without the products looked at are compared on the same pages and persons, in pairs. The figures with them taken out must equal those of `rule10.tsv`, `rule11.tsv`, `small10.tsv` and `small11.tsv`, or the count does not stand.
+- The geometric mean is that of the five large sets. Intervals come from 10,000 draws of the persons there and of the shops at the small ones, seed 42. The small shops are dealt as in rule 8.
+- **Checked first:** some hundred pages are read plainly from the raw events with only their own product taken out, and the lists of the program must be the same, place by place, before anything is counted.
+- **Seen before:** all figures of NEW, RIVAL and G with the products looked at taken out, and how often such a product stands in the first four places (`seen10.py`). How many are right when they stay had not been counted for any of the three.
+
+## Rule 14: how old a file of views may be (13:42:32)
+
+1. **The rows from views of G** are built from all views up to 1, 7 and 28 days before the build, beside those from all views up to the build. The orders and the best sellers stay as they are.
+2. **At the five large sets and the two lots of small shops,** in the period, against NEW, in the first four places and the first ten, with the next product, with 95% intervals. What the visit has looked at stays in the lists, as in rule 13.
+3. **There is no line.** For each shop it is reported how much of the gain is left with views 7 and 28 days old.
+4. **The period itself is 28 days long,** so with views up to the build they are already some days old when a page is opened. How many is counted from the pages.
+5. **If both rules are likely to take more than two hours,** rule 13 is handed over first, and here only 7 and 28 days are counted.
+
+Settled before the count:
+
+- The build is made when the judged period begins. Views d days old are all those from more than d x 24 hours before it, from the first day of the data on. Of a visit that crosses this border only the part inside counts, and both numbers of five count the visitors inside alone.
+- Whether somebody bought a product goes by all orders before the build. NEW uses no views, so its lists are the same for all four.
+- What is left is the change with views d days old divided by the change with views 0 days old, both point estimates. Where the second is small the part is unsteady. It is reported all the same, and said so.
+- Reported beside it and judged by nothing: d days old against 0 days old, with paired intervals, and the share of pages with a row from views.
+- The rows with views 0 days old must equal those of rule 10-3 entry by entry. The rows of each age are also read product by product from the raw events.
+- Intervals and small shops are those of rule 13. The views are of a small shop's own visitors.
+- **Seen before:** at YOOCHOOSE, the rows of the registered check against the mix with views 1, 7 and 28 days old, +16.9%, -9.3% and -25.5%, from a first look before these rules. All of rule 12. No figure of G with older views.
+
+Added: the rows from views stay the same for the 28 days of the period. So 0 days old is a file given once a month, and 28 days old is its second month.
