@@ -51,6 +51,7 @@ class Rule(NamedTuple):
     people: bool = False  # what sells now counts customers in place of lines
     floor: int = 0  # customers who bought a product in the window, the least for it to be a best seller of it; those of the whole export follow
     taught: bool = True  # the ranker learns under the rule too, and not from the lists of 0.6.0
+    counted: bool = False  # the asker is one of others, which asks for one more where nothing else of theirs stands behind the row
 
 
 NONE = 1 << 40
@@ -63,6 +64,8 @@ RULES = {
     "gate 11, by customers, floor 5": Rule(11, people=True, floor=5),
     "gate 6, by customers, floor 5, taught without": Rule(6, people=True, floor=5, taught=False),
     "gate 11, by customers, floor 5, taught without": Rule(11, people=True, floor=5, taught=False),
+    # What a gateway can do alone: the asker counts, the list of best sellers is by customers, and the counts that the ranker learned stay those of lines.
+    "gate 7 in all, floor 5, taught without": Rule(7, floor=5, taught=False, counted=True), "gate 12 in all, floor 5, taught without": Rule(12, floor=5, taught=False, counted=True),
     "gate 6, vectors 7": Rule(6, vectors=7),
     "gate 6, by customers": Rule(6, people=True),
     "pair 5": Rule(pair=5), "pair 5, vectors 7": Rule(pair=5, vectors=7), "pair 5, no vectors": Rule(pair=5, vectors=NONE), "pair 2, no vectors": Rule(pair=2, vectors=NONE),
@@ -189,7 +192,7 @@ class Model:
         """The candidates, their scores by retrieval and their features for a history, and whether any of it was read."""
         seen = np.append(hist, 0)
         if self.rule.others:
-            kept = np.array([state.enough(i, ts, asker, self.rule.others) for i in hist.tolist()], bool)
+            kept = np.array([state.enough(i, ts, -1 if self.rule.counted else asker, self.rule.others) for i in hist.tolist()], bool)
             hist, times = hist[kept], times[kept]
         uv = build.unit(build.fold_in(self.m, self.vecs, hist)) if len(hist) else np.zeros(1)
         popular, window, recent = state.selling(ts, self.rule.people, self.rule.floor)
