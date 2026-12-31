@@ -418,8 +418,9 @@ def test_refuses_too_few_returning_customers(tmp_path, clock):
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([["user_id", "item_id", "timestamp"]] + rows)
     with pytest.raises(SystemExit, match=r"e\.csv: 19 users of the newest 10% have events in the oldest 80% within the 365 days up to "
-                                         r"\S+ \S+; the build needs 20\. The shop has too few orders yet: these are 400, and with customers who "
-                                         r"come back as often it takes about 600\. Until then show the best sellers, and to a customer who comes back what they bought most often$"):
+                                         r"\S+ \S+; the build needs 20\. The export has too few orders: these are 400 from 2025-\S+ on, and with customers who "
+                                         r"come back as often it takes about 600\. If there are older ones, export the last two or three years\. If not, show the best sellers until then, and to "
+                                         r"a customer who comes back what they bought most often$"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert not (tmp_path / "d").exists()
 
@@ -1030,10 +1031,10 @@ def test_items_that_an_old_list_brings_back(weeks, capsys):
     for name, items, says in (("same", [*range(70), 98, 99], None), ("back", [*range(72), 98, 99], ("'i70'", "'i71'"))):
         split.main([written(d, name, rows), str(d / name), "--for-sale", listed(d, items), "--last", str(d / "older")])
         out = capsys.readouterr().out
-        assert ("has brought back" in out) == bool(says) and "is the file of the last export" not in out
+        assert ("had no rows in the last export" in out) == bool(says) and "is the file of the last export" not in out
         if says:
-            assert re.search(r"note: \S+sale\.csv has brought back 2 items that were not for sale at the last export, as 'i7[01]', 'i7[01]': you sell them again, "
-                             r"or one of the two lists, this one or the last, is out of date\.", out) and "recommends them" not in out
+            assert re.search(r"note: 2 items of \S+sale\.csv had no rows in the last export's files and have some from that time now, as 'i7[01]', 'i7[01]': they were not for "
+                             r"sale then, or their orders were missing\. If you do not sell them, this list is out of date\n", out) and "recommends them" not in out
 
 
 def test_the_list_of_the_last_export_again(weeks, capsys):
@@ -1290,11 +1291,11 @@ def test_the_names_of_the_items(tmp_path, clock):
         with open(tmp_path / "named.csv", "w", newline="") as f:
             csv.writer(f).writerows([[*head, *head_], *([*r, *name(k)] for k, r in enumerate(rows))])
         with open(tmp_path / "sale.csv", "w", newline="") as f:
-            csv.writer(f).writerows([["item_id", "Name"], ["i1", "Ünique and longer than a line of a mail"], *([f"i{k}", ""] for k in range(30) if k != 1)])
+            csv.writer(f).writerows([["item_id", "Name"], ["i1", "Ünique and " + "so " * 30], *([f"i{k}", ""] for k in range(30) if k != 1)])
         out = tmp_path / f"d{len(head_)}"
         split.main([str(tmp_path / "named.csv"), str(out), "--for-sale", str(tmp_path / "sale.csv")])
         names = dict(line.split("\t") for line in (out / "Shop.names.tsv").read_text().splitlines())
-        assert names == {"i1": "Ünique and longer than a"} | ({f"i{k}": f"Thing {270 + k}, boxed" for k in range(30) if k != 1} if len(head_) == 2 else {})
+        assert names == {"i1": "Ünique and " + "so " * 22 + "so"} | ({f"i{k}": f"Thing {270 + k}, boxed" for k in range(30) if k != 1} if len(head_) == 2 else {})
 
 
 def sent(d, rows, lag=2000):

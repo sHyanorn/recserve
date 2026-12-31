@@ -51,6 +51,11 @@ func Write(t testing.TB, edits ...Edit) string {
 	counts := make([]float32, len(cooc))
 	counts[1*CoocWidth], counts[1*CoocWidth+1] = 5, 2
 	files["cooc_counts.npy"] = npy.Encode([]int{Items + 1, CoocWidth}, counts, nil)
+	page := make([]int64, len(cooc)) // that of item1 may show every other item
+	for i := range Items - 1 {
+		page[1*CoocWidth+i] = int64(i + 2)
+	}
+	files["similar.npy"] = npy.Encode([]int{Items + 1, CoocWidth}, nil, page)
 	m := map[string]any{
 		"format_version": 1, "dataset": "test", "train_cutoff_ts": 100,
 		"item_count": Items, "dim": 2, "metric": "dot", "normalized": false, "max_seq_len": 50,

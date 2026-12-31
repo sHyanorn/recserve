@@ -248,7 +248,7 @@ func TestStartWithoutKafka(t *testing.T) {
 	shortWait(t)
 	proxy := infratest.NewProxy(t, "")
 	proxy.Refuse()
-	dir := bundletest.Write(t, withWindow)
+	dir := bundletest.Write(t, withWindow, func(f map[string][]byte, _ map[string]any) { delete(f, "similar.npy") }) // as one of before 0.6.0
 	preload := writeSplit(t, ev("u", "item2", 1_700_000_000_010), ev("v", "item5", 1_700_000_000_020))
 	var logged bytes.Buffer
 	addr, stop := runGatewayLog(t, slog.New(slog.NewTextHandler(&logged, nil)), dir, preload, proxy.Addr())
@@ -330,7 +330,7 @@ func TestStartWithoutKafka(t *testing.T) {
 	produce("item7", 1_700_000_000_060)
 	until("item2 item5 item7 item9")
 	stop()
-	for _, want := range []string{"no Kafka broker answers", "connection refused", "the events topic is read"} {
+	for _, want := range []string{"no Kafka broker answers", "connection refused", "the events topic is read", "/v1/similar answers with the best sellers alone"} {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("the log does not say %q:\n%s", want, logged.String())
 		}

@@ -86,6 +86,18 @@ def test_lists(tmp_path):
     assert lists.lists("unknown", ts) == {pages.BEST: ["e", "a", "c", "b"]}
 
 
+def test_page(tmp_path):
+    """The row of similar.npy, then the best sellers, each once, without the asked item and the excluded ones."""
+    lists, ts = bundle(tmp_path)
+    rows = np.zeros((6, 50), np.int64)
+    rows[1, :2] = [4, 3]
+    np.save(tmp_path / "similar.npy", rows)
+    lists.popular = np.array([2, 5], np.int64)
+    assert lists.page("a", ts) == ["d", "c", "e", "b"]
+    assert lists.page("a", ts, {"c", "unknown"}, k=2) == ["d", "e"]
+    assert lists.page("b", ts) == ["e", "a", "c"]
+
+
 def test_item_page(tmp_path):
     """A customer's hits are the mean over their asked items, on an item the
     bundle does not know the best sellers' alone; with what they had before

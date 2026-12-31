@@ -34,6 +34,7 @@ broke() { # STATUS WHAT: 137 is a killed container's
 }
 served() { curl -fsS localhost:8080/metrics | sed -n 's/^recserve_bundle_info{model_version="\([^"]*\)".*/\1/p'; }
 serves() { [ "$(served)" = "${1##*/}" ]; }
+unsold() { curl -fsS localhost:8080/metrics | sed -n 's/^recserve_out_of_stock_items //p'; }
 number() { sed -n "s/^  \"$1\": \([0-9]*\),*$/\1/p" "$old/manifest.json"; }
 day() { date -u -d "@$(($1 / 1000))" '+%F %T UTC'; }
 these() { echo "{\"files\":[\"${1//,/\",\"}\"]}"; }
@@ -47,7 +48,7 @@ serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which 
   curl -s localhost:8081/v1/admin/preload -d '$(these "$held")'}
   $(swap_to "$old")"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
-prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.5.0} retention=${retention:-8760h}
+prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.6.0} retention=${retention:-8760h}
 hours=${retention%h}
 [[ $hours =~ ^[0-9]{1,6}$ ]] && [ $((10#$hours % 24)) = 0 ] ||
   fail "RETENTION=$retention in .env is no whole number of days in hours, as 8760h is. A bundle is built for whole days, so a gateway with $retention refuses each. Give the gateway, ingest and a new bundle a multiple of 24 hours at once (docs/RUNNING.md, Another retention)"
@@ -162,12 +163,12 @@ long splits "$@" > "$out" || {
   cat "$out"
   cat "$err" >&2 # last, since cron mails the last lines
   known=$(tools split -h 2> /dev/null) && [[ $known != *--last* ]] &&
-    fail "the bundle tools of $tag are older than this weekly.sh, which gives the split --last. Take the weekly.sh of $tag, or move to this one's version first (docs/RUNNING.md, From 0.4.0 to 0.5.0)"
+    fail "the bundle tools of $tag are older than this weekly.sh, which gives the split --last. Take the weekly.sh of $tag, or move to this one's version first (docs/RUNNING.md, From 0.4.0 to 0.6.0)"
   broke $status "split of $csv"
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|came since the last export|your shop usually has|has no order|categories of the last export|later than now' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|not compared with the last export|Are these your customers' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
 [ "$ends" -gt $((${newest:-0} - 60000)) ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
@@ -205,11 +206,14 @@ cp -p .env .env.before
 cat "$out" > .env
 sync .env
 if [ "$again" ]; then
+  out_of_stock=$(unsold) || true
   back="mv .env.before .env && $again"
   whole $again || fail "docker compose could not start the gateway again. To go back: $back"
   long curl -fsS --retry 300 --retry-delay 1 --retry-all-errors localhost:8080/readyz 2> /dev/null && serves "$new" ||
     fail "started again on .env, the gateway does not serve $new: docker compose logs gateway says why. To go back: $back"
   echo "Started again, the gateway serves $new, which .env names."
+  [ "${out_of_stock:-0}" = 0 ] || [ "$(unsold)" != 0 ] ||
+    list+=${list:+$'\n'}"warning: with its restart the gateway has forgotten the list of the items out of stock, which had $out_of_stock. Send it again (docs/RUNNING.md, Items out of stock)"
 else
   back="mv .env.before .env && $(swap_to "$old")"
   echo "The gateway serves $new, and .env names it. A restart must name it and its files too: until then it goes back to those that the command of the gateway names."

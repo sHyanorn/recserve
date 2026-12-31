@@ -34,20 +34,26 @@ Offline, on orders that nobody here had read but for the grocery's:
 | Grocery (orders used before), four weeks | 9.77 | own list, 9.42 | +3.7% (+2.8% to +4.7%) | 3.4 |
 | Grocery (orders used before), new items | 2.65 | BM25, 3.19 | -17% (-19% to -14%) | 2.24 |
 
+The intervals are for other customers of the same shops and weeks. In other months and at other shops the lead can differ by more, so [ask on your own orders](tools/bundle/README.md#which-bundle-to-serve).
+
 The weighed [BM25](https://github.com/benfred/implicit) has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list, the best of three, ranks what the customer buys most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written beforehand.
 
 **In small shops,** cut from two marketplaces, it helps with new items. Where the build says that fewer than 10 customers could teach the ranker, 0.7.0 finds 24% to 56% more right ones than the best sellers, on orders used before ([record](bench-results/small-shops/check-2.md)). On unread orders 0.6.0 had found 18% fewer where 1 to 9 customers bought again, and of all items 1.6% fewer than a simple list. In one list for both, 0.7.0 finds 2% to 5% more than that list at one marketplace and 3% to 5% fewer at the other ([record](bench-results/small-shops/placed.md)).
 
 **New items need a second request,** without `own`: of the supermarket's 31.4 only 1.7 are new. With `"own":"auto"` it gets 1.3% fewer right new items than 0.5.0, and small shops 2.9% to 6.4% ([more](docs/RUNNING.md#what-changes-in-the-lists)). No shop that sells to traders was judged.
 
+**Do your item pages show `/v1/similar` of 0.2.0 to 0.5.0?** They can show everybody what else the few buyers of an item bought. 0.6.0 shows only what at least five customers bought with it, and fills the page with best sellers, which in a small shop can still come from one order. Change the gateway, then clear your cached pages. Until you can, [take it off your pages](docs/RUNNING.md#item-pages).
+
+**If your pages ask `/v1/recommend` for a customer, that customer can learn what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought, though no name. No version mends this yet. If you sell what people keep to themselves, [leave those products out](docs/SHOPS.md#products-that-people-keep-to-themselves) of the list for sale, each week.
+
 ## Your own data
 
-On Shopify or WooCommerce go by [docs/SHOPS.md](docs/SHOPS.md) in place of this. You need a directory that others can read (`chmod 755 .`), with `orders.csv` and `for-sale.csv`. Python 3.11 or later writes those of a made-up shop: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/tools/bundle/sample_orders.py && python3 sample_orders.py .`
+On Shopify or WooCommerce go by [docs/SHOPS.md](docs/SHOPS.md) in place of this. You need a directory that others can read (`chmod 755 .`), with `orders.csv` and `for-sale.csv`. Python 3.11 or later writes those of a made-up shop: `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/tools/bundle/sample_orders.py && python3 sample_orders.py .`
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 split orders.csv day1 --for-sale for-sale.csv --timezone UTC
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.5.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
-docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.5.0 \
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split orders.csv day1 --for-sale for-sale.csv --timezone UTC
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run -d --name recserve -v "$PWD:/data:ro" -p 127.0.0.1:8080:8080 -p 127.0.0.1:8081:8081 ghcr.io/shyanorn/recserve-gateway:0.6.0 \
   -admin-addr :8081 -bundle day1/bundle/<version> -history-retention 8760h \
   -preload day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz
 curl -s localhost:8080/v1/recommend -d '{"user_id":"2000","k":10,"own":"auto"}'    # a returning customer
@@ -86,7 +92,7 @@ Send the time as the export will hold it, to the same precision, or the purchase
 Build again each week, from a new export and a new list of items for sale. An old list brings back what you no longer sell.
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.5.0/deploy/weekly.sh
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
 echo "BUNDLE=day1/bundle/<version>" > .env    # the bundle served; the .env of deploy/compose.yaml has it already
 bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 curl -s localhost:8080/v1/recommend -d '{"user_id":"1043","k":10}'       # a customer whose first order is in the new export
@@ -102,6 +108,7 @@ Run [deploy/compose.yaml](deploy/compose.yaml): a gateway, ingest, Kafka and Val
 
 | Question | Result |
 |---|---|
+| Is an [item page](docs/RUNNING.md#item-pages), `/v1/similar`, better than best sellers? | [At the wholesaler](docs/BENCHMARKS.md#item-pages-that-five-customers-stand-behind-2026-12-31) yes for the rest of the day's order: 16.0 of 100 bought, against 9.8. For the next purchase it is level, 7.5 against 7.6. In a small shop most item pages may be best sellers alone |
 | Requests a second on one 4-vCPU machine, p99 within 50 ms, at most 1% of answers lacking a part? | [1,100](docs/BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25) without `--stream`, 550 with it and an event after each request, for 25,612 items |
 | How large a shop? | Made up: [10,000,000 order lines](docs/RUNNING.md#large-catalogs) in a weekly round of 21 minutes with 32 GB |
 | Does it answer when a part fails? | With [Valkey down](docs/BENCHMARKS.md#r3-freshness-under-load-valkey-recovery-and-g14-b-in-compose-2026-12-18) 99.9% of the answers did not know the customer's history. With Kafka down new purchases are refused |

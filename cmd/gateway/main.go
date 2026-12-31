@@ -271,6 +271,9 @@ func run(log *slog.Logger, addr, adminAddr, dir, testSplit, preload, ortLib, val
 			return nil, err
 		}
 		p.Stock = outOfStock
+		if p.Bundle.Similar == nil {
+			log.Warn("the bundle has no similar.npy, as one built before 0.6.0: /v1/similar answers with the best sellers alone until a new bundle is served", "model_version", p.Bundle.ModelVersion)
+		}
 		if topic != nil {
 			p.FreshBehind = topic.behind
 			warnAges(p.Bundle)
