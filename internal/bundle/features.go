@@ -142,10 +142,6 @@ func (b *Bundle) features(cands, hist []int32, uv []float32, cooc, popular map[i
 	if b.Partners != nil && nf == b.featureCount() {
 		partners = b.partnerSums(cands, hist, rec.Times, rec.TS)
 	}
-	var weights map[int32]float64
-	if b.Likely != nil {
-		weights = lineWeights(hist, rec.Times, rec.TS)
-	}
 	out := make([]float32, len(cands)*nf)
 	for i, id := range cands {
 		row := b.Vectors.Row(id)
@@ -176,49 +172,10 @@ func (b *Bundle) features(cands, hist []int32, uv []float32, cooc, popular map[i
 			f[8], f[9], f[10] = float32(math.Log1p(100*shares[id])), float32(nearest), float32(math.Log1p(float64(rec.Recent(id))))
 		}
 		if partners != nil {
-			f[slices.Index(b.RankerFeatures, PartnerSum)] = float32(math.Log1p(partners[id]))
-		}
-		if weights != nil {
-			sum, width := 0., len(b.Likely)/(b.ItemCount+1)
-			for _, p := range b.Likely[int(id)*width : (int(id)+1)*width] {
-				sum += weights[p.ID] * float64(p.Weight)
-			}
-			f[nf-1] = float32(math.Log1p(sum))
+			f[nf-1] = float32(math.Log1p(partners[id]))
 		}
 	}
 	return out
-}
-
-// lineWeights returns for each item of hist how much its lines count, by their
-// age as in partnerSums.
-func lineWeights(hist []int32, times []int64, ts int64) map[int32]float64 {
-	out := make(map[int32]float64, len(hist))
-	for n, line := range hist {
-		counts := 1.
-		if times != nil {
-			counts = math.Exp2(-float64(max(0, ts-times[n])) / float64(HalfLife))
-		}
-		out[line] += counts
-	}
-	return out
-}
-
-// LikelyHits returns the most items that are likest to hist and not in seen,
-// the likest first.
-func (b *Bundle) LikelyHits(hist []int32, times []int64, ts int64, seen map[int32]bool, most int) []vec.Hit {
-	sums := map[int32]float64{}
-	for line, counts := range lineWeights(hist, times, ts) {
-		for _, p := range b.likelyOf[line] {
-			sums[p.ID] += counts * float64(p.Weight)
-		}
-	}
-	top := vec.NewTop(most)
-	for id, sum := range sums {
-		if !seen[id] {
-			top.Push(vec.Hit{ID: id, Score: sum})
-		}
-	}
-	return top.Hits()
 }
 
 // partnerSums returns for each of ids the sum, over the entries of hist, of
