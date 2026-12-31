@@ -2003,6 +2003,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Fault: `freeAddr` listened on port 0 and closed the listener, so its port was one of those that Linux gives to outgoing connections, and one can take it before the program listens: `TestSwapsInARow` failed once with `address already in use`
 - Decision: ports from 20,000 to 31,000, below that range, each once in a run and tried before it is given. `TestFreeAddrIsNotGivenAway` reads the range of the machine
 - Limit: another program that listens on a fixed port there can still take it in between
+- Amended 2026-12-31: so do the tests of the other packages that close a listener and have the same port listened on again, by `infratest.FreeAddr`. `TestStartWithoutValkey` had failed once in the same way
 
 ## D179 A request waits for one event, and not for a batch in each of its reads
 - Date: 2026-12-24

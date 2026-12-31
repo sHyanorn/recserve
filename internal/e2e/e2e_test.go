@@ -15,7 +15,6 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -138,51 +137,6 @@ func terminate(t *testing.T, cmd *exec.Cmd, limit time.Duration) {
 	}
 }
 
-// lastPort is the last port freeAddr tried. It starts at random, so that two
-// runs on one machine seldom try the same ones.
-var lastPort = 20_000 + rand.IntN(10_000)
-
-// freeAddr returns a loopback address that nothing listens on, another at each
-// call. Its port is below those that the system gives to outgoing connections
-// and to listeners on port 0, so that none of them takes it before the program
-// it is for listens there (D178).
-func freeAddr(t *testing.T) string {
-	t.Helper()
-	for range 1000 {
-		lastPort++
-		addr := fmt.Sprint("127.0.0.1:", lastPort)
-		if ln, err := net.Listen("tcp", addr); err == nil {
-			ln.Close() //nolint:errcheck // only its address is used
-			return addr
-		}
-	}
-	t.Fatalf("no free port in the 1,000 up to %d", lastPort)
-	return ""
-}
-
-func TestFreeAddrIsNotGivenAway(t *testing.T) {
-	ports, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
-	if err != nil {
-		t.Skip(err)
-	}
-	var lowest int
-	if _, err := fmt.Sscan(string(ports), &lowest); err != nil {
-		t.Fatal(err)
-	}
-	seen := map[string]bool{}
-	for range 100 {
-		addr := freeAddr(t)
-		a, err := net.ResolveTCPAddr("tcp", addr)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if a.Port >= lowest || seen[addr] {
-			t.Fatalf("freeAddr gave %s, which it gave before or the system may give away: its ports are %s", addr, ports)
-		}
-		seen[addr] = true
-	}
-}
-
 // eventually polls ok until it is true, and fails the test after limit.
 func eventually(t *testing.T, limit time.Duration, what string, ok func() bool) {
 	t.Helper()
@@ -230,7 +184,7 @@ func clearRetention(t *testing.T) {
 // be degraded.
 func startGateway(t *testing.T, args ...string) (string, *exec.Cmd) {
 	t.Helper()
-	addr := freeAddr(t)
+	addr := infratest.FreeAddr(t)
 	cmd := start(t, "gateway", append([]string{"-addr", addr, "-admin-addr", "", "-valkey-addr", infratest.ValkeyAddr(t),
 		"-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","), "-events-timeout", "1s", "-budget-history", "100ms"}, args...)...)
 	url := "http://" + addr
@@ -243,7 +197,7 @@ func startGateway(t *testing.T, args ...string) (string, *exec.Cmd) {
 // created takes records.
 func ingest(t *testing.T, group string, args ...string) *exec.Cmd {
 	t.Helper()
-	addr := freeAddr(t)
+	addr := infratest.FreeAddr(t)
 	cmd := start(t, "ingest", append([]string{"-addr", addr, "-group", group, "-session-timeout", "6s",
 		"-valkey-addr", infratest.ValkeyAddr(t), "-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ",")}, args...)...)
 	eventually(t, 30*time.Second, "ingest is not live", func() bool { return up("http://" + addr + "/livez") })
@@ -493,7 +447,7 @@ func TestIngestStartedAgainAfterAKill(t *testing.T) {
 	gw := gateway(t)
 	store, group, user := valkeyStore(t), id("e2e"), id("u")
 	run := func() *exec.Cmd {
-		return start(t, "ingest", "-addr", freeAddr(t), "-group", group,
+		return start(t, "ingest", "-addr", infratest.FreeAddr(t), "-group", group,
 			"-valkey-addr", infratest.ValkeyAddr(t), "-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","))
 	}
 	applied := func(n int, limit time.Duration) {
@@ -523,7 +477,7 @@ func TestGatewayStartsWhileValkeyLoads(t *testing.T) {
 	need(t)
 	// Each key takes 1.5 ms to load, so 4,000 take 6 s. Its snapshot goes to
 	// /tmp, as /data is the volume of the Valkey of the other tests.
-	addr, name := freeAddr(t), id("e2e-valkey")
+	addr, name := infratest.FreeAddr(t), id("e2e-valkey")
 	compose(t, "run", "-d", "--no-deps", "--name", name, "-p", addr+":6379", "valkey", "valkey-server", "--dir", "/tmp", "--save", "", "--key-load-delay", "1500", "--loading-process-events-interval-bytes", "1024")
 	t.Cleanup(func() { exec.Command("docker", "rm", "-f", "-v", name).Run() }) //nolint:errcheck // nothing is left to use it
 	docker := func(args ...string) string {
@@ -549,9 +503,9 @@ func TestGatewayStartsWhileValkeyLoads(t *testing.T) {
 		out, _ := exec.Command("docker", "exec", name, "valkey-cli", "ping").CombinedOutput() //nolint:errcheck // the output tells
 		return strings.Contains(string(out), "LOADING")
 	})
-	other := start(t, "gateway", "-addr", freeAddr(t), "-admin-addr", "", "-bundle", dir, "-valkey-addr", addr,
+	other := start(t, "gateway", "-addr", infratest.FreeAddr(t), "-admin-addr", "", "-bundle", dir, "-valkey-addr", addr,
 		"-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","), "-history-retention", "8760h")
-	gwAddr := freeAddr(t)
+	gwAddr := infratest.FreeAddr(t)
 	start(t, "gateway", "-addr", gwAddr, "-admin-addr", "", "-bundle", dir, "-valkey-addr", addr, "-preload", file, "-budget-history", "100ms")
 	gw := "http://" + gwAddr
 	eventually(t, 20*time.Second, "the gateway is not ready", func() bool { return up(gw + "/readyz") })
@@ -585,7 +539,7 @@ func TestGatewayStartsWhileValkeyLoads(t *testing.T) {
 		out, _ := exec.Command("docker", "exec", name, "valkey-cli", "set", "k1", "2").CombinedOutput() //nolint:errcheck // the output tells
 		return strings.Contains(string(out), "MISCONF")
 	})
-	gwAddr = freeAddr(t)
+	gwAddr = infratest.FreeAddr(t)
 	start(t, "gateway", "-addr", gwAddr, "-admin-addr", "", "-bundle", dir, "-valkey-addr", addr, "-budget-history", "100ms")
 	gw = "http://" + gwAddr
 	eventually(t, 20*time.Second, "the gateway is not ready", func() bool { return up(gw + "/readyz") })
@@ -653,7 +607,7 @@ func stockGateways(t *testing.T, bundle string) func() (gw, admin string, cmd *e
 	t.Cleanup(forget) // after the gateways have ended, which give the list back
 	clearRetention(t)
 	return func() (gw, admin string, cmd *exec.Cmd) {
-		addr := freeAddr(t)
+		addr := infratest.FreeAddr(t)
 		gw, cmd = startGateway(t, "-bundle", bundle, "-admin-addr", addr)
 		return gw, "http://" + addr + "/v1/admin/", cmd
 	}
@@ -778,7 +732,7 @@ func TestStockSurvivesAKill(t *testing.T) {
 // writes is taken over again (D124).
 func TestValkeyTakesOverAnOlderVolume(t *testing.T) {
 	need(t)
-	volume, port := id("e2e-valkey"), freeAddr(t)
+	volume, port := id("e2e-valkey"), infratest.FreeAddr(t)
 	docker := func(args ...string) string {
 		t.Helper()
 		out, err := exec.Command("docker", args...).CombinedOutput()
@@ -1187,7 +1141,7 @@ func TestGatewayRefusesAnotherRetention(t *testing.T) {
 	need(t)
 	t.Cleanup(func() { clearRetention(t) }) // the other tests' processes keep every event
 	ingest(t, id("e2e"), "-history-retention", "1h")
-	cmd := start(t, "gateway", "-addr", freeAddr(t), "-admin-addr", "", "-bundle", bundletest.Write(t),
+	cmd := start(t, "gateway", "-addr", infratest.FreeAddr(t), "-admin-addr", "", "-bundle", bundletest.Write(t),
 		"-valkey-addr", infratest.ValkeyAddr(t), "-kafka-brokers", strings.Join(infratest.KafkaBrokers(t), ","))
 	exited := make(chan error, 1)
 	go func() { exited <- cmd.Wait() }()

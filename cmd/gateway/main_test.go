@@ -385,16 +385,9 @@ func TestRunOnReplicas(t *testing.T) {
 	if err := os.Symlink(dir, filepath.Join(root, bundletest.VersionOf(t, dir))); err != nil {
 		t.Fatal(err)
 	}
-	a, stopA := annshardtest.StartOn(t, "127.0.0.1:0", root)
+	a, stopA := annshardtest.StartOn(t, infratest.FreeAddr(t), root)
 	b := annshardtest.Start(t, root)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
+	addr := infratest.FreeAddr(t)
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	done := make(chan error, 1)
 	go func() {
@@ -494,18 +487,7 @@ func TestRunWithAToken(t *testing.T) {
 		}
 	}
 
-	var addrs [2]string
-	for i := range addrs {
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addrs[i] = ln.Addr().String()
-		if err := ln.Close(); err != nil {
-			t.Fatal(err)
-		}
-	}
-	addr, shelf := addrs[0], addrs[1]
+	addr, shelf := infratest.FreeAddr(t), infratest.FreeAddr(t)
 	_, done := start(addr, shelf, "s3cret\n")
 	send := func(addr, method, path, auth string) int {
 		req, err := http.NewRequest(method, "http://"+addr+path, strings.NewReader(`{"user_id":"u","k":2}`))

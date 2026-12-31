@@ -21,6 +21,7 @@ import (
 
 	"github.com/sHyanorn/recserve/internal/annshard/annshardpb"
 	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
+	"github.com/sHyanorn/recserve/internal/infratest"
 )
 
 // shardResponse is what the shard tests read of a recommendation.
@@ -100,12 +101,12 @@ type tier struct {
 // newTier starts the replicas over root and the gateway on version first.
 func newTier(t *testing.T, root, first string) *tier {
 	t.Helper()
-	x := &tier{t: t, root: root, addrs: []string{freeAddr(t), freeAddr(t), freeAddr(t), freeAddr(t)}}
+	x := &tier{t: t, root: root, addrs: []string{infratest.FreeAddr(t), infratest.FreeAddr(t), infratest.FreeAddr(t), infratest.FreeAddr(t)}}
 	x.procs = make([]*exec.Cmd, len(x.addrs))
 	for i := range x.addrs {
 		x.replica(i)
 	}
-	addr, admin := freeAddr(t), freeAddr(t)
+	addr, admin := infratest.FreeAddr(t), infratest.FreeAddr(t)
 	start(t, "gateway", "-addr", addr, "-admin-addr", admin, "-bundle", filepath.Join(root, first), "-cache-size", "0",
 		"-shard-addrs", x.addrs[0]+","+x.addrs[1]+";"+x.addrs[2]+","+x.addrs[3], "-budget-retrieval", "10s", "-budget-shard", "10s")
 	x.gw, x.admin = "http://"+addr, admin
