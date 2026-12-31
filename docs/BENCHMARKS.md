@@ -488,6 +488,22 @@ By D415, registered at 0f98a00 before its runs, whose records are in `bench-resu
 - **Few items of a small shop have a row** (`people-rows.md`). With 2,000 orders 63% of the pages had one at Online Retail II, by purchases, 7% at the cosmetics shop and none at the electronics shop. With 10,000 it was 32% and 3% at the last two. The other pages are best sellers alone.
 - The gateway's answers are those measured, on 23,266 item pages of three weeks and one span.
 
+#### A second reader's figures
+
+Somebody who had no part in the work counted again on 2026-12-31, with a program of their own that is not in this repository. In 567,000 places of `similar.npy` and on 118,000 pages of a gateway they found no pair that the rule forbids. The figures of this part are theirs. They say, as the first table above, how many of a page's ten items are there because of one known buyer's orders:
+
+| Shop | Pages | on average | on the worst page |
+|---|---|---:|---:|
+| Online Retail II, a year | items with 6 to 20 buyers | 1.3 | 7 |
+| Cosmetics | items with 6 to 20 buyers | 0.08 | 5 |
+| Cosmetics | items with 21 to 40 buyers | 0.37 | |
+| Cosmetics, every order | all items | 0.15 | |
+
+- **An average hides single customers.** With 2,000 orders of the wholesaler about three in ten customers had bought an item whose page showed five or more items because of them.
+- **The best sellers of a small shop are one customer's now and then.** At a wholesaler with 700 orders they looked at the pages of the rare items of those who had ordered in the last 14 days. Of ten items 2.74 were this customer's, and 1.74 without their orders. The worst page had 7 more. All of these were best sellers.
+- **They tell which products were bought together.** At a wholesaler with 1,000 orders 22 of 166 orders of several products brought two or more of their products together onto the page of an item that had nothing to do with them. Of the 99 items that came in 97 were of that order.
+- **Nine addresses are enough to test 60 products at once.** Four ordered the asked item with all 60 and five the asked item alone. The item's list then held all 30 that its one buyer had bought, and none of the other 30.
+
 ### An item page and a first visit (2026-12-23)
 
 By D099, registered at cc174bc before any run: `make bench-pages`, STEP=choice at 5ec5775 and STEP=confirm once at 3e63352 (`bench-results/pages/choice.md` and `confirm.md`). The item page's gain is for what is bought together on one day: for what the shop's customers bought next the best sellers did better (post hoc, below). An earlier run of STEP=choice, at b783a89, asked the shop the wrong question by a defect of the script; its table is `choice-first-run.md`, and the choice came out the same. Each period has a bundle built on every event before it, and each request reads the events before its own time. An interval is over customers, each counted once.
