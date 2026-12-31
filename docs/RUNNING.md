@@ -262,9 +262,9 @@ Somebody new orders one product. Of the first four that they are then shown, so 
 | 6 to 10 | 1.4 to 14.4 | 0.4 to 11.7 |
 | 11 to 20 | -0.5 to 13.6 | 1.4 to 13.6 |
 
-The highest figures of the last three rows, but for the 1.3, are of a whole shop with every order, as a gateway has them, and were counted apart (`bench-results/recommend-people/reader/`). All others leave out the newest orders of the three shops.
+The highest figures of the last three rows, but for the 1.3, are of a whole shop with every order, as a gateway has them, and were counted apart ([record](../bench-results/recommend-people/reader/README.md)). All others leave out the newest orders of the three shops.
 
-**What somebody can still learn,** with figures from `bench-results/recommend-people/reader/`:
+**What somebody can still learn,** with figures from [this record](../bench-results/recommend-people/reader/README.md):
 
 - **From six other customers on a list tells what it told before.** The rule counts the customers of a product and does not ask how much each of them bought. One customer who bought much more than the others can fill most of the list: at the cosmetics shop a product had eight customers, and all of the first four came from one of them.
 - **Six or seven addresses open a product to the rule.** Each orders the product and one same popular one, beside the one real customer who had bought it. After the next round 65% of the first four were what this customer had bought at a cosmetics shop, 54% at an electronics shop and 76% at made-up ones. With another customer in that place it was 4% and 1% at the first two. A short `RETENTION` does not help: the bundle learns from the whole export, so a purchase of more than a year ago is told too. What you can see of it is several new customers who bought the same two products.
