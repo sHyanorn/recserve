@@ -1,0 +1,116 @@
+{%- comment -%}
+  A row of products that recserve recommends, for a Shopify theme. How to use it: https://github.com/sHyanorn/recserve/blob/main/docs/SHELF-SHOPIFY.md
+  This file has to be recserve-shelf.liquid among the theme's sections, since the page asks for it by that name. License: MIT
+
+  The page holds an empty place. The browser then asks the shop for this section twice: for what the customer who is logged in
+  bought, which it gives to the gateway, and for the cards of the products that the gateway names. The gateway takes purchases only
+  with the signature that is made here, since what goes with a thing that one customer alone bought is what that customer bought.
+{%- endcomment -%}
+{%- comment -%} The gateway's address, as a visitor's browser reaches it, and the key in its file shelf.key. No page shows the key. {%- endcomment -%}
+{%- assign gateway = 'https://shelf.example.com' -%}
+{%- assign key = '' -%}
+
+{%- assign asked = search.terms | split: ':' -%}
+{%- if section.id == 'recserve-shelf' and asked[0] == 'recserve' -%}
+  {%- if asked[1] == 'bought' -%}
+    {%- comment -%} For best sellers alone, delete from here {%- endcomment -%}
+    {%- comment -%} An order counts once it is paid, since anybody can place one that is not. What waits for its money is only left out of the row. {%- endcomment -%}
+    {%- assign paid = 'paid,partially_paid,partially_refunded' | split: ',' -%}
+    {%- assign waits = 'authorized,pending' | split: ',' -%}
+    {%- capture bought -%}
+      {%- for order in customer.orders -%}
+        {%- for line in order.line_items -%}
+          {%- if order.cancelled or line.product.handle == blank -%}
+          {%- elsif paid contains order.financial_status %} {{ line.product.handle }}:{{ order.created_at | date: '%s' -}}
+          {%- elsif waits contains order.financial_status -%}
+            {%- assign waiting = waiting | append: ' ' | append: line.product.handle -%}
+          {%- endif -%}
+        {%- endfor -%}
+      {%- endfor -%}
+    {%- endcapture -%}
+    {%- comment -%} to here. {%- endcomment -%}
+    <i data-bought="{{ bought | escape }}" data-signature="{{ bought | append: '' | hmac_sha256: key }}" data-waiting="{{ waiting | escape }}"></i>
+  {%- else -%}
+    {%- assign handles = asked[2] | split: ',' -%}
+    {%- assign shown = 0 -%}
+    {%- capture cards -%}
+      {%- for handle in handles -%}
+        {%- assign item = all_products[handle] -%}
+        {%- assign id = item.id | append: '' -%}
+        {%- if item.available and id != asked[1] -%}
+          {%- assign shown = shown | plus: 1 -%}
+          {%- comment -%} The theme's own card. This line is for Dawn and the themes made from it. For Horizon and its kin write
+          {% render 'resource-card', resource: item, resource_type: 'product' %} in its place. {%- endcomment -%}
+          <li>{% render 'card-product', card_product: item %}</li>
+          {%- if shown == 4 -%}{%- break -%}{%- endif -%}
+        {%- endif -%}
+      {%- endfor -%}
+    {%- endcapture -%}
+    {%- if shown == 4 -%}
+      <div class="recserve-row">
+        {{ 'component-card.css' | asset_url | stylesheet_tag }}
+        {{ 'component-price.css' | asset_url | stylesheet_tag }}
+        <ul role="list">{{ cards }}</ul>
+      </div>
+    {%- else -%}
+      {{ shown }} products to show, and a row has 4
+    {%- endif -%}
+  {%- endif -%}
+{%- else -%}
+  <style>
+    .recserve { padding: 36px 0; }
+    .recserve-row ul { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; list-style: none; margin: 0; padding: 0; }
+    @media (max-width: 749px) { .recserve-row ul { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  </style>
+  <div id="recserve-{{ section.id }}" class="recserve" hidden>
+    <div class="page-width section section--page-width">{% comment %} the first is Dawn's word for the width of a page, the others are Horizon's {% endcomment %}
+      <h2>{{ section.settings.heading | escape }}</h2>
+      <div></div>
+    </div>
+  </div>
+  <script>
+    (() => {
+      const place = document.getElementById('recserve-{{ section.id }}'), row = place.querySelector('h2 + div');
+      const gateway = {{ gateway | json }};
+      const shop = async (search, words) => {
+        const got = await fetch(search + '?section_id=recserve-shelf&q=' + encodeURIComponent('recserve:' + words), {cache: 'no-store'});
+        if (!got.ok) throw Error('The shop has no section recserve-shelf: ' + got.status);
+        return new DOMParser().parseFromString(await got.text(), 'text/html').body;
+      };
+      const find = async () => {
+        // At the shop's root, where the handles are those of the export and not a translation's. The number makes each address another
+        // one, or a cache before the shop that keeps what it should not could give a customer what somebody else bought.
+        const {bought, signature, waiting = ''} = {% if customer %}(await shop('/search', 'bought:' + Math.random())).querySelector('[data-bought]').dataset{% else %}{}{% endif %};
+        const got = await fetch(gateway + '/v1/shelf', {
+          method: 'POST',
+          body: JSON.stringify({bought, signature{% if request.page_type == 'collection' and collection.handle != 'all' %}, category: {{ collection.handle | json }}{% endif %}}),
+          signal: AbortSignal.timeout(3000)
+        }).catch(why => { throw Error(gateway + ' does not answer: ' + why.message); });
+        const answer = await got.json().catch(() => { throw Error('What answers at ' + gateway + ' is no recserve gateway: ' + got.status); });
+        if (!answer.items) throw Error(answer.error || 'What answers at ' + gateway + ' is no recserve gateway: ' + got.status);
+        const cards = await shop({{ routes.search_url | json }}, '{% if request.page_type == 'product' %}{{ product.id }}{% endif %}:' + answer.items.filter(handle => !waiting.split(' ').includes(handle)));
+        if (!cards.querySelector('.recserve-row') || /Liquid (syntax )?error/.test(cards.textContent)) throw Error(cards.textContent.trim());
+        return cards.querySelector('.recserve-row');
+      };
+      let asked = 0;
+      const put = shelf => { row.replaceChildren(shelf); place.hidden = !shelf; };
+      const ask = async () => {
+        const mine = ++asked;
+        const shelf = await find().catch(why => window.Shopify?.designMode ? 'No shelf. Only the theme editor shows this line. ' + why.message : '');
+        if (mine === asked) put(shelf);
+      };
+      // A browser keeps a page as it was for its button Back, also after somebody has logged out. So the shelf goes when the page does.
+      addEventListener('pagehide', () => { asked++; put(''); });
+      addEventListener('pageshow', e => { if (e.persisted) ask(); });
+      ask();
+    })();
+  </script>
+{%- endif -%}
+
+{% schema %}
+{
+  "name": "recserve shelf",
+  "settings": [{"type": "text", "id": "heading", "label": "Heading", "default": "You may also like"}],
+  "presets": [{"name": "recserve shelf"}]
+}
+{% endschema %}

@@ -23,6 +23,7 @@ Every component in place, with the decisions that define it. The README gives th
 - Result cache keyed by bundle version, A/B arm and the user's history (D030)
 - `own` places in a request for the items the user has the most events on, marked in the answer; an A/B arm can bound them (D092); with `"auto"` as many as are likelier to be bought than the others (D190)
 - `category` in a request for a category's page: items of it alone, own items and best sellers too, from a column of the shop's list for sale (D306, D307, D308)
+- `/v1/shelf` for a browser: item IDs for the purchases that the request names and the shop has signed, on a listener that has no other route and reads no stored history (D405, D406, D411)
 - `/v1/similar` for an item page: the items that at least five customers bought with one item, while five bought it without them, then the best sellers, each marked with its source (D100, D415)
 - A list of the items out of stock, changed on the admin API and kept in Valkey, which every answer leaves out (D112)
 - The best sellers in plain order for a user without a history (D101)

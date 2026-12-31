@@ -6,12 +6,16 @@
 # products: by handle and without the insurance, or by number and without the
 # draft. After the page's week.sh and a docker restart the gateway must serve the
 # bundle that .env names, and know customer 1043, who is new in the second export.
+# For Shopify that is with the compose.yaml of docs/SHELF-SHOPIFY.md, whose Caddy, here for
+# localhost and with a certificate of its own, must give a browser the shelf before
+# the round and after it, for purchases signed with that page's key and no others,
+# and nothing else of the gateway.
 # Then the shop deletes 8 of its 31 products: week.sh stops, and goes through with
 # --whole-list on its two lines, and takes the compose.yaml with Kafka and Valkey,
 # with which it must serve the bundle that it had. Last, both shops start on the
 # public images of 0.5.0 and of 0.6.0 by the page of each, move to these, as 0.7.0,
 # by docs/RUNNING.md, do a round with the week.sh that they had, and go back.
-# Nothing else may use compose's ports.
+# Nothing else may use compose's ports, 80 or 443.
 # usage: scripts/shops-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/shops-images.sh TAG}
@@ -51,10 +55,24 @@ start() { # DIR PAGE: the shop does all of PAGE, and its new exports are there f
 serves() { # VERSION WHAT: the gateway of VERSION, and nothing else, serves the bundle that .env names, after WHAT
   curl -fs --retry 60 --retry-delay 1 --retry-all-errors localhost:8080/readyz
   bundle=$(sed -n 's/^BUNDLE=//p' .env)
-  [ "$(docker compose ps --format '{{.Image}}')" = "ghcr.io/shyanorn/recserve-gateway:$1" ] || fail "after $2 the shop runs $(docker compose ps --format '{{.Image}}')"
+  [ "$(docker compose ps --format '{{.Image}}' gateway)" = "ghcr.io/shyanorn/recserve-gateway:$1" ] || fail "after $2 the shop runs $(docker compose ps --format '{{.Image}}' gateway)"
   [[ $(curl -fs localhost:8080/metrics) = *"model_version=\"${bundle##*/}\""* ]] || fail "after $2 the gateway does not serve $bundle"
 }
 knows_1043() { curl -fs localhost:8080/v1/recommend -d "{\"user_id\":\"$(printf jane1043@example.com | sha256sum | cut -c1-64)\",\"k\":10}" | jq -e '.coverage != null' || fail "customer 1043 is not known"; }
+shelf() { # WHEN: a browser gets twenty handles, chosen by what was bought if that is signed, and none of the gateway's other routes
+  bought=" thing-07:$(date +%s)"
+  signature=$(printf %s "$bought" | openssl dgst -sha256 -hmac "$(sudo cat shelf.key)" -r | cut -c1-64)
+  ask() { curl -fsk --retry 60 --retry-delay 1 --retry-all-errors https://localhost/v1/shelf -d "$1"; }
+  nobodys=$(ask '{}')
+  signed=$(ask "{\"bought\":\"$bought\",\"signature\":\"$signature\"}")
+  jq -e '(.items | length) == 20 and all(.items[]; startswith("thing-") and . != "thing-07") and (keys == ["items"])' <<< "$signed" || fail "no shelf $1: $signed"
+  [ "$signed" != "$nobodys" ] || fail "the shelf does not take what the shop signed $1"
+  [ "$(ask "{\"bought\":\"$bought\",\"signature\":\"${signature//[0-7]/8}\"}")" = "$nobodys" ] || fail "the shelf takes another signature $1"
+  curl -s localhost:8080/metrics | grep '^recserve_shelf.*verified.* 1$' || fail "the signature is not counted $1"
+  for route in v1/recommend v1/events v1/admin/swap metrics; do
+    [ "$(curl -sk -o /dev/null -w '%{http_code}' "https://localhost/$route" -d '{"user_id":"u","k":1}')" = 404 ] || fail "$route faces the internet $1"
+  done
+}
 shops=('Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|tonumber | . >= 100 and . <= 130 and . != 105)')
 old=
 for shop in "${shops[@]}"; do
@@ -62,11 +80,18 @@ for shop in "${shops[@]}"; do
   start "$dir/new" "$root/docs/SHOPS.md"
   # The category Toys has the things with an even number in both shops.
   "$root/scripts/readme-check.sh" "$page" 'The page of a category' '200 .coverage != null and .degraded == [] and (.items | length) > 5 and all(.items[].id; ltrimstr("thing-") | tonumber % 2 == 0)'
+  if [ "$name" = shopify ]; then
+    "$root/scripts/readme-check.sh" "$root/docs/SHELF-SHOPIFY.md" 'Open the gateway to browsers'
+    page=$root/docs/SHELF-SHOPIFY.md blocks yaml | sed 's/shelf\.example\.com/localhost/' > compose.yaml
+    docker compose up -d
+    shelf "before a round"
+  fi
   bash week.sh
   docker restart "$(docker compose ps -q gateway)"
   serves "$version" "a round and a restart"
   [[ $bundle = week-* ]] || fail "week.sh leaves $bundle in .env"
   knows_1043
+  if [ "$name" = shopify ]; then shelf "after a round"; fi
   sed -i '/,thing-0[0-7],/d; /^10[0-7],/d' products_export.csv wc-product-export.csv 2> /dev/null || true
   if bash week.sh; then fail "a list without 8 of the 31 products went through"; fi
   sed -i 's/ --without\| --for-sale/ --whole-list&/' week.sh
