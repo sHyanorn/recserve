@@ -258,16 +258,22 @@ Somebody new orders one product. Of the first four that they are then shown, so 
 |---|---:|---:|
 | 1 | 4.9 to 82.7 | 0.0 to 1.4 |
 | 2 | 4.1 to 44.0 | 0.0 to 1.7 |
-| 3 to 5 | 2.8 to 21.8 | -0.1 to 1.3 |
+| 3 to 5 | 2.8 to 25.6 | -0.1 to 1.3 |
 | 6 to 10 | 1.4 to 14.4 | 0.4 to 11.7 |
 | 11 to 20 | -0.5 to 13.6 | 1.4 to 13.6 |
 
-The highest figures of the last two rows are of the cosmetics shop with every order, as a gateway has them, and were counted apart (`bench-results/recommend-people/reader/`). All others leave out the newest orders of the three shops.
+The highest figures of the last three rows, but for the 1.3, are of a whole shop with every order, as a gateway has them, and were counted apart (`bench-results/recommend-people/reader/`). All others leave out the newest orders of the three shops.
 
 **What somebody can still learn,** with figures from `bench-results/recommend-people/reader/`:
 
 - **From six other customers on a list tells what it told before.** The rule counts the customers of a product and does not ask how much each of them bought. One customer who bought much more than the others can fill most of the list: at the cosmetics shop a product had eight customers, and all of the first four came from one of them.
-- **Six addresses open a product to the rule.** Each orders the product and one same popular one, beside the one real customer who had bought it. After the next round 65% of the first four were what this customer had bought at a cosmetics shop, 54% at an electronics shop and 76% at made-up ones. With another customer in that place it was 4% and 1% at the first two. What you can see of it is several new customers who bought the same two products. It costs nothing where your export has orders that nobody has paid, so leave those out. It costs little where somebody sends the product back and keeps a cheap one, which an export does not show. A short `RETENTION` does not help: the bundle learns from the whole export, so a purchase of a year ago is told too.
+- **Six or seven addresses open a product to the rule.** Each orders the product and one same popular one, beside the one real customer who had bought it. After the next round 65% of the first four were what this customer had bought at a cosmetics shop, 54% at an electronics shop and 76% at made-up ones. With another customer in that place it was 4% and 1% at the first two. A short `RETENTION` does not help: the bundle learns from the whole export, so a purchase of more than a year ago is told too. What you can see of it is several new customers who bought the same two products.
+- **Such orders can cost nothing or little:**
+  - one that nobody has paid yet. Leave these out of the export.
+  - one with cash on delivery on WooCommerce, which is `Processing` at once. Export `Completed` orders alone ([how](SHOPS.md#woocommerce)).
+  - one for a free product, or with a coupon for the whole price, on either shop system. The export has it as any other.
+  - one on Shopify whose payment is only `authorized`, and which is cancelled before you take the money. It counts until then.
+  - one whose product is sent back while a cheap one is kept, which an export does not show.
 - **An order that is returned or cancelled** counts until a bundle from an export without it serves. With the bundle of the week before it counts again.
 - **In a shop of a few hundred orders** the best sellers end with products that only one customer ever bought, and the shelf of a small category can hold little else. With 700 orders these were 43% of the products on the categories' shelves of a cosmetics shop that had four to show, and 74% at an electronics shop. They are the same for everybody and do not say who bought them.
 - **Whoever opens a customer's own page** sees what is made from that customer's purchases, and with `own` the purchases.
@@ -499,6 +505,8 @@ The last command stops the gateway for a few seconds. Requests fail in that time
 
 ### Back to 0.4.0
 
+**With 0.4.0 the lists again show what single customers bought** ([what that is](#what-a-list-tells-of-another-customer)).
+
 `.env.0.4.0` names the old image, bundle and files, and the new `compose.yaml` runs them, also after rounds of `weekly.sh`, as long as you keep the directories that it names:
 
 ```bash
@@ -584,13 +592,15 @@ Then start the image of 0.6.0 by [README.md](../README.md#your-own-data)'s `dock
 
 ### If a round is refused
 
-If `weekly.sh` ends with these words, the gateway is still that of 0.5.0, and serves its bundle as before. Run the commands for your shop, then `weekly.sh` again.
+If `weekly.sh` ends with these words, the gateway is still that of 0.5.0, and serves its bundle as before. The new bundle is there all the same. Go on by the commands [for a shop of 0.5.0](#from-050), which start the gateway of 0.6.1 with it.
 
 ```
 its ranker learned on partner_sum, which this gateway does not know, so it was built by a later release: start the gateway image of that release, or build the bundle again with the recserve-bundle image of this one
 ```
 
 ### Back to 0.5.0
+
+**With 0.5.0 the lists again show what single customers bought** ([what that is](#what-a-list-tells-of-another-customer)).
 
 `.env.0.5.0` names the bundle that 0.5.0 built. `PRELOAD` stays as it is, so that the gateway still knows last week's orders:
 
@@ -633,10 +643,11 @@ bash weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone UTC
 ```
 
 - **With SHOPS.md's file** that is all. The round starts the new gateway. On Shopify run `sed -i 's/recserve-bundle:0.6.0/recserve-bundle:0.6.1/' week.sh` before the last line, and `bash week.sh` in its place.
-- **On Shopify this round leaves out [orders that nobody has paid](SHOPS.md#shopify).** If they are over a tenth it stops: add `--last ''` to the last line of `week.sh` for this once. If that run ends with the old bundle too, run the two commands that it prints, and at once. Until then `.env` names the new version with the old bundle, and if the gateway starts again everybody sees the best sellers alone.
+- **On Shopify this round leaves out [orders that nobody has paid](SHOPS.md#shopify).** If they are over a tenth it stops: add `--last ''` to the last line of `week.sh` for this once. If that run ends with the old bundle too, run the two commands that it prints, and at once.
 - **With `deploy/compose.yaml`** take the new one before the round, `curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml`, and run `docker compose up -d` after it, for the new ingest.
 - **With `docker run`** the round ends with the new bundle in the old gateway, which still shows what it showed. So go on at once: `docker rm -f recserve`, then the image of 0.6.1 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
 - **Without Valkey** the new gateway has forgotten the items out of stock, as after each start: send them again.
+- **If the round stops or takes the new bundle back,** for whatever reason, `.env` names the new version with the old bundle. Your old gateway goes on as before, but `docker compose up -d` would now start the new one, and everybody would see the best sellers alone. So mend what the last lines name and run the round again soon, or set `TAG` back to `0.6.0` until you do.
 - **Do not use the line `To go back:`** that this one round prints. It would start the new version with the bundle of 0.6.0, and everybody would see the best sellers alone. The way back is [below](#back-to-060).
 
 ### From 0.5.0
@@ -664,6 +675,8 @@ docker compose up -d
 ```
 
 ## Going back to an older version
+
+**With any version before 0.6.1 the lists again show what single customers bought** ([what that is](#what-a-list-tells-of-another-customer)).
 
 If your bundle was built with 0.5.0 or later, set `BUNDLE` back to an older one too: an older gateway refuses the new one (D151). The `weekly.sh` of 0.5.0 needs the images of 0.5.0, so take that of your version back as well.
 

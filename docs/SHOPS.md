@@ -71,7 +71,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day
 
 1. `Date range`: the last two or three years.
 2. `Format`: `CSV`. For `Time` choose `custom` and write `H:i:s`, so that the file has the seconds.
-3. `Filter by order`, `Order statuses`: take out `Pending payment` and `On hold`, which [nobody has paid yet](https://woocommerce.com/document/managing-orders/order-statuses/). Who need not pay could order just to see what others bought. Once paid they are `Processing`, and the next export has them. `Processing` and `Completed` stay. If your shop took `On hold` before, its first round without them says that rows are gone, and if they are over a tenth it wants [`--last ''`](#each-week) once.
+3. `Filter by order`, `Order statuses`: take out `Pending payment` and `On hold`, which [nobody has paid yet](https://woocommerce.com/document/managing-orders/order-statuses/). Who need not pay could order just to see what others bought. Once paid they are `Processing`, and the next export has them. `Processing` and `Completed` stay. **If your shop takes cash on delivery, take out `Processing` too:** WooCommerce gives such an order that status at once, before anybody has paid (11.4.1). Complete it once you have the money. Orders paid by card then wait for `Completed` too before the lists know them. If your shop exported either status before, its first round without them says that rows are gone, and if they are over a tenth it wants [`--last ''`](#each-week) once.
 4. `Filter by product`: tick `Skip fully refunded items`.
 5. `Misc settings`: tick `Custom PHP code to modify output` and paste this line, which puts [an ID](#the-customers-id) in the place of each address:
    ```php
@@ -117,6 +117,7 @@ Leave them out of the list for sale, the first time and each week. Then the shel
 - **Add each new product of this kind** yourself, on Shopify too. If you forget one, nothing says so.
 - **If your shop runs already,** change `week.sh`, export both files again and run it today. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
 - **Give `weekly.sh` the list for sale each time,** as `week.sh` does. A round without `--for-sale` stops. With `--last ''` besides it goes on, takes everything in the orders for on sale and shows these products again.
+- **On Shopify nothing stops a round that lacks `--without`.** It goes through, the products are back in the lists, and a note in its output is all that says so. With `--last ''` there is not even the note. So read the command over before you run one by hand, above all with `--last ''`.
 - **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
 - **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then.
 
@@ -154,7 +155,7 @@ printf %s 'jane2001@example.com' | tr -d ' ' | tr A-Z a-z | sha256sum | cut -c1-
 curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto"}'
 ```
 
-The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
+The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year. Or fewer than seven customers bought each of their products, and [the list reads none of these](RUNNING.md#what-a-list-tells-of-another-customer).
 
 What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase once it is paid, with the order's own time, to the second. The next export then has the same purchase and counts it once; with 11:08:00 for 11:08:36 it counts twice. The hour that comes twice when the clocks go back counts as the first in an export, so a purchase of the second counts twice as well. For WooCommerce that time is `$order->get_date_created()->getTimestamp() * 1000`.
 
@@ -198,7 +199,7 @@ If the shelf stays after you have switched the plugin off, or a new address chan
 - **Caches:** you need to set nothing. The page holds an empty place, the same for everybody, and each browser then fetches its own shelf in a request that page caches do not keep. With WP Super Cache 3.1.7, set to keep the pages of customers too, each still got their own. After a customer had logged out, the button Back of the browser brought the page with a visitor's shelf.
 - **In a shop with several languages** the shelf shows each product in the language of the page, tried with Polylang 3.9.3. A product without a translation is shown as it is. recserve takes the translations of a product for products of their own, since the export gives each a number of its own. So it learns from each language by itself, and a customer who buys in two can be shown what they have bought in the other.
 - **Purchases** go to the gateway when an order becomes `Processing` or `Completed`, with [the order's own time](#build-serve-and-ask). If the gateway does not answer, the order goes through, a second later at most, and the next export brings the purchase.
-- **An order with cash on delivery counts at once,** though nobody has paid. In a shop with few orders somebody can push a product to the front of the best sellers with a dozen or two that they make up, each with another address. Cancel these. The next export leaves them out, and the gateway counts them for 14 days at most.
+- **An order with cash on delivery counts at once,** though nobody has paid. In a shop with few orders somebody can push a product to the front of the best sellers with a dozen or two that they make up, each with another address. Six or seven can also [open a product](RUNNING.md#what-a-list-tells-of-another-customer) that one real customer bought, so that a list tells what else this one bought. Cancel these. The next export leaves them out, and the gateway counts them for 14 days at most. An export of `Completed` orders alone ([step 3](#woocommerce)) never holds one that is not paid.
 - **Before you delete the plugin** or switch it off, take the blocks out of the pages. Without it they show the word `[recserve_shelf]`.
 
 ## The page of a category
