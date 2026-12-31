@@ -40,7 +40,7 @@ Caddy gets the certificate by itself. `curl -s https://shelf.example.com/v1/shel
 
 1. In the admin open Online Store, Themes, and click `...` at your theme and `Duplicate`. At the copy click `...` and `Edit code`, select the folder `sections`, click `New file` and name it `recserve-shelf.liquid`, by that name and no other.
 2. Put the whole of [this file](../deploy/recserve-shelf.liquid) into it, in the place of what is there. Near its top write your address for `https://shelf.example.com` and the key between the quotes of `assign key = ''`, and save.
-3. At the copy click `Customize` and add the section `recserve shelf` to the home page, and to the pages for products and collections if you like. Save, and load the editor again to see the shelf.
+3. At the copy click `Customize` and add the section `recserve shelf` to the home page, and to the pages for products and collections if you like. Put it last on each page, below what a visitor sees first: the shelf comes about a second after the page and pushes down what is below it. Near the top of a page the layout shift (CLS) was 0.31 on a wide screen and 0.60 on a phone, where up to 0.1 is good, and below the first screen it was 0. Save, and load the editor again to see the shelf.
 4. Open the copy's preview and log in as a customer. On the machine `curl -s localhost:8080/metrics | grep ^recserve_shelf` then has a number above 0 at `verified`. If it is at `wrong`, the theme has another key than `shelf.key`, and everybody gets the best sellers.
 5. Publish the copy.
 
@@ -50,13 +50,14 @@ Caddy gets the certificate by itself. `curl -s https://shelf.example.com/v1/shel
 
 ## When there is no shelf
 
-The place stays empty, and the rest of the page is as it was. In the editor a line there says why:
+The place stays empty, and the rest of the page is as it was. Nobody tells you, so look at the page in a private window after each week's round. In the editor a line there says why:
 
-- `Could not find asset snippets/card-product.liquid`: your theme draws its products another way. The file says beside that line what Horizon needs. For another theme, copy the line that draws a product on its collection page, with `item` as the product.
+- `Could not find asset snippets/card-product.liquid`: your theme draws its products another way. The file says beside that line what Horizon needs. For another theme, put the line that draws a product on its collection page between `<li>` and `</li>`, with `item` as the product.
 - `does not answer`: the gateway or Caddy is stopped, or has another address. `docker compose logs caddy` says if there is no certificate.
 - `The shop has no section recserve-shelf`: the file has another name.
-- `2 products to show, and a row has 4`: hidden and sold out products are left out.
+- `2 products to show, and a row has 4`: hidden and sold out products are left out, and so is what the customer who is logged in has in their latest orders. In a small collection too few can be left for them, while a visitor has a row.
 - `the bundle does not know the category`: no product had the collection's handle as a tag at the last round.
+- `overloaded: retry later`: more than 100 requests came in a second, and if that happens without a flood, write a larger number for `-max-rate=100` in `compose.yaml`.
 
 ## What others can learn of a customer
 
