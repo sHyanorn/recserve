@@ -4244,3 +4244,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The name is `item`, since WordPress takes `product` in a POST for a request of a product's page of its own: `product[]=1` ended with status 500
 - The plugin takes the product out of the answer. The request's `exclude` would do it in the gateway, but in a shop with several languages the page has the number of a translation, which the gateway may not know. The plugin compares after it has put each product into the page's language. It asks for 20 products and shows a row, so there is always one more
 - Tried with Storefront and Twenty Twenty-Five, as a visitor and as a customer, on the page of the product that was first in each one's list: the shelf began with the second
+
+## D403 The shelf brings WooCommerce's script for its buttons with it
+- Date: 2026-12-31
+- State: in for 0.6.0
+- On the pages of categories, of the shop and of products in Twenty Twenty-Five a click on `Add to cart` in the shelf led away to the product's page, with the product in the cart. On the home page the visitor stayed. WooCommerce 11.4.2 loads `add-to-cart.js` on every page if `Enable AJAX add to cart buttons on archives` is on, and its block of product buttons takes it off again, as that block has a script of its own (`dequeue_add_to_cart_scripts` in `src/Blocks/BlockTypes/ProductButton.php`)
+- The plugin asks for the same script in the page's foot, after that block has taken it off, and only if the setting is on. A script of our own would be one more to keep in step with WooCommerce
+- A click then puts the product into the cart, shows `View cart` under the button and counts up the cart in the page's head. That was so on the home page, on a category and on a product, in Twenty Twenty-Five and in Storefront, as a visitor and as a customer, at 390 px and at 1,280 px. The buttons of the block theme's own list still add one product at a click, since `add-to-cart.js` passes them over. With the setting off nothing is loaded, and the shelf's button leads to the product's page, as WooCommerce's do
