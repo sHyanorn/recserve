@@ -4673,3 +4673,16 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   4. The exact test of signs, with six customers
 - Of those that hold in every cell, the one with the most right words goes in: the mean share of files, over all shops and numbers of customers, in which it names the better list where one finds 1.2, 1.5 or 2 times the right items of the other. One that is simpler and at most one point behind goes in before it. If none holds in all three ways, the same is asked of the first two, and the documents say what stays in the third
 - The rule judges bundle against bundle too, so one rule goes in for all
+
+## D391 An export that ends days before it was made: which rule may say so, written before it was counted
+- Date: 2026-12-31
+- State: open
+- Problem: an export broke off at a line's end, and the orders of its last four days were missing. The split said nothing, `weekly.sh` ended with 0, and one line of the report named the newest order. D300 looks at the days between two orders alone
+- What tells a cut export from an old one is the time of the file: an export is as new as its file, whenever the round is run. So the days are counted between the newest order and the file's own time, the full days alone. A file that was copied without its time looks as if it were made then
+- A rule speaks if the shop usually has 10 orders or more on these days together, by the medians of `gaps` (D300), and besides
+  1. by nothing more
+  2. if they are more days than the shop was ever without an order before, in this export
+  3. as 2, and if they are 3 or more, so that an export that leaves out the last day or two on purpose is no matter
+  4. as 3, and if the export goes back a year or more, so that the closing days of a year are among those of before
+- What is counted: an export made at 04:17 on each day of UCI Online Retail II, the electronics shop and the cosmetics shop, whole and with customers drawn until 1,000 and 100 orders a week are left (D300), from the 15th day on. Every seventh day is a round, so the seven weekdays are seven shops. Nothing is missing in them, so each warning is a false one, a holiday too. Beside them stand made-up shops of two years with 5, 20 and 100 orders a day: open each day, closed at weekends, on Sundays and eight holidays, and closed for two weeks in summer and one at Christmas
+- **The line: a rule may go in if it warns in under 1 of 100 weeks at each of the three real shops and each kind of made-up shop, over its sizes.** Of those that may, the one that finds the most exports that lack their last four days. If none may, the split stays as it is
