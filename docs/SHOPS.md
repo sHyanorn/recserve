@@ -158,6 +158,7 @@ This is for WooCommerce. One file shows a row of products and sends each purchas
 **When it does not,** the place stays empty, and the rest of the page is as it was. If you are logged in as a manager of the shop, a line there says why:
 
 - `Failed to connect`: the gateway is stopped, still loads its files, or has another address.
+- `What answers at … is no recserve gateway`: the address at the top of the file is another service's, as that of the shop itself, or has the port 8081 or a path as `/v1` behind it.
 - `Operation timed out`: it took longer than a second. The page does not wait for it. For the next 30 seconds no shelf asks, so that a gateway that hangs does not slow the shop. So a shelf can come back 30 seconds after the gateway. Orders are sent all the same.
 - `2 products to show, and a row has 4`: hidden and sold out products are left out, and a row that is not full is not shown. A small category may have no more.
 - `the bundle does not know the category`: it is written another way, or it is new since the last round.
