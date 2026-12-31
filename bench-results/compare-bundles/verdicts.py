@@ -2,7 +2,7 @@
 right one on two that are not. The line that decides was written before (docs/DECISIONS.md D390).
 
 usage: verdicts.py count OUT    43 minutes on 4 CPUs
-       verdicts.py tables OUT   the tables of verdicts.md from it, and the one cell of the t interval that is over the line once more, 1 minute
+       verdicts.py tables OUT   the tables of verdicts.md from it, and the files that the line does not cover, 1 minute
 
 Run it in tools/bundle: uv run python ../../bench-results/compare-bundles/verdicts.py count verdicts.json
 
@@ -32,9 +32,9 @@ RATIOS = (1.2, 1.5, 2)
 MOST = 40  # the largest FEWEST that is tried
 
 
-def tilted(pairs, weights, ratio=1.0):
-    """The weights that give the first list ratio times the right items of the second, with the least change by relative entropy."""
-    x = pairs[:, 0] - ratio * pairs[:, 1]
+def tilted(pairs, weights, ratio=1.0, more=0.0):
+    """The weights that give the first list ratio times the right items of the second and more besides, with the least change by relative entropy."""
+    x = pairs[:, 0] - ratio * pairs[:, 1] - more
 
     def at(k):
         w = weights * np.exp(k * x - max(k * x.min(), k * x.max()))
@@ -56,18 +56,19 @@ def percentiles(counts, values, rng):
     return np.percentile(rng.multinomial(n, counts / n, 10_000) @ values / n, [2.5, 97.5])
 
 
-def said(pairs, weights, n, files, rng):
-    """What the rules say of so many files of n customers: how many customers differ, and 1, 0 or -1 for the first list better, no word and worse by
+def said(pairs, weights, n, files, rng, twins=0):
+    """What the rules say of so many files of n customers, or with twins of n kinds of customers with so many of each: how many customers differ, and 1, 0 or -1 for the first list better, no word and worse by
     the interval of before, by the t interval and by the exact test of signs."""
     d = pairs[:, 0] - pairs[:, 1]
     values, at = np.unique(d, return_inverse=True)
-    counts = rng.multinomial(n, np.bincount(at, weights) / weights.sum(), files)
+    counts = rng.multinomial(n, np.bincount(at, weights) / weights.sum(), files) * (twins or 1)
+    n *= twins or 1
     differ = counts[:, values != 0].sum(1)
     mean = counts @ values / n
     half = stats.t.ppf(0.975, n - 1) * np.sqrt(np.maximum(counts @ values**2 / n - mean**2, 0) / (n - 1))
     more = counts[:, values > 0].sum(1)
     known, today = {}, np.zeros(files, int)
-    for k in np.flatnonzero(differ >= 6):
+    for k in np.flatnonzero(differ >= 6) if not twins else ():
         if (key := counts[k].tobytes()) not in known:
             low, high = percentiles(counts[k], values, rng)
             known[key] = int(low > 0) - int(high < 0)
@@ -88,6 +89,7 @@ def cell(job):
 
 
 POOLS = json.loads((HERE / "pairs.json").read_text())
+POOL_AT = {pool: n for n, pool in enumerate(POOLS)}
 
 
 def count(out):
@@ -136,6 +138,30 @@ def tables(out):
             mean = counts @ values / n
             half = stats.t.ppf(0.975, n - 1) * np.sqrt((counts @ values**2 / n - mean**2) / (n - 1))
             print(f"{pool}, {way}, {n} customers: {share:.2%}, and of 400,000 new files {np.mean(abs(mean) > half):.2%}")
+    print(f"\n| the t interval, the better list finds 2 times | |{head}")
+    for pool in POOLS:
+        by_size = {key[3]: np.mean(x[2 * POOL_AT[pool] : 2 * POOL_AT[pool] + 2]) for key, x in right.items() if key[:3] == ("t", 6, 2)}
+        print(f"| {pool} | |" + "".join(f" {by_size[n]:.1%} |" for n in SIZES))
+    print(f"\n| the t interval, equally good | |{head}")
+    rng = np.random.default_rng(2)
+    for name, pairs, weights, twins in harder():
+        cells = [said(pairs, weights, n // twins, 40_000, rng, twins) for n in SIZES]
+        print(f"| {name} | |" + "".join(f" {np.mean((words['t'] != 0) & (differ >= 6)):.1%} |" for differ, words in cells))
+
+
+def harder():
+    """Files that the line of D390 does not cover: a few wholesalers among the customers of a retailer, for whom the list that is better for the others is
+    worse, and customers who buy alike in twos, as those of one household or office."""
+    for against in ("new items, the best sellers", "all items, the simple list"):
+        (retail, some), (trade, few) = ((np.array([p[:2] for p in pool]), np.array([p[2] for p in pool], float)) for pool in
+                                        (POOLS[f"cosmetics, whole: {against}"], POOLS[f"uci, whole: {against}"]))
+        for share, ratio in ((0.01, 1.1), (0.02, 1.1), (0.02, 1.2), (0.05, 1.2)):
+            better = tilted(retail, some, ratio)
+            worse = tilted(trade, few, 1, -(1 - share) / share * (better @ (retail[:, 0] - retail[:, 1])))
+            yield (f"{against}: {share:.0%} wholesalers, and {ratio} times the right items for the others", np.vstack([retail, trade]),
+                   np.concatenate([(1 - share) * better, share * worse]), 1)
+        for name, pairs, weights in (("retailer", retail, some), ("wholesaler", trade, few)):
+            yield f"{against}: a {name}'s customers in twos who buy the same", pairs, tilted(pairs, weights), 2
 
 
 if __name__ == "__main__":

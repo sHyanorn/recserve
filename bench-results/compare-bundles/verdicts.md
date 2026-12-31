@@ -34,6 +34,25 @@ The t interval is over 5.5% in one cell: UCI whole, all items against the simple
 
 The test of signs is over the line where one list finds few items for many customers and the other many for few: it counts customers, and the question is about items.
 
+### Files that these do not cover
+
+The line speaks of customers who are of one kind and buy each for themselves. Two kinds of file, counted after it with 40,000 files a cell, get more wrong words from the t interval: a few wholesalers among the customers of a retailer, for whom the list that is better for the others is worse, so that both are equally good over all, and customers in twos who buy the same, as those of one household or office might.
+
+| the t interval, equally good | | 8 | 12 | 20 | 40 | 80 | 200 | 1,000 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| new items, the best sellers: 1% wholesalers, and 1.1 times the right items for the others | | 0.0% | 0.0% | 0.0% | 0.3% | 2.2% | 5.4% | 5.1% |
+| new items, the best sellers: 2% wholesalers, and 1.1 times the right items for the others | | 0.0% | 0.0% | 0.0% | 0.3% | 2.2% | 5.0% | 5.1% |
+| new items, the best sellers: 2% wholesalers, and 1.2 times the right items for the others | | 0.0% | 0.0% | 0.0% | 0.5% | 3.5% | 5.8% | 5.1% |
+| new items, the best sellers: 5% wholesalers, and 1.2 times the right items for the others | | 0.0% | 0.0% | 0.0% | 0.7% | 3.2% | 5.1% | 5.2% |
+| new items, the best sellers: a retailer's customers in twos who buy the same | | 0.0% | 0.1% | 0.5% | 2.6% | 9.2% | 17.1% | 17.0% |
+| new items, the best sellers: a wholesaler's customers in twos who buy the same | | 3.9% | 8.9% | 15.6% | 18.2% | 17.2% | 16.8% | 16.7% |
+| all items, the simple list: 1% wholesalers, and 1.1 times the right items for the others | | 0.0% | 0.0% | 0.0% | 0.7% | 5.0% | 9.5% | 5.5% |
+| all items, the simple list: 2% wholesalers, and 1.1 times the right items for the others | | 0.0% | 0.0% | 0.0% | 0.6% | 4.4% | 7.5% | 5.5% |
+| all items, the simple list: 2% wholesalers, and 1.2 times the right items for the others | | 0.0% | 0.0% | 0.1% | 2.0% | 8.7% | 8.0% | 5.4% |
+| all items, the simple list: 5% wholesalers, and 1.2 times the right items for the others | | 0.0% | 0.0% | 0.1% | 1.8% | 6.4% | 6.3% | 5.3% |
+| all items, the simple list: a retailer's customers in twos who buy the same | | 0.0% | 0.1% | 0.4% | 2.6% | 8.8% | 17.2% | 17.6% |
+| all items, the simple list: a wholesaler's customers in twos who buy the same | | 7.7% | 14.0% | 18.2% | 17.7% | 17.4% | 16.5% | 16.7% |
+
 ## Right words
 
 The share of 2,000 files in which the better list is named, the mean of the 12 kinds and of both lists as the better one:
@@ -50,4 +69,21 @@ The share of 2,000 files in which the better list is named, the mean of the 12 k
 | the test of signs | 1.5 times | 1.2% | 4.7% | 12.9% | 30.4% | 55.0% | 89.8% | 100.0% |
 | the test of signs | 2 times | 1.9% | 7.9% | 21.0% | 41.8% | 64.5% | 95.2% | 100.0% |
 
-Over all of these cells that is 43.8% by the interval before, 42.5% by the t interval, 39.3% by the test of signs, and 22.3% by the interval before with 40 customers who must differ.
+A mean says little of one shop. By the t interval, where the better list finds twice as much:
+
+| the t interval, the better list finds 2 times | | 8 | 12 | 20 | 40 | 80 | 200 | 1,000 |
+|---|---|---:|---:|---:|---:|---:|---:|---:|
+| cosmetics, 100: all items, the simple list | | 0.0% | 0.0% | 0.3% | 7.0% | 50.3% | 99.2% | 100.0% |
+| cosmetics, 100: new items, the best sellers | | 0.0% | 0.0% | 0.1% | 2.1% | 25.6% | 92.3% | 100.0% |
+| cosmetics, 100: new items, two bundles | | 0.0% | 0.0% | 0.0% | 1.1% | 14.5% | 85.0% | 100.0% |
+| cosmetics, whole: all items, the simple list | | 0.0% | 0.1% | 0.6% | 9.1% | 52.5% | 97.2% | 100.0% |
+| cosmetics, whole: new items, the best sellers | | 0.0% | 0.0% | 0.1% | 5.4% | 37.4% | 91.3% | 100.0% |
+| cosmetics, whole: new items, two bundles | | 0.0% | 0.0% | 0.1% | 1.7% | 24.5% | 94.1% | 100.0% |
+| uci, 100: all items, the simple list | | 11.8% | 44.0% | 84.8% | 99.4% | 100.0% | 100.0% | 100.0% |
+| uci, 100: new items, the best sellers | | 0.7% | 8.2% | 36.7% | 78.9% | 98.4% | 100.0% | 100.0% |
+| uci, 100: new items, two bundles | | 0.3% | 4.4% | 31.3% | 85.7% | 99.5% | 100.0% | 100.0% |
+| uci, whole: all items, the simple list | | 12.2% | 47.6% | 85.1% | 99.4% | 100.0% | 100.0% | 100.0% |
+| uci, whole: new items, the best sellers | | 1.5% | 10.9% | 39.2% | 79.3% | 97.6% | 100.0% | 100.0% |
+| uci, whole: new items, two bundles | | 0.6% | 7.1% | 37.5% | 87.4% | 99.6% | 100.0% | 100.0% |
+
+Over all of the cells that is 43.8% by the interval before, 42.5% by the t interval, 39.3% by the test of signs, and 22.3% by the interval before with 40 customers who must differ.
