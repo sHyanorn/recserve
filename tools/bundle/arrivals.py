@@ -492,13 +492,13 @@ def borrowed(vecs, table, sold):
     return (vecs + of @ vecs).astype(np.float32)
 
 
-def answers(b, vecs, tables, ways, kind=p.Side):
-    """The requests of the week, one for each customer who had bought before it, at their first moment in it, the ten items that each of the ways shows each, the rankers that the build teaches them, and the requests that teach."""
+def answers(b, vecs, tables, ways, kind=p.Side, served=None):
+    """The requests of the week, one for each customer who had bought before it, at their first moment in it, the ten items that each of the ways shows each, the rankers that the build teaches them, and the requests that teach. served is the kind of side that answers, if it is another than the one that teaches."""
     build.SEED, (train, labels), hows = b.seed, b.files(), {n: how for n, (how, _, _) in tables.items()}
     some, every = p.Set(hows, ways, p.Reading(live=True)), p.names(hows)
 
     def side(k, rows):
-        return kind(vecs[k], build.BASELINE_ALS["regularization"], fresh.State(rows, b.ix, p.YEAR), {n: (x[0], x[1 + k]) for n, x in tables.items()}, some.reading, some.used())
+        return (k and served or kind)(vecs[k], build.BASELINE_ALS["regularization"], fresh.State(rows, b.ix, p.YEAR), {n: (x[0], x[1 + k]) for n, x in tables.items()}, some.reading, some.used())
     history, begin, wanted = together.timed(train, b.ix), {}, defaultdict(set)
     for u, i, t in labels:
         begin.setdefault(u, {"moment": t})
@@ -509,13 +509,15 @@ def answers(b, vecs, tables, ways, kind=p.Side):
         if ranker.requests < build.FEW:
             rankers[n] = ranker._replace(score=p.scorer(build.linear_ranker(np.array([*build.OF_SMALL, *[0.] * len(ways[n].more[1:])]), 0)))
     x = p.Asked(p.Case(b.known + b.week, [b.T], True), 0, b.known + b.week, b.ix, True)
+    if served:  # a gateway keeps a history for a year before the request, where Asked has it for a year before the bundle
+        x.hists, x.times = zip(*((h[k], t[k]) for h, t, ts in zip(x.hists, x.times, x.ts) for k in [t >= ts - p.YEAR]))
     shown, _ = p.answered(x, side(1, b.known + b.week), some, every, rankers)
     return x, {n: shown[f"{n}, new"] for n in ways}, rankers, lessons
 
 
-def asked(b, vecs, tables, way):
+def asked(b, vecs, tables, way, served=None):
     """The same of one way: the requests, its lists and its ranker."""
-    x, shown, rankers, _ = answers(b, vecs, tables, {"way": way})
+    x, shown, rankers, _ = answers(b, vecs, tables, {"way": way}, served=served)
     return x, shown["way"], rankers["way"]
 
 
@@ -524,7 +526,7 @@ def tables(b, x=None):
     parts = b.files()[0], b.known
     out = {"10": (PARTNERS, *(p.tables_of(rows, b.ix, {"10": PARTNERS})["10"][1] for rows in parts))}
     if x is not None:
-        out["likeness"] = p.How(half=build.HALF_LIFE), *likened(x, *(b.sold(rows, 365) for rows in parts))
+        out["likeness"] = p.How(half=build.HALF_LIFE, whole=True), *likened(x, *(b.sold(rows, 365) for rows in parts))
     return out
 
 

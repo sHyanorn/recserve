@@ -1,10 +1,12 @@
 """Room for the column of likeness among the candidates that the ranker sees, and
-the strongest simple method of each shop beside it (docs/DECISIONS.md, D364).
+the strongest simple method of each shop beside it (docs/DECISIONS.md, D364 to
+D366).
 
-usage: room.py ask WORK choose|codes|check [--jobs N]
+usage: room.py ask WORK choose|codes|again|check [--jobs N]
        room.py choose WORK OUT [SLOW...]
        room.py codes WORK WAY OUT
-       room.py check WORK WAY OUT
+       room.py held WORK OUT
+       room.py again|check WORK OUT
 
 WORK is that of arrivals.py, whose shops, bundles and requests these are, after
 its steps orders and ask, for the half that chooses and the one that checks.
@@ -14,9 +16,11 @@ writes the table of D364's choice and applies its rule. SLOW names the ways
 that the rule on time leaves out.
 
 codes asks `uci` with its names as the codes of compressed vectors, as the shops
-that check have them, and check applies the rule to these. Their files lie in
-WORK/unread/synerise and WORK/unread/parts, as their pages give them. It needs
-what arrivals.py needs.
+that check have them. again asks the shops that choose for D366's two lists,
+those of 0.7.0 with the rule of seven and the same with the column, and applies
+the rule to them, after held has held the replay to bin/gateway. check does so at
+the shops that check, whose files lie in WORK/unread/synerise and
+WORK/unread/parts, as their pages give them. It needs what arrivals.py needs.
 """
 
 import pathlib
@@ -27,6 +31,8 @@ sys.path.insert(0, str(HERE))  # for python -I
 
 import argparse
 import csv
+import functools
+import gzip
 import itertools
 import shutil
 import time
@@ -36,7 +42,10 @@ import build  # first: it limits BLAS to one thread before numpy loads
 import arrivals as ar
 import fresh
 import partners as p
+import shelf_rules
+import shops
 import short_histories as sh
+import small_column
 import together
 
 import numpy as np
@@ -110,8 +119,8 @@ class Buyers(p.Sales):
         self.pool = np.union1d(self.pool, come[self.n[come] >= self.least])
 
 
-def simple(b, x, shown):
-    """The right items of each of SIMPLE for the requests x, given the lists by likeness."""
+def simple(b, x, table):
+    """The right items of each of SIMPLE for the requests x, given the table of likeness."""
     rows = b.known + b.week
     y, bm25 = p.simple_right(p.Case(rows, [b.T], True), 0, rows, {i: n for n, i in enumerate(sorted({i for _, i, _ in rows}), 1)}, True)
     assert y.users == x.users
@@ -122,10 +131,18 @@ def simple(b, x, shown):
             had[u].add(b.ix[i])
     out = np.zeros((len(x.users), len(LIKEST) + len(DAYS)), int)
     for r in sorted(range(len(x.users)), key=lambda r: x.ts[r]):
-        lists, own = [shown[n][r].tolist() for n in LIKEST], had[x.users[r]]
+        own, ts, hist = had[x.users[r]], x.ts[r], x.hists[r]
         for s in sellers:
-            s.to(x.ts[r])
-            lists.append(itertools.islice((i for i in s.best(len(own) + sh.K) if i not in own), sh.K))
+            s.to(ts)
+        lists = [itertools.islice((i for i in s.best(len(own) + sh.K) if i not in own), sh.K) for s in sellers]
+        if len(hist):
+            like = np.asarray((.5 ** ((ts - x.times[r]) / fresh.DAY / build.HALF_LIFE)) @ table[hist])
+            like[hist] = 0
+            named = np.flatnonzero(like > 0)
+            both = like[named], like[named] * np.sqrt(1 + state.counts(ts, 7 * fresh.DAY)[named])
+            lists = [p.ten(by.astype(np.float32), named).tolist() for by in both] + lists
+        else:  # the likest to nothing are what a stranger gets
+            lists = [state.best_sellers(ts, 14 * fresh.DAY, sh.K)] * 2 + lists
         out[r] = [len(x.wanted[r].intersection(some)) for some in lists]
     return np.column_stack([out, bm25])
 
@@ -166,7 +183,7 @@ def ask(a):
         out |= {f"right-{n}": kinds(want & set(row) for row, want in zip(rows.tolist(), x.wanted)) for n, rows in enumerate([as_old[today], *(shown[way] for way in WAYS)])}
         out |= {"rarest": rarest(b, x), "tested": np.array([tested(WAYS[way], lessons) for way in (ar.KNOWN, *OURS)] if len(lessons) >= 2 else [0] * 4)}
     if not ar.of_reviews(name):
-        out["simple"] = simple(b, x, shown)
+        out["simple"] = simple(b, x, both["likeness"][2])
     together.save(path, **out)
     print(name, k, f"{len(x.users):,} requests, {out['right-0'].sum() if judged else '-'} right, {rankers[ar.KNOWN].requests} teach, {time.time() - began:.0f} s", flush=True)
 
@@ -294,20 +311,121 @@ def tuned(name, k):
     return k < (4 if name in (FIVE[4], APART) else 0)
 
 
+# 0.7.0 as it is released
+
+
+CROWD, SELLERS = 7, 5  # recommend.Crowd and recommend.Sellers
+RELEASED = ar.TODAY, ALONE  # whose right items WORK keeps
+
+
+class Served(small_column.Served):
+    """A bundle as the gateway reads it with the rule of seven (D420 to D422): of a history what seven customers bought, and the best sellers of five."""
+
+    def __init__(self, b, *rest):
+        super().__init__(*rest)
+        self.state = shelf_rules.State(b.known + b.week, b.ix, p.YEAR)
+        self.behind = build.behind(b.known, b.ix) >= CROWD
+        bought = np.diff(build.customers_items(b.known, b.ix).indptr)
+        self.popular = [i + 1 for i in np.argsort(-bought, kind="stable")[: build.POPULAR_TOP].tolist() if bought[i]]  # popular.npy
+
+    def reads(self, hist, ts):
+        return np.array([self.behind[i] and self.state.enough(i, ts, -1, CROWD) for i in hist.tolist()], bool)
+
+    def sellers(self, ts):
+        s = self.state
+        a, b = np.searchsorted(s.ev_ts, (ts - sh.W, ts))
+        c = np.bincount(s.ev_item[a:b][s.before[a:b] < a], minlength=s.n)
+        ids = np.flatnonzero(c >= SELLERS)
+        self.best_sellers = list(dict.fromkeys(ids[np.argsort(-c[ids], kind="stable")].tolist() + self.popular))
+        return np.array(self.best_sellers[: build.POPULAR_CANDIDATES])
+
+    def stranger(self, hist, ts, days):
+        self.now(ts)
+        return [i for i in self.best_sellers if i not in hist][: sh.K]
+
+
+def by_onnx(graph):
+    """partners.scorer as the gateway has it: ONNX Runtime adds the trees up in float32, and equal sums go by the ID."""
+    session = build.session(graph.SerializeToString())
+    return lambda x: session.run(["score"], {"features": x})[0]
+
+
+def released(b, vecs, way=ar.COLUMNS, more={}):
+    """The requests of a bundle and the ten items that 0.7.0 shows each, or a way that reads the tables more too."""
+    ten, p.scorer = (ar.PARTNERS, *(small_column.table_of(rows, b.ix, build.PARTNERS) for rows in (b.files()[0], b.known))), by_onnx
+    return ar.asked(b, vecs, {"10": ten} | more, way, functools.partial(Served, b))
+
+
+def ask_again(a):
+    """What each of RELEASED shows the customers of a bundle that is right, and the simple methods, which ask has counted at the shops that choose; WORK keeps it."""
+    name, k, seed, work = a
+    path, before = (work / name / where / f"{k}.npz" for where in ("again", "room"))
+    if path.exists():
+        return
+    began, p.SPAN = time.time(), ar.span(name)
+    old, b = (ar.bundle(name, work, start(name, work, k), seed, new) for new in (False, True))
+    x = p.Asked(p.Case(b.known + b.week, [b.T], True), 0, b.known + b.week, b.ix, True)
+    like = tables(b, ar.words_of(ar.said_of(name, work, b)))["likeness"]
+    out = {"users": np.array(x.users), "orders": x.orders}
+    if before.exists():
+        with np.load(before) as d:
+            assert d["users"].tolist() == x.users
+            out["simple"] = d["simple"]
+    else:
+        out["simple"] = simple(b, x, like[2])
+    if not tuned(name, k):
+        vecs, as_old, kinds = ar.vectors(name, work, b), np.array([0, *(b.ix[c] for c in sorted(old.ix, key=old.ix.get))]), ar.kinds_of(b)
+        (y, today, _), (z, column, _) = released(old, [v[as_old] for v in vecs]), released(b, vecs, WAYS[ALONE], {"likeness": like})
+        assert y.users == x.users == z.users
+        out |= {f"right-{n}": kinds(want & set(row) for row, want in zip(rows.tolist(), x.wanted)) for n, rows in enumerate((as_old[today], column))}
+        out["rarest"] = rarest(b, x)
+    together.save(path, **out)
+    print(name, k, f"{len(x.users):,} requests, {time.time() - began:.0f} s", flush=True)
+
+
+HELD = {"uci": 26, "cosmetics": 5, **{f"{CUT}{n:02d}": 26 for n in range(1, len(SIZES) + 1)}}
+
+
+def held(work, out):
+    """The replay's lists of 0.7.0 against those of bin/gateway on a bundle of build.py, for every request of a week, each at its own moment."""
+    text = ["# The replay against the gateway", "", f"`room.py held` at {sh.head()}: the ten items of `/v1/recommend` for every customer who buys in the week after a build and had bought before, at the moment of the first purchase in it, by `build.py`'s bundle and `bin/gateway`, and by the replay that `room.py again` counts.", "",
+            "| Shop | Week | Requests | of them with an item in the history that is not read | with nothing that is read | lists that differ |", "|---" * 6 + "|"]
+    for name, k in HELD.items():
+        at, p.SPAN = work / "held" / name.replace(" ", "-"), ar.span(name)
+        shutil.rmtree(at, ignore_errors=True)
+        at.mkdir(parents=True)
+        b = ar.bundle(name, work, start(name, work, k), 1, False)
+        shops.write(at / "orders.csv", b.known)
+        files, names = sh.three_files(at), [None, *sorted(b.ix, key=b.ix.get)]
+        version = sh.bundle(sh.ROOT, files, at / "bundle", "Shop", **sh.SHOP)
+        with gzip.open(at / "week.csv.gz", "wt", newline="") as f:
+            csv.writer(f).writerows([("user_id", "parent_asin", "rating", "timestamp"), *((u, i, 1, t) for u, i, t in b.week)])
+        x, shown, _ = released(b, ar.vectors(name, work, b))
+        got = sh.answers(sh.ROOT, at, version, [*(files / f"Shop.{s}.csv.gz" for s in ("train", "valid", "test")), at / "week.csv.gz"], list(zip(x.users, x.ts)), ("-cache-size", "0"))
+        side = Served(b, np.zeros((len(b.ix) + 1, 1), np.float32), 1, None, {})
+        read = [side.reads(h, ts) for h, ts in zip(x.hists, x.ts)]
+        differ = [r for r, (row, one) in enumerate(zip(shown.tolist(), got)) if [names[i] for i in row if i] != one]
+        text.append(f"| {name} | {k} | {len(got):,} | {sum(not r.all() for r in read):,} | {sum(not r.any() for r in read):,} | {len(differ)} |")
+        print(text[-1], [(x.users[r], [names[i] for i in shown[r]], got[r]) for r in differ[:2]], flush=True)
+    sh.write(out, text)
+
+
 # The choice
 
 
 class Found:
-    """What is right for the requests of a shop: right[request, list, how often the item had been bought], and best, the simple method that found most in the weeks before."""
+    """What is right for the requests of a shop, of ask's lists or of ask_again's: right[request, list, how often the item had been bought], and best, the simple method that found most in the weeks before."""
 
-    def __init__(self, work, asked):
-        rows = {name: {k: dict(np.load(work / name / "room" / f"{k}.npz")) for k in ks} for name, ks in asked.items()}
+    def __init__(self, work, asked, where="room"):
+        self.lists = {"room": LISTS, "again": RELEASED}[where]
+        rows = {name: {k: dict(np.load(work / name / where / f"{k}.npz")) for k in ks} for name, ks in asked.items()}
         judged = [d for name, some in rows.items() for k, d in some.items() if not tuned(name, k)]
-        self.right = np.concatenate([np.stack([d[f"right-{n}"] for n in range(len(LISTS))], 1) for d in judged])
+        self.right = np.concatenate([np.stack([d[f"right-{n}"] for n in range(len(self.lists))], 1) for d in judged])
         self.orders, self.rarest = (np.concatenate([d[what] for d in judged]) for what in ("orders", "rarest"))
         self.users = np.concatenate([np.char.add(f"{name} ", d["users"]) for name, some in rows.items() for k, d in some.items() if not tuned(name, k)]).tolist()
-        kept = np.concatenate([np.repeat(d["tested"][None], len(d["users"]), 0) for d in judged])
-        self.guarded = {way: np.where((kept[:, n] >= 1.01 * kept[:, 0]) & (kept[:, n] > 0), LISTS.index(way), LISTS.index(ar.KNOWN)) for n, way in enumerate(OURS, 1)}  # way 4: the list that each request gets
+        if where == "room":
+            kept = np.concatenate([np.repeat(d["tested"][None], len(d["users"]), 0) for d in judged])
+            self.guarded = {way: np.where((kept[:, n] >= 1.01 * kept[:, 0]) & (kept[:, n] > 0), LISTS.index(way), LISTS.index(ar.KNOWN)) for n, way in enumerate(OURS, 1)}  # way 4: the list that each request gets
         if "simple" in judged[0]:
             before = sum(d["simple"].sum(0) for name, some in rows.items() for k, d in some.items() if tuned(name, k))
             self.best = SIMPLE[int(before.argmax())]
@@ -318,7 +436,7 @@ class Found:
         if way == "simple":
             return self.simple.astype(float)
         name, _, test = way.partition(", ")
-        n = self.guarded[name] if test else np.full(len(self.right), LISTS.index(name))
+        n = self.guarded[name] if test else np.full(len(self.right), self.lists.index(name))
         return self.right[np.arange(len(n)), n][:, kinds].sum(1).astype(float)
 
     def change(self, way, over=ar.TODAY, some=slice(None), kinds=slice(None)):
@@ -372,16 +490,19 @@ def taken(held, gains, without=()):
 
 def tables_of(shops_):
     """What the lists of each shop find, whatever the rule asks."""
-    text = ["| Shop | Requests | 0.7.0 | the strongest simple method | " + " | ".join(WAYS) + " | the simple method | which it is |", "|---" * (len(WAYS) + 6) + "|"]
+    lists = next(iter(shops_.values())).lists
+    ways, ours = lists[1:], [way for way in OURS if way in lists]
+    text = ["| Shop | Requests | 0.7.0 | the strongest simple method | " + " | ".join(ways) + " | the simple method | which it is |", "|---" * (len(ways) + 6) + "|"]
     for name, v in shops_.items():
         simple_ = [f"{v.simple.mean() * 100:.2f}", ar.said(*v.change("simple")), v.best] if hasattr(v, "simple") else [""] * 3
-        text.append(f"| {name} | {len(v.right):,} | {v.of(ar.TODAY).mean() * 100:.2f} | {simple_[0]} | " + " | ".join(ar.said(*v.change(way)) for way in WAYS) + f" | {simple_[1]} | {simple_[2]} |")
+        text.append(f"| {name} | {len(v.right):,} | {v.of(ar.TODAY).mean() * 100:.2f} | {simple_[0]} | " + " | ".join(ar.said(*v.change(way)) for way in ways) + f" | {simple_[1]} | {simple_[2]} |")
     text += ["", "## By how often the items had been bought before the bundle, right of 100 requests", "", "| Shop | Way | never | 1 to 4 times | more often |", "|---" * 5 + "|"]
-    text += [f"| {name} | {way} | " + " | ".join(f"{c:.3f}" for c in v.right[:, n].mean(0) * 100) + " |" for name, v in shops_.items() for n, way in enumerate(LISTS)]
-    text += ["", "## By the rarest item of the history: how many other customers had bought it", "", "| Shop | Others | Requests | " + " | ".join(OURS) + " |", "|---" * 6 + "|"]
+    text += [f"| {name} | {way} | " + " | ".join(f"{c:.3f}" for c in v.right[:, n].mean(0) * 100) + " |" for name, v in shops_.items() for n, way in enumerate(lists)]
+    text += ["", "## By the rarest item of the history: how many other customers had bought it", "", "| Shop | Others | Requests | 0.7.0 | " + " | ".join(ours) + " |", "|---" * (len(ours) + 4) + "|"]
     for name, v in shops_.items():
         for who, some in {"0 to 2": v.rarest <= 2, "3 to 5": (v.rarest > 2) & (v.rarest <= 5), "more": v.rarest > 5}.items():
-            text.append(f"| {name} | {who} | {some.sum():,} | " + " | ".join(ar.said(*v.change(way, some=some)) if v.of(ar.TODAY)[some].any() else "" for way in OURS) + " |")
+            if some.any():
+                text.append(f"| {name} | {who} | {some.sum():,} | {v.of(ar.TODAY)[some].mean() * 100:.2f} | " + " | ".join(ar.said(*v.change(way, some=some)) if v.of(ar.TODAY)[some].any() else "" for way in ours) + " |")
     return text
 
 
@@ -403,6 +524,16 @@ def choose(work, out, slow):
                    "| Way | Line | | holds |", "|---" * 4 + "|", *(f"| {way} | {what} | {value} | {'yes' if ok else '**no**'} |" for way, (lines, _) in rule.items() for what, value, ok in lines), "", f"**Taken: {one or 'none'}.**", "", "## The shops", "", *tables_of({**shops_, "24 small shops": small, **amazon})])
 
 
+def again(work, out):
+    """The rule of the choice for the 0.7.0 that is released and the column on it (D366)."""
+    at = asked_at(work)
+    shops_ = {name: Found(work, {part: at[part] for part in (ar.PARTS if name == "X5" else [name])}, "again") for name in (*FIVE, APART)}
+    small = Found(work, {name: ks for name, ks in at.items() if name.startswith(CUT)}, "again")
+    lines, _ = lines_of(shops_, small, ALONE)
+    sh.write(out, ["# The column of likeness on the 0.7.0 that is released", "", f"`room.py again` at {sh.head()}: 0.7.0 reads of a history only what seven customers bought, and the column reads all of it. {HOW}", "", "| Line | | holds |", "|---" * 3 + "|", *(f"| {what} | {value} | {'yes' if ok else '**no**'} |" for what, value, ok in lines), "",
+                   f"**The check {'may be opened' if all(ok for *_, ok in lines) else 'stays shut'}.**", "", "## The shops", "", *tables_of({**shops_, "24 small shops": small})])
+
+
 # The check
 
 
@@ -415,38 +546,41 @@ def codes(work, way, out):
                    f"The codes keep {share:.0%} of the gain, so the check {'may be opened' if share >= .5 else 'stays shut'}."])
 
 
-def check(work, way, out):
-    """D364's check of the way that was taken."""
-    at = asked_at(work, "check")
-    x = {name: Found(work, {name: at[name]}) for name in ("synerise", "parts")}
-    x["the small shops"] = Found(work, {name: ks for name, ks in at.items() if name.startswith(CATEGORY)})
+def check(work, out):
+    """D364's check of the way that was taken, on the 0.7.0 of D366."""
+    at, way = asked_at(work, "check"), ALONE
+    x = {name: Found(work, {name: at[name]}, "again") for name in ("synerise", "parts")}
+    x["the small shops"] = Found(work, {name: ks for name, ks in at.items() if name.startswith(CATEGORY)}, "again")
     gain, over = x["synerise"].change(way), x["synerise"].change(way, "simple")
     few, behind = x["the small shops"].change(way), {name: (v.change(ar.TODAY, "simple"), v.change(way, "simple")) for name, v in x.items()}
     behind = {name: both for name, both in behind.items() if np.percentile(both[0][1], 97.5) < 0}
     held = [("over 0.7.0 at synerise", ar.said(*gain), wins(gain, .02)), ("over the strongest simple method there", ar.said(*over), wins(over)),
             losses(by_groups({"synerise": x["synerise"]}, way) | {(name, "all"): x[name].change(way) for name in ("parts", "the small shops")}), ("the small shops together", ar.said(*few), few[0] >= 0),
             ("behind the simple method where 0.7.0 is for certain, then and now", "; ".join(f"{name} {ar.said(*a)}, {ar.said(*b)}" for name, (a, b) in behind.items()) or "nowhere", all(b[0] > a[0] for a, b in behind.values()))]
-    sh.write(out, ["# Room for the column of likeness: the check", "", f"`room.py check` at {sh.head()}, of the way \"{way}\". {HOW}", "", "| Line | | holds |", "|---" * 3 + "|", *(f"| {what} | {value} | {'yes' if ok else '**no**'} |" for what, value, ok in held), "",
+    sh.write(out, ["# Room for the column of likeness: the check", "", f"`room.py check` at {sh.head()}, of the way \"{way}\" on the 0.7.0 that is released. {HOW}", "", "| Line | | holds |", "|---" * 3 + "|", *(f"| {what} | {value} | {'yes' if ok else '**no**'} |" for what, value, ok in held), "",
                    f"**{'Every line holds' if all(ok for *_, ok in held) else 'Refused'}.**", "", "## The shops", "", *tables_of(x)])
 
 
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("step", choices=("ask", "choose", "codes", "check"))
+    a.add_argument("step", choices=("ask", "choose", "codes", "held", "again", "check"))
     a.add_argument("work", type=pathlib.Path)
     a.add_argument("rest", nargs="+")
     a.add_argument("--jobs", type=int, default=3)
     a = a.parse_args()
     if a.step == "choose":
         return choose(a.work, pathlib.Path(a.rest[0]), a.rest[1:])
+    if a.step == "codes":
+        return codes(a.work, a.rest[0], pathlib.Path(a.rest[1]))
     if a.step != "ask":
-        return {"codes": codes, "check": check}[a.step](a.work, a.rest[0], pathlib.Path(a.rest[1]))
+        return {"held": held, "again": again, "check": check}[a.step](a.work, pathlib.Path(a.rest[0]))
     half, = a.rest
-    for make in {"choose": [small_shops], "codes": [names_as_codes], "check": [synerise, parts]}[half]:
+    for make in {"choose": [small_shops], "codes": [names_as_codes], "again": [], "check": [synerise, parts]}[half]:
         make(a.work)
-    todo = [(name, k, k % 3 + 1, a.work) for name, ks in asked_at(a.work, half).items() for k in ks]
+    at = asked_at(a.work, "choose" if half == "again" else half)
+    todo = [(name, k, k % 3 + 1, a.work) for name, ks in at.items() if half != "again" or not ar.of_reviews(name) for k in ks]
     with ProcessPoolExecutor(a.jobs, max_tasks_per_child=20) as pool:
-        list(pool.map(ask, todo))
+        list(pool.map(ask if half in ("choose", "codes") else ask_again, todo))
 
 
 if __name__ == "__main__":

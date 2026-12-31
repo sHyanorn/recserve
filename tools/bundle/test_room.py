@@ -51,6 +51,50 @@ def test_the_rarest_item_is_counted_by_the_other_customers(shop):
     assert got.tolist() == [min(len(buyers[i] - {u}) for i in hist.tolist()) for u, hist in zip(x.users, x.hists)] and len(set(got.tolist())) > 3
 
 
+def test_the_released_gateway_reads_what_seven_customers_bought(tmp_path, monkeypatch):
+    """Against counts by plain loops: what is read of a history, by the partners and not by the likeness, the best sellers, and what those get of whom nothing is read. A history goes back a year from the request, here 30 days."""
+    monkeypatch.setattr(p, "SPAN", ar.WEEK)
+    monkeypatch.setattr(p, "YEAR", 30 * fresh.DAY)
+    monkeypatch.setattr(p, "scorer", p.scorer)
+    *_, (_, b), words = made_up(tmp_path)
+    vecs, rows, had, lines = ar.vectors("uci", tmp_path, b), b.known + b.week, defaultdict(set), defaultdict(list)
+    x, shown, _ = room.released(b, vecs)
+    tables = {n: (how, last) for n, (how, _, last) in ar.tables(b, words).items()}
+    side = room.Served(b, vecs[1], .01, None, tables)
+    for u, i, _ in b.known:
+        had[u].add(b.ix[i])
+    for u, i, t in rows:
+        lines[u].append((t, b.ix.get(i, 0)))
+    pairs = [(u, *some, two[0]) for u, its in lines.items() for n, two in enumerate(its) for one in its[max(n - 5, 0) : n] if two[0] - one[0] <= p.YEAR and one[1] != two[1] and one[1] and two[1] for some in [(one[1], two[1])]]
+    bought = [sum(i in its for its in had.values()) for i in range(len(b.ix) + 1)]
+    seen, strangers = [], 0
+    for r in np.random.default_rng(1).permutation(len(x.users))[:40].tolist():
+        ts, hist = x.ts[r], x.hists[r].tolist()
+        assert all(t >= ts - p.YEAR for t in x.times[r]) and len(hist) == sum(ts - p.YEAR <= t < ts and i > 0 for t, i in lines[x.users[r]])
+        for i, read in zip(hist, side.reads(x.hists[r], ts).tolist()):
+            live = {u for u, one, two, t in pairs if i in (one, two) and ts - p.YEAR <= t < ts}
+            built = {u for u, its in had.items() if i in its and len(its) > 1}
+            assert read == (len(live) >= 7 and len(built) >= 7)
+            seen.append(read)
+        lately = defaultdict(set)
+        for u, i, t in rows:
+            if ts - 14 * fresh.DAY <= t < ts and i in b.ix:
+                lately[b.ix[i]].add(u)
+        best = sorted((i for i in lately if len(lately[i]) >= 5), key=lambda i: (-len(lately[i]), i))
+        best += [i for i in sorted(range(1, len(bought)), key=lambda i: (-bought[i], i))[:500] if i not in best]
+        new = [i for i in best if i not in hist][:10]
+        assert side.sellers(ts).tolist() == best[:100] and side.best_sellers == best and side.stranger(x.hists[r], ts, 14) == new
+        weights, read = .5 ** ((ts - x.times[r]) / fresh.DAY / build.HALF_LIFE), side.reads(x.hists[r], ts)
+        if read.any():
+            ids, _, found, *_ = next(side.ask([(x.hists[r], ts, x.times[r])]))
+            for name, some in (("10", read), ("likeness", read | True)):
+                np.testing.assert_allclose(found[:, p.names(tables).index(f"sum of {name}")], np.log1p((weights * some) @ tables[name][1][x.hists[r]].toarray())[ids], rtol=1e-4, atol=1e-5)
+        else:
+            assert shown[r].tolist() == new
+            strangers += 1
+    assert 0 < sum(seen) < len(seen) and strangers
+
+
 def test_a_customer_who_buys_an_item_again_counts_once():
     rng = np.random.default_rng(1)
     rows = [(int(u), int(i), int(t)) for u, i, t in zip(rng.integers(8, size=900), rng.integers(1, 31, size=900) // 2, np.sort(rng.integers(90 * fresh.DAY, size=900)))]
@@ -77,12 +121,12 @@ def test_a_column_is_tested_on_requests_that_did_not_teach_it():
     assert room.tested(room.WAYS[room.ALONE], lessons) < 600
 
 
-def kept(work, name, gains, simple=-.1, tested=(100, 110, 110, 110)):
-    """Bundles in which 0.7.0 has two right items for each of 400 customers, each of OURS a share more or less, and the best simple method a share of them."""
-    (work / name / "room").mkdir(parents=True)
+def kept(work, name, gains, simple=-.1, tested=(100, 110, 110, 110), where="room"):
+    """Bundles in which 0.7.0 has two right items for each of 400 customers, each of OURS a share more or less, or of RELEASED the one with the column, and the best simple method a share of them."""
+    (work / name / where).mkdir(parents=True)
     for k in (-1, 0):
         out = {}
-        for n, gain in enumerate((0, 0, *gains, 0)):
+        for n, gain in enumerate((0, 0, *gains, 0) if where == "room" else (0, *gains)):
             right = np.zeros((400, 3), int)
             right[:, 2] = 2
             right[: round(abs(gain) * 800), 2] += int(np.sign(gain))
@@ -92,7 +136,7 @@ def kept(work, name, gains, simple=-.1, tested=(100, 110, 110, 110)):
         found[:, 3] = one
         if k == 0:
             found[:, 4] = 9  # which nobody could know before
-        np.savez(work / name / "room" / f"{k}.npz", users=np.array([f"{n}" for n in range(400)]), orders=np.tile((1, 3), 200), rarest=np.tile((0, 4, 9, 9), 100), tested=np.array(tested), simple=found, **out)
+        np.savez(work / name / where / f"{k}.npz", users=np.array([f"{n}" for n in range(400)]), orders=np.tile((1, 3), 200), rarest=np.tile((0, 4, 9, 9), 100), tested=np.array(tested), simple=found, **out)
 
 
 @pytest.fixture
@@ -126,6 +170,21 @@ def test_the_choice_takes_the_least_code_that_holds_every_line(taken):
     assert taken("one loses and its build sees it", every=most, pakistan=loses | {"tested": (100, 100, 100, 100)}) == f"{room.FILLED}, tested"
 
 
+def test_the_second_count_opens_the_check_or_keeps_it_shut(tmp_path, monkeypatch):
+    names = [*(n for n in room.FIVE if n != "X5"), *ar.PARTS, room.APART, "small uci 01"]
+    monkeypatch.setattr(ar.sh, "RESAMPLES", 400)
+    monkeypatch.setattr(ar.sh, "head", lambda: "a commit")
+    monkeypatch.setattr(room, "tuned", lambda name, k: k < 0)
+    monkeypatch.setattr(room, "asked_at", lambda work: dict.fromkeys(names, (-1, 0)))
+    for at, first, second in (("opened", .01, .03), ("shut", .03, .01)):
+        for name in names:
+            kept(tmp_path / at, name, (first,) * 3)
+            kept(tmp_path / at, name, (second,), where="again")
+        room.again(tmp_path / at, tmp_path / f"{at}.md")
+    assert "**The check may be opened.**" in (tmp_path / "opened.md").read_text()
+    assert "**The check stays shut.**" in (tmp_path / "shut.md").read_text()
+
+
 def test_each_line_of_the_check_can_refuse(tmp_path, monkeypatch):
     names = "synerise", "parts", "small synerise 001"
     monkeypatch.setattr(ar.sh, "RESAMPLES", 400)
@@ -134,16 +193,16 @@ def test_each_line_of_the_check_can_refuse(tmp_path, monkeypatch):
 
     def lines(at, **others):
         for name in names:
-            kept(tmp_path / at, name, **{"gains": (.04, 0, 0)} | others.get(name.split()[0], {}))
-        room.check(tmp_path / at, room.ALONE, tmp_path / f"{at}.md")
+            kept(tmp_path / at, name, **{"gains": (.04,), "where": "again"} | others.get(name.split()[0], {}))
+        room.check(tmp_path / at, tmp_path / f"{at}.md")
         return ["yes" in line.split("|")[-2] for line in (tmp_path / f"{at}.md").read_text().split("|---|---|---|\n")[1].split("\n\n")[0].split("\n")]
     assert lines("whole") == [True] * 5
-    assert lines("under 2%", synerise={"gains": (.01, 0, 0)}) == [False] + [True] * 4
-    assert lines("a simple method is as good", synerise={"gains": (.04, 0, 0), "simple": .04}) == [True, False] + [True] * 3
-    assert lines("the parts lose", parts={"gains": (-.05, 0, 0)}) == [True, True, False, True, True]
-    assert lines("the small shops find fewer", small={"gains": (-.005, 0, 0)}) == [True] * 3 + [False, True]
-    assert lines("further behind a simple method", parts={"gains": (-.005, 0, 0), "simple": .1}) == [True] * 4 + [False]
-    assert lines("less far behind", parts={"gains": (.04, 0, 0), "simple": .1}) == [True] * 5
+    assert lines("under 2%", synerise={"gains": (.01,)}) == [False] + [True] * 4
+    assert lines("a simple method is as good", synerise={"gains": (.04,), "simple": .04}) == [True, False] + [True] * 3
+    assert lines("the parts lose", parts={"gains": (-.05,)}) == [True, True, False, True, True]
+    assert lines("the small shops find fewer", small={"gains": (-.005,)}) == [True] * 3 + [False, True]
+    assert lines("further behind a simple method", parts={"gains": (-.005,), "simple": .1}) == [True] * 4 + [False]
+    assert lines("less far behind", parts={"gains": (.04,), "simple": .1}) == [True] * 5
 
 
 def test_names_as_codes_open_the_check_if_they_keep_half_of_the_gain(tmp_path, monkeypatch):

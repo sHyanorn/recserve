@@ -262,6 +262,7 @@ class How(NamedTuple):
     most: int | None = None  # partners that an item keeps, None for all
     half: float | None = None  # what a request reads of it: the days after which a line of its history counts half, None for never
     sold: bool = False  # and whether the sum is times the root of 1 + the sales of the last 7 days
+    whole: bool = False  # and whether it reads those of a history too that Side.reads leaves out
 
 
 def weighed(rows, ix, how):
@@ -533,8 +534,20 @@ class Side:
             self.lengths = [counts[d] for d in days[1:]]
             for k, d in enumerate(days):  # popular_score, the best sellers' places
                 self.places[k, self.best[k]] = 0
-                self.best[k] = best_of(counts[d])
+                self.best[k] = best_of(counts[d]) if k else self.sellers(ts)
                 self.places[k, self.best[k]] = 1 / np.arange(1, len(self.best[k]) + 1)
+
+    def sellers(self, ts):
+        """The best sellers that are candidates, best first."""
+        return best_of(self.counts)
+
+    def reads(self, hist, ts):
+        """Which lines of a history a list is made of."""
+        return np.ones(len(hist), bool)
+
+    def stranger(self, hist, ts, days):
+        """What a customer gets of whose history no line is read."""
+        return self.state.best_sellers(ts, days * fresh.DAY, sh.K)
 
     def partners(self, item, ts):
         """What the stream state says goes with an item; at the shops every request has one time."""
@@ -551,23 +564,25 @@ class Side:
         """For each request (history oldest first, time, the times of the history) its candidates by every source, best retrieval score first, the bits of the sources that name each, its features and the tables' columns; and the same features of the history's own items, by ID."""
         for a in range(0, len(some), batch):
             part = some[a : a + batch]
-            users = np.stack([self.vector(h) for h, *_ in part]).astype(np.float64)
+            kept = [self.reads(h, ts) for h, ts, _ in part]
+            users, read = np.stack([self.vector(h[k]) for (h, *_), k in zip(part, kept)]).astype(np.float64), np.concatenate(kept)
             dots = users @ self.v.T
             flat, days = np.concatenate([h for h, *_ in part]), np.concatenate([(ts - np.asarray(t)) / fresh.DAY for _, ts, t in part])
             of, said = np.repeat(np.arange(len(part)), [len(h) for h, *_ in part]), []
             for how, partners in self.tables.values():
-                whole = sp.csr_matrix(((np.ones(len(flat)) if how.half is None else .5 ** (days / how.half)).astype(partners.dtype), (of, flat)), shape=(len(part), len(self.v)))
+                counts = np.ones(len(flat)) if how.half is None else .5 ** (days / how.half)
+                whole = sp.csr_matrix(((counts if how.whole else counts * read).astype(partners.dtype), (of, flat)), shape=(len(part), len(self.v)))
                 whole.sum_duplicates()
                 whole = (whole @ partners).tocsr()
                 whole.sort_indices()
                 said.append(whole)
             for r, (h, ts, _) in enumerate(part):
-                yield self.one(h, ts, dots[r] if users[r].any() else None, [(s.indices[s.indptr[r] : s.indptr[r + 1]], s.data[s.indptr[r] : s.indptr[r + 1]]) for s in said])
+                yield self.one(h[kept[r]], np.unique(h), ts, dots[r] if users[r].any() else None, [(s.indices[s.indptr[r] : s.indptr[r + 1]], s.data[s.indptr[r] : s.indptr[r + 1]]) for s in said])
 
-    def one(self, hist, ts, dots, said):
+    def one(self, hist, seen, ts, dots, said):
         self.now(ts)
         said = [(i, v * np.sqrt(1 + self.week[i]) if how.sold else v) for (i, v), (how, _) in zip(said, self.tables.values())]
-        seen, latest = np.unique(hist), hist[::-1][: build.COOC_SEEDS]
+        latest = hist[::-1][: build.COOC_SEEDS]
         cooc, share, more, more_share, bits = self.sums, self.shares, self.more, self.more_shares, self.bits
         touched, named = [seen], [seen, *self.best]  # what is 0 again at the end
         for s, seed in enumerate(hist[::-1][: build.HISTORY if self.reading.every else build.COOC_SEEDS].tolist()):
@@ -1021,11 +1036,11 @@ def later(a):
 def answered(asked, side, some, every_column, rankers):
     """The ten items that each way shows for each request, and what holds says of its candidates."""
     auto = some.auto and asked.basket
-    asks = [r for r, h in enumerate(asked.hists) if len(h)]
+    asks = [r for r, h in enumerate(asked.hists) if side.reads(h, asked.ts[r]).any()]
     shown = {(n, how): np.zeros((len(asked.users), sh.K), np.int32) for n, way in some.ways.items() for how in ("new", *(("auto", *([APART] * some.apart)) if auto and not way.by else ()))}
     held = np.zeros((len(asked.users), len(HELD) + len(side.tables) * len(FIRST)), np.int32)
-    for r in set(range(len(asked.users))) - set(asks):  # nothing within the retention: the best sellers, as a stranger gets them
-        best = {d: np.pad(np.array(side.state.best_sellers(asked.ts[r], d * fresh.DAY, sh.K), int), (0, sh.K))[: sh.K] for d in {way.days for way in some.ways.values()}}
+    for r in set(range(len(asked.users))) - set(asks):  # nothing within the retention, or nothing that is read: the best sellers, as a stranger gets them
+        best = {d: np.pad(np.array(side.stranger(asked.hists[r], asked.ts[r], d), int), (0, sh.K))[: sh.K] for d in {way.days for way in some.ways.values()}}
         for (n, _), x in shown.items():
             x[r] = best[some.ways[n].days]
     for r, (ids, bits, x, own, own_x) in zip(asks, side.ask([(asked.hists[r], asked.ts[r], asked.times[r]) for r in asks])):
