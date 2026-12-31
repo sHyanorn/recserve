@@ -4560,5 +4560,49 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   2. At `pakistan`, where over a third of the purchases go to items that nobody had bought, it is +5.2% (+3.7% to +6.6%). Never bought items take 5.7 of 100 places there. Customers without an order see best sellers with +7.2% (+5.6% to +8.9%) more right items, since a new item counts from its first sale on
   3. It takes places from what sells: items bought more than 4 times lose 1.3% of all right items at `pakistan` and 8.4% at Amazon's CDs, where the never bought get 17.5 of 100 places
 - **The borrowed vector** is worse for certain at `electronics`, -3.1% (-4.7% to -1.5%), `cosmetics`, -1.5% (-2.4% to -0.5%), and X5, -0.7% (-1.1% to -0.2%). At `jewelry`, +1.6% (-0.8% to +4.1%), it cannot be told. At `pakistan` it gains +7.6% (+5.3% to +9.9%)
-- **What stays open:** whether items in the bundle are worth a few lines for places like `pakistan`. It is one shop, and no rule was set for this way there. Its list of items for sale held those that sell within 91 days, and made-up ones that never sell at its end alone. A real list has more that never sell, and they would take places
+- **What stays open:** whether items in the bundle are worth a few lines for places like `pakistan`. They do not go in now. A platform of several shops that wants to try recserve opens it again, and so does a column of likeness that goes in, since that holds them. It is one shop, and no rule was set for this way there. Its list of items for sale held those that sell within 91 days, and made-up ones that never sell at its end alone. A real list has more that never sell, and they would take places
 - **What was not tried:** the column without candidates of its own, or with room for them. The count makes it the next question, and it needs a rule and orders that this check has not read
+
+## D364 Room for the column of likeness: the ways, the orders and the rule, written before any list is counted
+- Date: 2026-12-31
+- State: a plan. Known when it was written: D360 to D363 with their tables. None of the ways below has been asked
+- Question: D363's column lost at `cosmetics`, X5 and `jewelry`, where its 200 candidates pushed right items out of the 512 that the ranker sees. Among all candidates there were more right items at all six shops. Does the column gain where nothing is pushed out?
+- **In every way** the bundle holds the items for sale that nobody has bought, and a file says for each item the ten that it is likest to, by D361's words. For that `split.py` hands on the list for sale with name, category, brand and price, `build.py` writes the file, and the gateway reads it and adds one column to the ranker's. The ranker is taught anew by what each way shows it
+
+  | | candidates | what the gateway needs besides |
+  |---|---|---|
+  | 1. the column alone | those of 0.7.0 | nothing: a candidate's ten are looked up in the history |
+  | 2. the free places | those of 0.7.0 first, then the likest to the history until there are 512 | the file turned round at the load, so that a history names items, and an order for the rest |
+  | 3. room for all | those of 0.7.0 and the likest 200, up to 712 | the same, and `RankerRows` 712 |
+  | 4. the build tests the column | those of the way that the rule would take | nothing: the build leaves the file out |
+
+  Way 4 is asked only if the way that the rule would take loses at a shop. The build scores the requests that teach by rankers that learned from the other half, as it does for `own` "auto" (`unseen_scores`), with the column and without. It keeps the file if the ten hold 1% more right items with it. That guards a shop whose texts say little
+- **Beside them:** 0.7.0, D363's column with its loss, and the strongest simple method of each shop. That is the best of these on the four weeks before the judged ones: the best sellers of 7, 14, 28 and 56 days, BM25 between items with a half-life and sales in D252's settings, and the ten likest items to the history alone, with and without the week's sales
+- **Speed is part of the rule.** Two gateways answer the same requests in turn on one machine, one after another, as `rankers.py cost` does, at `uci`, `cosmetics` and X5, 3,000 requests each in three rounds. One is 0.7.0 and one has the way. A clock around the ranking step gives its p50 and p99 beside those of the whole request, by the number of candidates
+  1. Too slow is a way whose ranking step has a p99 more than 1 ms above 0.7.0's, or above 3 ms, or whose whole request has a p50 more than 15% above
+  2. Why: the step's budget is 15 ms of a request's 50 (docs/SPEC.md, section 5), and it has to hold under load, where a p99 is several times what one request at a time takes. So a fifth of it is the most to spend here. The trees take time by the row, and 712 rows are 1.4 times 512
+  3. The ways exist in the gateway for this alone, in a commit of this branch that the next one takes back, as D201 did with its program
+- **What chooses: orders that were read.** All weeks of D361 of `uci`, `electronics`, `cosmetics`, X5, `jewelry` and `pakistan`, 24 small shops of 100 and of 300 customers cut from `uci`, about 600 and 1,900 orders each, and the first and last bundle of Amazon's nine, which are in no line of the rule
+  1. Out is a way that loses 1% or more for certain at one of the six shops, of all customers, of those with one order, of those with several, or of the items bought more than four times. These 24 intervals share one chance in ten. Way 4 may mend it
+  2. Out is a way that is too slow
+  3. A way must have 2% more right items than 0.7.0, by the mean of the six shops with the whole interval above 0, and 2% more at `uci`, the one shop with names. By the mean of the six it must also find more than the strongest simple method, the whole interval above 0. The small shops together must not lose 1% or more for certain
+  4. **Of the ways that are left the one with the least code is taken that has three quarters of the gain of the best.** So the column alone wins if it brings most of it
+- **Why 2%:** the change needs a new file from the split to the gateway, a column, and names in what a shop hands over. Earlier changes that every build pays for were asked for 2% (D199, D214), and the column of partners, a change of the same kind, brought 5% to 10% (D340). By the intervals of `check.md` half the interval of the mean of six is about 1%, so 2% can be told from nothing
+- **What checks, once: orders that nobody here has read**
+
+  | | what it is | terms | what it can say |
+  |---|---|---|---|
+  | [Synerise](https://recsys.synerise.com/data-set) | purchases of one online shop in six months, with category, a step of the price and the name as codes; a file of 2.1 GB without an account | CC BY-NC 4.0 | the gain and the loss at a large shop |
+  | small shops cut from it | up to 100 of its categories with 500 to 2,000 orders, each as a shop of its own | the same | whether shops of that size lose. This is the line of those who are likeliest to come |
+  | [B2B-Parts-Rec](https://zenodo.org/records/19492687) | six years of orders of 238 firms at a supplier of machine parts, 285,941 lines, descriptions as codes | CC BY 4.0 | so few customers that it can show a large loss alone |
+
+  1. First their shape alone is counted: purchases, customers, requests in a week, items with codes. By it the number of weeks is fixed so that half the interval at Synerise is 1% or less, 12 weeks at most. If a bundle takes over an hour, half of the customers are asked, by their ID
+  2. The way must have 2% more right items than 0.7.0 at Synerise, the whole interval above 0, and more than the strongest simple method there. Nobody may lose 1% or more for certain: Synerise by the four groups above, the small shops together, and the parts. The small shops together must not find fewer by the value itself. Where 0.7.0 is behind the simple method for certain, the way must be less far behind
+  3. If a line fails, no text goes in, and no other way is tried
+- **Names as codes are the weak point.** Both files give a name as the codes of a compressed vector, so that nobody can read it. A code in its place is taken as a word. Before the check is opened, `uci` is asked by the way taken with its names turned into codes in the same manner. If that keeps less than half of the gain by words, the two files cannot speak for names, the check stays shut, and that is the answer
+- **No unread orders with readable names were found that a program may fetch.** Looked for on 2026-12-31 in papers and in the catalogues of Zenodo, Hugging Face and Kaggle, by descriptions alone. Zenodo and Hugging Face refused some of the searches for their number, and those were not sent again
+  1. Need an account or a person: `jangmin/ecommerce_purchase_history` at Hugging Face, H&M's, Open e-commerce 1.0. The orders of Delivery Hero lie behind a link that is said to ask for access
+  2. Something else: MerRec has single pieces that sell once, `amazon-us-orders` ten customers, ARHyMST 46 groups of products in place of items. Many others are `uci` again or made up by a program
+  3. X5's remainders 15 to 19, Diginetica and YOOCHOOSE are not needed
+- **What stops it:** no way is left after the choice; or names as codes say nothing at `uci`; or a line of the check fails. In each case D363 stands, and the table says which
+- **Known limits.** A shop with fewer than 500 requests that teach has a linear ranker, and with fewer than 10 fixed weights, in which the column has none. So the smallest shops can gain by candidates alone. For sale is what sells within 91 days, by D361's rule, so items that never sell are too few
