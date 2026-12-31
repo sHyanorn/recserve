@@ -170,7 +170,7 @@ This is for WooCommerce. One file shows a row of products and sends each purchas
 
 If there is no line either, the browser runs no JavaScript or the plugin is not active.
 
-- **Caches:** you need to set nothing. The page holds an empty place, the same for everybody, and each browser then fetches its own shelf in a request that page caches do not keep. With WP Super Cache 3.1.7, set to keep the pages of customers too, each still got their own.
+- **Caches:** you need to set nothing. The page holds an empty place, the same for everybody, and each browser then fetches its own shelf in a request that page caches do not keep. With WP Super Cache 3.1.7, set to keep the pages of customers too, each still got their own. After a customer had logged out, the button Back of the browser brought the page with a visitor's shelf.
 - **A customer without a completed order in their account,** as somebody who only bought as a guest, gets the best sellers.
 - **Purchases** go to the gateway when an order becomes `Processing` or `Completed`, with [the order's own time](#build-serve-and-ask). If the gateway does not answer, the order goes through, a second later at most, and the next export brings the purchase.
 
