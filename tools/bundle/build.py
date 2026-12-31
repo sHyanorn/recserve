@@ -1209,7 +1209,8 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     np.save(f"{d}/cooc_counts.npy", cooc_counts)
     np.save(f"{d}/popular.npy", popular)
     np.save(f"{d}/similar.npy", similar_table(train, item_ix))
-    np.save(f"{d}/behind.npy", behind(train, item_ix))
+    learned = about["vectors"]["train_cutoff_ts"] if vectors_from else math.inf  # which the vectors have seen
+    np.save(f"{d}/behind.npy", behind([r for r in train if r[2] <= learned], item_ix))
     if rank and stream and len(names) > len(RANKER_FEATURES):
         # item_age's first events from the data the bundle used, which a gateway's state may no longer hold (D081).
         np.save(f"{d}/first_ts.npy", state.first_ts)

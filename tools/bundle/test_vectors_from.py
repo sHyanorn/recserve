@@ -89,6 +89,14 @@ def test_bundle(bundle, tmp_path):
         assert tuple(ids[n - 1] for n in json.loads(line)["history"]) in histories
 
 
+def test_whom_the_vectors_were_learned_from(bundle):
+    """behind.npy counts the customers up to the export's last order, that one too. One who came later is not in an item's vector, which would be
+    read as if seven had made it (D420, D422)."""
+    ids, last = (bundle / "items.ids").read_text().split(), MANIFEST["train_cutoff_ts"]
+    before, learned, every = (build.behind([r for r in shop_fixture.rows() if r[2] <= end], {i: n for n, i in enumerate(ids, 1)}) for end in (last - 1, last, END))
+    assert np.array_equal(np.load(bundle / "behind.npy"), learned) and (before < learned).any() and (learned < every).any()
+
+
 @pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
 def test_served(bundle):
     """The gateway's vector candidates are the contract's list, for every customer with an item that has a vector. An answer in
