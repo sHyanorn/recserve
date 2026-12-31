@@ -1,4 +1,5 @@
 import math
+import re
 from collections import Counter
 
 import numpy as np
@@ -142,7 +143,9 @@ def test_the_choice_takes_less_code_where_the_gain_is_as_good_and_no_way_that_lo
         for name, ks, gains in (("uci", range(26), (.02, .1, .103, .3)), ("electronics", range(11), electronics), ("choose a", range(4), (.02, .1, .103, .3)), ("choose b", range(4), (.02, .1, .103, .3))):
             kept(tmp_path / at, name, ks, gains)
         arrivals.choose(tmp_path / at, tmp_path / f"{at}.md")
-        return (tmp_path / f"{at}.md").read_text().split("Taken: ")[1].split(".**")[0]
+        text = (tmp_path / f"{at}.md").read_text()
+        assert all(float(lo) <= float(value) <= float(hi) for value, lo, hi in re.findall(r"(\S+)% \((\S+)% to (\S+)%\)", text))
+        return text.split("Taken: ")[1].split(".**")[0]
     assert taken((.02, .1, .103, .3), "a") == arrivals.VECTOR
     assert taken((.02, .1, .13, .3), "b") == arrivals.COLUMN
     assert taken((.02, -.1, .103, .3), "c") == arrivals.COLUMN

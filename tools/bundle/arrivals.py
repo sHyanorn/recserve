@@ -818,7 +818,7 @@ def shop_table(shops_):
     for name, x in shops_.items():
         for n, way in enumerate(WAYS):
             r = x.right[:, n].sum(0) * 100 / len(x.right)
-            more = [said(*change(x, way)), said(*change(x, way, 2))] if n else ["", ""]
+            more = [said(*change(x, way)), said(*change(x, way, slice(2, None)))] if n else ["", ""]
             out.append(f"| {name} | {len(x.right):,} | {way} | {r.sum():.2f} | " + " | ".join(f"{v:.3f}" for v in r[:2]) + f" | {r[2]:.2f} | {more[0]} | {more[1]} | {x.places[:, n, 0].sum() / len(x.right) * 10:.1f} |")
     return out
 
@@ -890,6 +890,7 @@ def of_customers(x, k):
 def check(work, way, out):
     """D361's check of the way that choose took."""
     x = {name: found(work, name, ks) for name, ks in half(work, "check").items()}
+    x["X5"] = Found(*map(np.concatenate, zip(*(x.pop(name)[:-1] for name in PARTS)))).drawn()  # one shop
     n, amazon = WAYS.index(way), [name for name in x if of_reviews(name)]
     groups = {"all": slice(None), "with one order": 1, "with several": 2}
     changes = {}
@@ -897,7 +898,7 @@ def check(work, way, out):
         for who, orders_ in groups.items():
             some = v if who == "all" else of_customers(v, v.orders == 1 if orders_ == 1 else v.orders > 1)
             changes[name, who] = change(some, way)
-        changes[name, "items bought more often"] = change(v, way, 2)
+        changes[name, "items bought more often"] = change(v, way, slice(2, None))
     upper = 100 - 10 / len(changes)  # they share one chance in ten
     lost = {key: c for key, c in changes.items() if c[0] <= -SIZE_OF and np.percentile(c[1], upper) < 0}
     held = []
