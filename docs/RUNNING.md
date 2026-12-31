@@ -321,7 +321,7 @@ curl -s localhost:8080/v1/similar -d '{"item_id":"sku-07","k":10}'
 Two sources fill the places in turn, and `source` marks each item:
 
 - **`cooc`** is what customers bought with the item, at any time in the export, up to 50 items, the one that the most customers bought first. An item is there only if at least five customers bought both, and at least five others bought the asked one without it. So the asked item needs ten buyers to have any.
-- **`popular`** is the best sellers of the item's category, if your list for sale names [categories](#category-pages), and then those of the whole shop. They fill what is left, and for an item with few buyers they are the whole answer. If the item is in several categories, it is the one with the fewest items. A page that should show only what goes with the item leaves them out.
+- **`popular`** is the best sellers of the item's category, if your list for sale names [categories](#category-pages), and then those of the whole shop. They fill what is left, and for an item with few buyers they are the whole answer. If the item is in several categories, it is the one with the fewest items, but none in which nothing else has sold. A page that should show only what goes with the item leaves them out.
 
 Scores compare only within a source. What goes with an item is the bundle's, so events that arrive while the gateway serves change only the best sellers. An item the bundle does not hold, as one first sold after it was built, is answered 404: show the answer of `/v1/recommend` to a user without a history there, and build again soon.
 

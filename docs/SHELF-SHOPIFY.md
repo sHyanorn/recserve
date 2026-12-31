@@ -36,6 +36,8 @@ volumes:
 
 Caddy gets the certificate by itself. `curl -s https://shelf.example.com/v1/shelf -d '{}'` then gives the handles of the best sellers.
 
+For a newer Caddy run `docker compose pull caddy && docker compose up -d` now and then. It keeps its certificate, and the gateway goes on.
+
 ## Put the shelf into the theme
 
 1. In the admin open Online Store, Themes, and click `...` at your theme and `Duplicate`. At the copy click `...` and `Edit code`, select the folder `sections`, click `New file` and name it `recserve-shelf.liquid`, by that name and no other.
@@ -44,7 +46,7 @@ Caddy gets the certificate by itself. `curl -s https://shelf.example.com/v1/shel
 4. Open the copy's preview and log in as a customer. On the machine `curl -s localhost:8080/metrics | grep ^recserve_shelf` then has a number above 0 at `verified`. If it is at `wrong`, the theme has another key than `shelf.key`, and everybody gets the best sellers.
 5. Publish the copy.
 
-**When it works,** there is a row of four products with the theme's own cards, prices and language. In a private window these are the best sellers of 14 days. A customer who is logged in gets products that are not in their latest orders. Of these a theme sees 20 to 50, and 50 lines of each. An order counts for its customer once it is paid, and for the best sellers after the week's round. The page of a product leaves that product out. There a visitor sees first what at least five customers bought with the product, then what sells best under its type or the one of its tags that the fewest products have, and then in the whole shop. So does a customer who bought only what [few others](#what-others-can-learn-of-a-customer) did, without what they have. The page of a collection shows products that have [its handle as a tag](SHOPS.md#the-page-of-a-category).
+**When it works,** there is a row of four products with the theme's own cards, prices and language. In a private window these are the best sellers of 14 days. A customer who is logged in gets products that are not in their latest orders. Of these a theme sees 20 to 50, and 50 lines of each. An order counts for its customer once it is paid, and for the best sellers after the week's round. The page of a product leaves that product out. There a visitor sees first what at least five customers bought with the product, then what sells best under its type or the one of its tags that the fewest products share, and then in the whole shop. So does a customer who bought only what [few others](#what-others-can-learn-of-a-customer) did, without what they have. The page of a collection shows products that have [its handle as a tag](SHOPS.md#the-page-of-a-category).
 
 **If you have put a cache of your own before the shop,** let it pass by customers who are logged in, or they get a visitor's shelf.
 

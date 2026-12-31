@@ -5231,6 +5231,15 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - A customer of whom something is read keeps their own list, as D443 says
 - Test: `TestShelfNeedsTheShopsSignature` has a customer whose purchases few stand behind on a product's page, and failed before the change
 
+## D433 An item page passes over a category that holds the item alone
+- Date: 2026-12-31
+- State: in for 0.7.0. Amends D441
+- Problem: of an item's categories the page takes the one with the fewest items (D441). If that is one in which nothing but the item has sold, it has nothing to show, and the page went on to the whole shop, though the item was in larger categories too. On Shopify every tag is a category, and on WooCommerce a small one stands in a larger one. Seen in a made-up shop of Shopify's: a lamp of the type `Toys`, with 16 products, had a tag `Licht` of its own, and its page began with the best sellers of the shop
+- Decision: the category with the fewest items among those that hold another one too. Where there is none, the page is as before
+- Not known: how many items of a real shop it concerns. The four sets of D441 have one category for an item, and there nothing changes but the scores of an item alone in it
+- A category with two or three items still goes before a larger one, as D441 says
+- Test: `TestProperty14Similar` compares with a plain reading that says the same, and failed without the change
+
 ## D440 The best sellers of a category take a product of the last 14 days only from five customers on, and the end of the list keeps no such number
 - Date: 2026-12-31
 - State: in with D421, whose code does it. Nothing of its own but words
