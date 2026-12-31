@@ -7,7 +7,8 @@
 # draft. After the page's week.sh and a docker restart the gateway must serve the
 # bundle that .env names, and know customer 1043, who is new in the second export.
 # For Shopify that is with the compose.yaml of docs/SHELF-SHOPIFY.md, whose Caddy, here for
-# localhost and with a certificate of its own, must give a browser the shelf before
+# localhost, with a certificate of its own and on 127.0.0.1 alone, since a proxy has
+# 127.0.0.2:443 on some of GitHub's machines, must give a browser the shelf before
 # the round and after it, for purchases signed with that page's key and no others,
 # and nothing else of the gateway.
 # Then the shop deletes 8 of its 31 products: week.sh stops, and goes through with
@@ -82,7 +83,7 @@ for shop in "${shops[@]}"; do
   "$root/scripts/readme-check.sh" "$page" 'The page of a category' '200 .coverage != null and .degraded == [] and (.items | length) > 5 and all(.items[].id; ltrimstr("thing-") | tonumber % 2 == 0)'
   if [ "$name" = shopify ]; then
     "$root/scripts/readme-check.sh" "$root/docs/SHELF-SHOPIFY.md" 'Open the gateway to browsers'
-    page=$root/docs/SHELF-SHOPIFY.md blocks yaml | sed 's/shelf\.example\.com/localhost/' > compose.yaml
+    page=$root/docs/SHELF-SHOPIFY.md blocks yaml | sed 's/shelf\.example\.com/localhost/; s/"443:443"/"127.0.0.1:443:443"/' > compose.yaml
     docker compose up -d
     shelf "before a round"
   fi
