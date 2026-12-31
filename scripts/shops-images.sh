@@ -88,9 +88,9 @@ for shop in 'Shopify|shopify|startswith("thing-"))' 'WooCommerce|woocommerce|ton
   serves 0.6.0 "a round"
   [ "$bundle" != "$first" ] && ! grep -F :0.5.0 week.sh || fail "week.sh is still that of 0.5.0, or leaves $bundle in .env"
   knows_1043
-  sed -i "s/^TAG=.*/TAG=0.5.0/; s#^BUNDLE=.*#BUNDLE=$first#" .env # Back to 0.5.0, which docs/RUNNING.md says in words
-  docker compose up -d
+  "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'Back to 0.5.0'
   serves 0.5.0 "the way back"
+  [ "$bundle" = "$first" ] || fail "the way back serves $bundle, and want $first"
   knows_1043
   docker compose down
 done
