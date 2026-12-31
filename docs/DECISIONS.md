@@ -5540,3 +5540,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Said besides: the small electronics shops, where few lists could be read. Their own products may give the customers something there. The word of D460 on them stays as it is, whatever comes out
 - **Known before this was written:** all figures of D453 and D460. These weeks have been read, and the rule was made after them, by the project's manager. So it says what these shops' customers did, and no more
 - `tools/bundle/mail_age.py own` builds the bundle of each mailing's day again and must get the answers that it kept, without `own`, or it stops. It has SHA-256 5ed50dea6cecb53125f91523d2cba6c0ee59ec82bd2f61da5150c862db284ff0
+- **Counted 2026-12-31, after the rule was pushed** ([the table](../bench-results/mail-age/own-places.md)). The bundles built again gave the kept answers, each to the letter. Of 100 products shown the customers bought, new to them or not:
+
+  | | best sellers | `"auto"` | less them, 95% | 2 | less them, 95% | new to them: `"auto"`, 2, without `own`, best sellers |
+  |---|---:|---:|---|---:|---|---|
+  | Online Retail II | 12.97 | 32.29 | +17.88 to +20.79 | 20.97 | +6.75 to +9.29 | 0.54, 6.42, 10.56, 5.38 |
+  | Cosmetics | 3.28 | 11.65 | +7.96 to +8.80 | 8.31 | +4.72 to +5.35 | 1.07, 2.54, 4.02, 2.58 |
+  | Electronics | 0.60 | 2.35 | +1.59 to +1.91 | 2.19 | +1.45 to +1.74 | 0.49, 0.60, 0.83, 0.54 |
+  | Online Retail II, 2,000 orders | 10.53 | 28.62 | +16.37 to +19.79 | 18.98 | +7.06 to +9.84 | 0.32, 3.64, 6.45, 4.59 |
+  | Cosmetics, 2,000 orders | 2.99 | 9.36 | +5.64 to +7.12 | 7.45 | +3.91 to +5.04 | 0.28, 1.77, 2.85, 2.26 |
+  | Electronics, 2,000 orders | 0.36 | 1.86 | +1.00 to +2.03 | 1.78 | +0.94 to +1.92 | 0.13, 0.15, 0.43, 0.31 |
+
+- **Both pass.** `"auto"` is 250% over the best sellers on the mean of the six and 2 is 184%, so the page recommends `--own auto` to shops whose customers buy the same again. The option is there for both, since it hands on what the gateway takes
+- **What it costs** is nearly all that is new: 0.54 for 10.56 at the wholesaler. And what a customer buys again they may buy without an e-mail, which these orders cannot tell. The page says both
+- **The small electronics shops are 12 here and 7 in D453.** Here only the exports of the four mailing days had to give a bundle, there all eight. On the 7 alone it is 2.13 with `"auto"`, 2.00 with 2 and 0.52 of the best sellers, +0.92 to +2.42 and +0.84 to +2.21, so the rule says the same. The 0.43 without `own` in the table is of the 7
+- The word of D460 on these shops stands as registered. That their customers' own products find more there than anything else is of 1.86 products in a hundred
+- `mail.py` asks for four with `own`, and where the answer holds a product that no e-mail can show, once more with it in `exclude`. For the lists without `own` it takes the first four of 100 as before, since with `"auto"` the first four of 100 would all be the customer's own

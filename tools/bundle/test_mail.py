@@ -96,10 +96,10 @@ def goods(rows, head=("item_id", "name", "link", "image")):
     write("products.csv", [head, *rows])
 
 
-def run(answer=lambda *_: [KNOWN, *THINGS], out="mail.csv"):
+def run(answer=lambda *_: [KNOWN, *THINGS], out="mail.csv", *more):
     """The rows of the file by address, and the requests."""
     with gateway(answer) as got:
-        mail.main(["contacts.csv", "products.csv", SHOP, out])
+        mail.main(["contacts.csv", "products.csv", SHOP, out, *more])
     head, rows = read(out)
     assert head[1:] == ["REC_LIST", *HEAD] and all(len(r) == len(head) and all(r) for r in rows)
     return {r[0]: r[1:] for r in rows}, got
@@ -138,6 +138,14 @@ def test_the_file_holds_the_answers_of_the_gateway(tmp_path, capsys):
             page = json.loads(c.getresponse().read())
             assert cells == [x for i in page["items"] for x in (i["id"], f"Name of {i['id']}", f"{SHOP}/p/{i['id']}", f"{SHOP}/i/{i['id']}.jpg")], who
             assert kind == ("bestsellers" if page["coverage"] is None else "own"), who
+        for own_ in ("auto", 2):
+            mail.main(["contacts.csv", "products.csv", SHOP, f"{own_}.csv", "--own", str(own_)])
+            for address, kind, *cells in read(f"{own_}.csv")[1]:
+                c.request("POST", "/v1/recommend", json.dumps({"user_id": shopify.customer(address), "k": 4, "own": own_, "exclude": sorted(bare)}))
+                page = json.loads(c.getresponse().read())
+                assert cells[::4] == [i["id"] for i in page["items"]] and kind == ("bestsellers" if address in ("stranger@example.com", "nobody@example.com") else "own"), address
+                rare = sum(cell.startswith("rare-") for cell in cells[::4])  # what one customer alone bought: only they may see it, at most in the places asked for
+                assert rare == (2 if own_ == 2 else rare) * address.startswith("strange-"), address
     assert len({tuple(cells) for kind, *cells in shown.values() if kind == "own"}) > 100
     assert {who for who, (kind, *_) in shown.items() if kind == "bestsellers"} == {"stranger", "nobody", *(w for w in customers if w.startswith("strange-"))}
     assert not any(cell.startswith("rare-") for cells in shown.values() for cell in cells)
@@ -153,6 +161,17 @@ def test_the_first_four_with_all_that_an_email_shows(capsys):
                                         "t6", "x" * 80, SHOP + "/p/t6", SHOP + "/i/6.jpg", "t7", "-7", SHOP + "/p/t7", SHOP + "/i/7.jpg"]}
     assert got == [{"user_id": shopify.customer("ann@example.com"), "k": 100, "own": 1}]
     assert "in their places: 3 without a name" in capsys.readouterr().out and stat.S_IMODE(os.stat("mail.csv").st_mode) == 0o600
+
+
+def test_places_for_what_the_customer_has_bought():
+    """What the gateway gives for `own` stands as it comes, and what no e-mail can show is asked away, for the next contact too. A row with a product of the
+    contact's own is theirs, also if the others are best sellers."""
+    write("contacts.csv", [["Email"], ["ann@example.com"], ["bob@example.com"]])
+    mine = {"id": "t7", "score": 1, "own": True}
+    first = [["gone", mine, "t1", "t2"], [mine, "lost", "t1", "t2"], [mine, "t1", "t2", "t3"]]
+    rows, got = run(lambda who, n: {"items": first[n if who == shopify.customer("ann@example.com") else 2], "coverage": None}, "mail.csv", "--own", "2")
+    assert [r[:2] + r[5::4] for r in rows.values()] == [["own", "t7", "t1", "t2", "t3"]] * 2
+    assert got == [{"user_id": shopify.customer(f"{who}@example.com"), "k": 4, "own": 2, "exclude": e} for who, e in (("ann", []), ("ann", ["gone"]), ("ann", ["gone", "lost"]), ("bob", ["gone", "lost"]))]
 
 
 @pytest.mark.parametrize("head, rows, link", [
