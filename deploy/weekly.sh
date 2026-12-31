@@ -6,6 +6,8 @@
 #   BUNDLE=day1/bundle/<version>
 #
 #   weekly.sh CSV [OPTION...]    the options are split's, as --for-sale for-sale.csv
+#   weekly.sh                    no export: the last round's orders and the purchases that Kafka has since the last export (D320)
+#   weekly.sh --for-sale FILE    the same with a new list of the items for sale, or else that of the last export holds on (D430)
 #
 # It splits CSV into a new directory and checks that the orders of the last
 # export are in it again, builds, loads the files into the gateway at localhost,
@@ -33,12 +35,13 @@ broke() { # STATUS WHAT: 137 is a killed container's
 }
 served() { curl -fsS localhost:8080/metrics | sed -n 's/^recserve_bundle_info{model_version="\([^"]*\)".*/\1/p'; }
 serves() { [ "$(served)" = "${1##*/}" ]; }
+unsold() { curl -fsS localhost:8080/metrics | sed -n 's/^recserve_out_of_stock_items //p'; }
 number() { sed -n "s/^  \"$1\": \([0-9]*\),*$/\1/p" "$old/manifest.json"; }
 day() { date -u -d "@$(($1 / 1000))" '+%F %T UTC'; }
 these() { echo "{\"files\":[\"${1//,/\",\"}\"]}"; }
 swap_to() { echo "curl -s localhost:8081/v1/admin/swap -d '{\"bundle\":\"$1\"}'"; }
 
-[ $# -gt 0 ] && [ -f .env ] || fail 'usage: weekly.sh CSV [OPTION of split...], beside a .env with BUNDLE=<the directory of the bundle served>'
+[[ ${1-csv} != -* || $1 = --for-sale ]] && [ -f .env ] || fail 'usage: weekly.sh [CSV] [--for-sale FILE] [OPTION of split...], beside a .env with BUNDLE=<the directory of the bundle served>'
 old=$(setting BUNDLE)
 [ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>"
 held=$(setting PRELOAD)
@@ -46,7 +49,7 @@ serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which 
   curl -s localhost:8081/v1/admin/preload -d '$(these "$held")'}
   $(swap_to "$old")"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
-prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.5.0} retention=${retention:-8760h}
+prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.6.0} retention=${retention:-8760h}
 hours=${retention%h}
 [[ $hours =~ ^[0-9]{1,6}$ ]] && [ $((10#$hours % 24)) = 0 ] ||
   fail "RETENTION=$retention in .env is no whole number of days in hours, as 8760h is. A bundle is built for whole days, so a gateway with $retention refuses each. Give the gateway, ingest and a new bundle a multiple of 24 hours at once (docs/RUNNING.md, Another retention)"
@@ -72,7 +75,7 @@ finish() {
     while kill -0 "$child" 2> /dev/null; do remove; sleep 0.2; done
   fi
   remove
-  rm -f "$out" "$err"
+  rm -f "$out" "$err" "$week.csv"
   [ -z "$list" ] || echo "$list"
   [ $status = 0 ] && return
   case $(served 2> /dev/null) in
@@ -102,22 +105,22 @@ has() { # CUSTOMER ITEM [TS]
   if [[ $answer =~ ^([0-9]+),\"own\":true ]]; then echo "${BASH_REMATCH[1]}"; else echo 0; fi
 }
 # Says so if purchases that the gateway took as they happened stand in the export at another time, and then count twice.
-# It asks for the 200 newest rows since the last export, before they are loaded. One found at its own time means that
-# the times agree. If none is, TWICE others, of the same customer and item, are no chance (D224). A gateway that once
-# does not answer ends the questions.
+# It asks for the 200 newest rows since the last export, before they are loaded. TWICE at another time, of the same customer and
+# item, are no chance (D224), if they are over three times those at their own: an export without seconds has some orders of a whole
+# minute, and the hour that the clocks repeat gives some another time (D336). A gateway that once does not answer ends the questions.
 TWICE=5
 twice() {
-  local since user item _ ts all before with without n=0 first=
+  local since user item _ ts all before with without n=0 same=0 first=
   since=$(zcat "$last/Shop.test.csv.gz" 2> /dev/null | sed -n '$s/.*,//p') || return 0
   while IFS=, read -r user item _ ts; do
     [ "$ts" -gt "$since" ] || continue
     all=$(has "$user" "$item") && before=$(has "$user" "$item" $((since + 1))) || break
     [ "$all" -gt "$before" ] || continue
     with=$(has "$user" "$item" $((ts + 1))) && without=$(has "$user" "$item" "$ts") || break
-    [ "$with" = "$without" ] || return 0
+    [ "$with" = "$without" ] || { same=$((same + 1)); continue; }
     n=$((n + 1)) first=${first:-"customer $user, item $item, which $csv has at $(day "$ts")"}
   done < <(zcat "$week/Shop.test.csv.gz" | sed 1d | grep -v '["\\]' | tail -n 200)
-  [ $n -lt $TWICE ] || echo "warning: purchases count twice. Your shop sent $n of the newest ones in $csv to the gateway, and each at another time than the" \
+  [ $n -lt $TWICE ] || [ $n -le $((3 * same)) ] || echo "warning: purchases count twice. Your shop sent $n of the newest ones in $csv to the gateway, and each at another time than the" \
     "export gives, as $first. See whether --timezone names your shop's zone and whether both times go to the second (docs/RUNNING.md, When purchases count twice)"
 }
 
@@ -125,6 +128,8 @@ twice() {
 held() {
   awk -F '[:,]' '/"held_out"/ { on = 1 } on && /"requests"/ { n = $2 + 0 } on && /"ranker"/ { if ($2 !~ /null/) printf "%.1f%%, counted on %d customers", 100 * $2, n; exit }' "$1/manifest.json"
 }
+# How many customers taught a bundle's ranker. From FEW of build.py on, 10, it learns from them (D349).
+taught() { awk -F '[:,]' '/^    "ranker": / { on = 1 } on && /"requests"/ { print $2 + 0; exit }' "$1/manifest.json"; }
 # Three customers of the new week who had bought in the weeks before, drawn anew each time.
 some() {
   zcat "$week/Shop.test.csv.gz" | sed 1d | grep -v '["\\]' |
@@ -137,25 +142,37 @@ shown() { # CUSTOMER
     echo "no answer"
 }
 
-csv=$1
-shift
 { echo > "$out"; } 2> /dev/null || fail "there is no room to write in ${TMPDIR:-/tmp}. Make some, as docs/RUNNING.md, When the disk is full, says"
 remove
+if [ "${1---for-sale}" = --for-sale ]; then
+  csv=$week.csv
+  [ -f compose.yaml ] && [ "$(docker compose ps -q kafka 2> /dev/null)" ] ||
+    fail "without an export the orders come from the Kafka of deploy/compose.yaml, and it does not run here. Name an export, as weekly.sh new-orders.csv with --for-sale and your other options"
+  read -r since zone 2> /dev/null < "$last/Shop.exported" ||
+    fail "$last/Shop.exported is missing, so nobody knows which purchases the last export lacks. An older version has split it, its times have no zone and --timezone did not name it, or it ends after this machine's clock, as with a wrong --timezone. Run one round with a new export and your shop's zone, as weekly.sh new-orders.csv --for-sale new-for-sale.csv --timezone Australia/Melbourne"
+  purchases() { exec docker compose --progress quiet run --rm --no-deps -T --name weekly-tool ingest -kafka-brokers=kafka:9092 "-purchases=$((since - 7 * 86400000))"; } # split looks at the week before too
+  long purchases > "$csv" ||
+    fail "the purchases cannot be read from Kafka, as said above. If it has deleted some, run one round with a new export, as weekly.sh new-orders.csv with --for-sale and your other options"
+  set -- "$@" --since "$since" --timezone "$zone"
+else
+  csv=$1
+  shift
+fi
 splits() { tools split "$csv" "$week" --last "$last" "$@" 2> "$err"; }
 long splits "$@" > "$out" || {
   status=$?
   cat "$out"
   cat "$err" >&2 # last, since cron mails the last lines
   known=$(tools split -h 2> /dev/null) && [[ $known != *--last* ]] &&
-    fail "the bundle tools of $tag are older than this weekly.sh, which gives the split --last. Take the weekly.sh of $tag, or move to this one's version first (docs/RUNNING.md, From 0.4.0 to 0.5.0)"
+    fail "the bundle tools of $tag are older than this weekly.sh, which gives the split --last. Take the weekly.sh of $tag, or move to this one's version first (docs/RUNNING.md, From 0.4.0 to 0.6.0)"
   broke $status "split of $csv"
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|has brought back|is the file of the last export|taken as purchases|has no order|categories of the last export' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|not compared with the last export|Are these your customers' "$out" || true)
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts)
-[ "$ends" -ge "${newest:-0}" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
+[ "$ends" -gt $((${newest:-0} - 60000)) ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes"
 
 long tools build "$week" "$week/bundle" --category Shop --encoder onnx --ranker --stream 14 --recency "${span[@]}" > "$out" ||
   broke $? build
@@ -190,11 +207,14 @@ cp -p .env .env.before
 cat "$out" > .env
 sync .env
 if [ "$again" ]; then
+  out_of_stock=$(unsold) || true
   back="mv .env.before .env && $again"
   whole $again || fail "docker compose could not start the gateway again. To go back: $back"
   long curl -fsS --retry 300 --retry-delay 1 --retry-all-errors localhost:8080/readyz 2> /dev/null && serves "$new" ||
     fail "started again on .env, the gateway does not serve $new: docker compose logs gateway says why. To go back: $back"
   echo "Started again, the gateway serves $new, which .env names."
+  [ "${out_of_stock:-0}" = 0 ] || [ "$(unsold)" != 0 ] ||
+    list+=${list:+$'\n'}"warning: with its restart the gateway has forgotten the list of the items out of stock, which had $out_of_stock. Send it again (docs/RUNNING.md, Items out of stock)"
 else
   back="mv .env.before .env && $(swap_to "$old")"
   echo "The gateway serves $new, and .env names it. A restart must name it and its files too: until then it goes back to those that the command of the gateway names."
@@ -203,6 +223,10 @@ echo "To go back: $back"
 now=$(held "$new") last=$(held "$old")
 [ -z "$now" ] || now=" Of what customers bought next, the first ten places hold $now; last week's round said ${last:-nothing}."
 echo "The newest order in $csv is of $(day "$ends").$now"
+now=$(taught "$new") last=$(taught "$old")
+if [ "$now" ] && [ "$last" ] && [ $((now < 10)) != $((last < 10)) ]; then
+  echo "note: $now of your customers could teach the ranker, and last week $last. From 10 on it learns from your shop, and below that from other small shops. So most of a list changes this week, and the two shares do not compare"
+fi
 for i in "${!customers[@]}"; do
   printf '%s\n' "Customer ${customers[i]}, who bought this week:" "  before: ${before[i]}" "  now:    $(shown "${customers[i]}")"
 done

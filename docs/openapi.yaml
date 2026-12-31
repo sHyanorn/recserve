@@ -1,12 +1,12 @@
 openapi: 3.1.0
 info:
   title: recserve
-  version: 0.5.0
+  version: 0.6.0
   summary: The gateway's HTTP API.
   description: |
     The gateway's HTTP API (docs/SPEC.md §6). Every body is JSON, and every
     error is answered with `{"error": "..."}`. A request body is at most
-    1 MiB, and a body with an unknown field or trailing data is refused
+    1 MiB, for `/v1/shelf` 128 KiB, and a body with an unknown field or trailing data is refused
     with 400. While the gateway is not ready, as when it is stopping, every
     response closes its connection (D045). A gateway started with
     `-api-token-file` takes `/v1/recommend`, `/v1/similar` and `/v1/events`
@@ -90,12 +90,13 @@ paths:
       operationId: similar
       summary: List the items that go with one item.
       description: |
-        For an item page. First come the items customers had close to the
-        asked one, from the bundle's co-occurrence table. Places left go to
-        the items whose vectors are nearest to it, then to the best sellers,
-        those of the bundle's stream window if it names one. `source` marks
-        each item. The answer is the same for every customer: name in
-        `exclude` what this one already has (D100).
+        For an item page, which everybody may read. First come the items
+        that at least five customers bought with the asked one, while at
+        least five bought the asked one without them (D415). Places left go
+        to the best sellers, those of the bundle's stream window if it names
+        one. `source` marks each item. The answer is the same for every
+        customer: name in `exclude` what this one already has (D100). A
+        bundle built before 0.6.0 gives best sellers alone.
 
         The deadlines and `degraded` are those of `/v1/recommend`, and
         `-max-rate` and `-max-inflight` count both. An item the bundle does
@@ -116,10 +117,10 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/SimilarResponse"}
               example:
-                items: [{id: B0000A1MLE, score: 1, source: cooc}, {id: B00005BZCF, score: 0.71, source: vector}]
+                items: [{id: B0000A1MLE, score: 1, source: cooc}, {id: B00005BZCF, score: 0.5, source: cooc}]
                 model_version: b7ff0634dd7b
                 degraded: []
-                coverage: {shards: 2, answered: 2}
+                coverage: null
         "400": {$ref: "#/components/responses/BadRequest"}
         "401": {$ref: "#/components/responses/Unauthorized"}
         "404":
@@ -133,6 +134,67 @@ paths:
           description: |
             As for `/v1/recommend`: turned away by the admission limits,
             with `Retry-After: 1`, or the gateway is shutting down.
+          headers:
+            Retry-After:
+              description: Seconds to wait; set only when the admission limits turned the request away.
+              schema: {type: string, const: "1"}
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+  /v1/shelf:
+    servers:
+      - url: http://localhost:8082
+        description: A listener of its own (`-shelf-addr`, off by default).
+    post:
+      tags: [serving]
+      operationId: shelf
+      summary: Recommend items for purchases that the request names.
+      description: |
+        For a browser, on a listener that has no other route and may face
+        the internet behind a proxy that terminates TLS (D405, D406). It
+        takes no user and reads no stored history: the answer follows from
+        the body, whatever its `Content-Type`, and any page may read it
+        (`Access-Control-Allow-Origin: *`).
+
+        Purchases count only with the shop's signature, made with the key in
+        `-shelf-key-file` (D411). With none, with another one and at a
+        gateway without a key the answer is that to a request without
+        purchases, the best sellers, and it does not say why:
+        `recserve_shelf_requests_total` counts it.
+
+        It is an answer of `/v1/recommend` without `own`, of 20 items, with
+        their IDs alone. The purchases count as stored ones do: the latest
+        500, each item and time once, and none older than `-history-retention`. `-max-rate`
+        and `-max-inflight` count these requests with the others.
+        `-api-token-file` does not hold for them, and `-exposure-log` leaves
+        them out, since they say of nobody who they are.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ShelfRequest"}
+            example: {bought: "thing-07:1700000000 thing-12:1690000000", signature: 7bcd19cf6f14aca7e69f8fada0a31e92f1077e32b50d42be510328b275c66e26}
+      responses:
+        "200":
+          description: The items, the best first.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ShelfResponse"}
+              example: {items: [thing-12, thing-03]}
+        "400": {$ref: "#/components/responses/BadRequest"}
+        "404":
+          description: The bundle does not know the category. The error names both.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "413":
+          description: The body is over 128 KiB.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Error"}
+        "500": {$ref: "#/components/responses/Internal"}
+        "503":
+          description: As for `/v1/similar`.
           headers:
             Retry-After:
               description: Seconds to wait; set only when the admission limits turned the request away.
@@ -564,13 +626,8 @@ components:
           items: {$ref: "#/components/schemas/DegradationReason"}
           description: What was skipped or fell back, in the order of SPEC §5; empty if nothing.
         coverage:
-          description: The shards searched for the nearest vectors and those that answered in time; null when none was searched, since the co-occurrence table filled the answer or the item has no vector.
-          type: [object, "null"]
-          additionalProperties: false
-          required: [shards, answered]
-          properties:
-            shards: {type: integer, minimum: 1}
-            answered: {type: integer, minimum: 0}
+          description: Always null, since no shard is searched.
+          type: "null"
     SimilarItem:
       type: object
       additionalProperties: false
@@ -581,15 +638,41 @@ components:
           type: number
           description: |
             What ordered the item within its source, so scores compare only
-            there: 1 over its place in the co-occurrence table's row or the
-            list of best sellers, or the cosine of the two items' vectors.
+            there: 1 over its place in the item's row or in the list of
+            best sellers.
         source:
           type: string
-          enum: [cooc, vector, popular]
+          enum: [cooc, popular]
           description: |
-            `cooc`: customers had it close to the asked item. `vector`: its
-            vector is near the asked item's. `popular`: a best seller, which
-            says nothing of the asked item.
+            `cooc`: customers bought it with the asked item. `popular`: a
+            best seller, which says nothing of the asked item.
+    ShelfRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        bought:
+          type: string
+          description: |
+            At most 2,500 purchases with blanks between them, each an item's
+            ID, a colon and the time in seconds since the Unix epoch, within
+            the bounds of an event's. Signed ones that are written another
+            way are a 400.
+        signature:
+          type: string
+          description: The HMAC-SHA256 of the bytes of `bought`, in UTF-8, with the key, in hex.
+        category:
+          type: string
+          minLength: 1
+          description: As in `/v1/recommend`.
+    ShelfResponse:
+      type: object
+      additionalProperties: false
+      required: [items]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items: {type: string}
     EventsRequest:
       type: object
       additionalProperties: false
@@ -677,7 +760,7 @@ components:
         warning:
           type: string
           description: |
-            Present if the new bundle's data ends before that of the bundle it
+            Present if the new bundle's data ends a minute or more before that of the bundle it
             replaces, with both dates, as after an export that was cut short
             and on the way back (D104); if the new bundle's export has under
             90% of the events of that of the one it replaces, or begins

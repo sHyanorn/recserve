@@ -18,7 +18,7 @@ import split
 import pytest
 
 PAGE = (pathlib.Path(__file__).parents[2] / "docs/SHOPS.md").read_text()
-SHELF = (pathlib.Path(__file__).parents[2] / "deploy/recserve-shelf.php").read_text()
+SHELF, SECTION = ((pathlib.Path(__file__).parents[2] / "deploy" / f"recserve-shelf.{kind}").read_text() for kind in ("php", "liquid"))
 AT = "2026-03-02 08:26:00 -0500"
 # The products: title, handle, status, SKU, option, in the online store or not. A later line of a product has its handle, SKU and option alone.
 PRODUCTS = [
@@ -57,6 +57,7 @@ def run(tmp_path, monkeypatch, capsys):
     """A run on lines as the customer, the item and the time of each row of orders.csv, the items for sale and the output."""
     def run(lines, *without, products=PRODUCTS, head=HEAD):
         write("orders_export.csv", shopify.ORDER, [[r.get(c, "") for c in shopify.ORDER] for r in lines])
+        os.utime("orders_export.csv", (1_000_000_000,) * 2)
         write("products_export.csv", head, products)
         shopify.main(["orders_export.csv", "products_export.csv", "out", *without])
         rows, for_sale = (list(csv.reader(open(f"out/{name}.csv", newline=""))) for name in ("orders", "for-sale"))
@@ -141,22 +142,31 @@ def test_a_customer_is_one_person_and_their_address_in_no_file(run, tmp_path):
     assert "of 2 customers" in out and "@" not in out + (tmp_path / "out/orders.csv").read_text()
 
 
+def test_the_orders_have_the_time_of_their_export(run):
+    """By which the split tells an old export from one that broke off (D391)."""
+    run([line()])
+    assert os.path.getmtime("out/orders.csv") == 1_000_000_000
+
+
 def test_the_page_s_ways_to_a_customer_s_id():
     """The ways that docs/SHOPS.md gives lead to the ID that shopify.py gives, for an address with capitals and blanks around it
-    too: its command, run as it stands, and its filters for Shopify and its functions for WooCommerce, those of deploy/recserve-shelf.php
-    as well, each by one of the same name here."""
-    address, step = " Jane2001@Example.com ", {"strip": str.strip, "trim": str.strip, "downcase": str.lower, "strtolower": str.lower, "sha256": sha}
+    too: its command, run as it stands, and its functions for WooCommerce, those of deploy/recserve-shelf.php as well, each by one
+    of the same name here."""
+    address, step = " Jane2001@Example.com ", {"trim": str.strip, "strtolower": str.lower, "sha256": sha}
     command = re.search(r"^(printf .*) > id$", PAGE, re.M)[1].replace("'jane2001@example.com'", f"'{address}'")
     assert address in command
     assert subprocess.run(["sh", "-c", command], capture_output=True, text=True, check=True).stdout.strip() == shopify.customer(address)
-    liquid = re.search(r"\{\{ customer\.email ([^}]*)\}\}", PAGE)[1].replace("|", " ").split()
-    ways = [liquid] + [re.findall(r"\w+", way)[::-1] for way in re.findall(r"hash\('(.*?)\((?:\$a|\$order)", PAGE + SHELF)]
-    assert len(ways) == 4
+    ways = [re.findall(r"\w+", way)[::-1] for way in re.findall(r"hash\('(.*?)\((?:\$a|\$order)", PAGE + SHELF)]
+    assert len(ways) == 3
     for way in ways:
         got = address
         for name in way:
             got = step[name](got)
         assert got == shopify.customer(address) == shopify.customer("jane2001@example.com"), way
+
+
+def test_the_section_knows_the_orders_that_count_in_the_export():
+    assert {s for name in ("paid", "waits") for s in re.search(rf"assign {name} = '(.*?)'", SECTION)[1].split(",")} == shopify.BOUGHT
 
 
 @pytest.mark.parametrize("lost, sku, day, refused", [

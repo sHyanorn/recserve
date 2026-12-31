@@ -270,6 +270,17 @@ def test_rejects_sources(tmp_path, cooc, popular, message):
     assert rejection(tmp_path) == message
 
 
+@pytest.mark.parametrize("rows, message", [(COOC, None), (COOC[:12], "similar.npy: shape (12, 50), want (13, 50), or ID range")])
+def test_item_pages(tmp_path, capsys, rows, message):
+    write_bundle(tmp_path)
+    np.save(tmp_path / "similar.npy", rows)
+    write_manifest(tmp_path, files=("golden.jsonl", "items.ids", "items.npy", "similar.npy"))
+    if message:
+        assert rejection(tmp_path) == message
+    else:
+        verify.main(str(tmp_path))
+
+
 @pytest.mark.parametrize("counts, message", [
     (None, "cooc_ids.npy without cooc_counts.npy"),
     (COOC.astype(np.float32)[:12], "cooc_counts.npy: shape (12, 50), want (13, 50), or a value that is no count"),

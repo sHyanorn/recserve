@@ -44,6 +44,7 @@ fresh.State with that retention does (D081).
 import argparse
 import bisect
 import csv
+import errno
 import functools
 import gzip
 import hashlib
@@ -88,6 +89,7 @@ ALS = {
 }
 COOC_WINDOW = 5  # items within this many positions of each other in a user's sequence
 COOC_TOP = 50
+PEOPLE = 5  # customers behind a pair that an item page shows, and buyers of the asked item without it, the least of either (D415)
 POPULAR_DAYS = 30
 POPULAR_TOP = 500
 MAX_SEQ_LEN = 50
@@ -267,28 +269,57 @@ def bought_again(rows, item_ix):
 PARTNER = np.dtype([("id", "<i4"), ("weight", "<f4")])  # of partners.npy
 
 
+def customers_items(rows, item_ix):
+    """Which items, from internal ID 1 in row 0, each customer of rows had, a column each: a matrix with 1 for each that they did."""
+    users = {u: k for k, u in enumerate(sorted({u for u, *_ in rows}))}  # in an order that is not the rows'
+    x = sp.csr_matrix((np.ones(len(rows)), ([item_ix[i] - 1 for _, i, _ in rows], [users[u] for u, *_ in rows])), shape=(len(item_ix), len(users)))
+    x.sum_duplicates()
+    x.data[:] = 1
+    return x
+
+
+def together(x, at_once):
+    """The pairs of different rows of x, customers_items' with any numbers, that a customer had both of, and the sum of their products over these
+    customers: those of some rows at a time, which are at_once pairs of lines, for the memory."""
+    n, items, by_customer = x.shape[0], np.bincount(x.indices, minlength=x.shape[1]), x.T.tocsr()
+    pairs = np.cumsum(np.bincount(np.repeat(np.arange(n), np.diff(x.indptr)), items[x.indices], n))
+    for a, b in itertools.pairwise(np.unique([0, *np.searchsorted(pairs, np.arange(at_once, pairs[-1], at_once)), n])):
+        s = (x[a:b] @ by_customer).tocoo()
+        i, kept = s.row + a, s.row + a != s.col
+        yield i[kept], s.col[kept], s.data[kept]
+
+
+def foremost(i, j, by, most):
+    """Which of the pairs i, j are among the at most so many of their i with the highest by, ties to the lower j, and their places there."""
+    order = np.lexsort((j, -by, i))
+    place = np.arange(len(i)) - np.searchsorted(i[order], i[order])
+    return order[place < most], place[place < most]
+
+
 def partner_table(rows, item_ix, at_once=1 << 24):
     """partners.npy: of each internal ID the PARTNERS others that go with it best in the whole histories of the customers of rows, best first,
     ties to the lower ID, and what each weighs, 0-padded: the sum of ln(n / (1 + items))² over the customers of both, items being how many
     different ones the customer bought (D256). How often they did, and how well an item sells, says nothing."""
-    n, users = len(item_ix), {u: k for k, u in enumerate(sorted({u for u, *_ in rows}))}  # in an order that is not the rows'
-    x = sp.csr_matrix((np.ones(len(rows)), ([item_ix[i] - 1 for _, i, _ in rows], [users[u] for u, *_ in rows])), shape=(n, len(users)))
-    x.sum_duplicates()
-    items = np.bincount(x.indices, minlength=len(users))
-    x.data = (np.log(n) - np.log1p(items))[x.indices]
-    by_customer, out = x.T.tocsr(), np.zeros((n + 1, PARTNERS), PARTNER)
-    # Some items at a time, those of at_once pairs of lines, for the memory.
-    pairs = np.cumsum(np.bincount(np.repeat(np.arange(n), np.diff(x.indptr)), items[x.indices], n))
-    for a, b in itertools.pairwise(np.unique([0, *np.searchsorted(pairs, np.arange(at_once, pairs[-1], at_once)), n])):
-        s = (x[a:b] @ by_customer).tocoo()
-        i, j, weight = s.row + a, s.col, s.data.astype(np.float32)
-        kept = (i != j) & (weight > 0)
-        i, j, weight = i[kept], j[kept], weight[kept]
-        order = np.lexsort((j, -weight, i))
-        i, j, weight = i[order], j[order], weight[order]
-        place = np.arange(len(i)) - np.searchsorted(i, i)
-        top = place < PARTNERS
-        out["id"][i[top] + 1, place[top]], out["weight"][i[top] + 1, place[top]] = j[top] + 1, weight[top]
+    x, out = customers_items(rows, item_ix), np.zeros((len(item_ix) + 1, PARTNERS), PARTNER)
+    x.data = (np.log(len(item_ix)) - np.log1p(np.bincount(x.indices, minlength=x.shape[1])))[x.indices]
+    for i, j, weight in together(x, at_once):
+        weight = weight.astype(np.float32)
+        top, place = foremost(i, j, weight, PARTNERS)
+        top, place = top[weight[top] > 0], place[weight[top] > 0]  # a customer of all items but one weighs nothing
+        out["id"][i[top] + 1, place], out["weight"][i[top] + 1, place] = j[top] + 1, weight[top]
+    return out
+
+
+def similar_table(rows, item_ix, at_once=1 << 24):
+    """similar.npy: of each internal ID the at most COOC_TOP others that an item page may show with it, 0-padded: those that at least PEOPLE
+    customers of rows bought too, while at least PEOPLE bought it without them, the one that the most did first, ties to the lower ID (D415)."""
+    x, out = customers_items(rows, item_ix), np.zeros((len(item_ix) + 1, COOC_TOP), np.int64)
+    buyers = np.diff(x.indptr)
+    for i, j, both in together(x, at_once):
+        kept = (both >= PEOPLE) & (buyers[i] - both >= PEOPLE)
+        i, j, both = i[kept], j[kept], both[kept]
+        top, place = foremost(i, j, both, COOC_TOP)
+        out[i[top] + 1, place] = j[top] + 1
     return out
 
 
@@ -1169,6 +1200,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
     np.save(f"{d}/cooc_ids.npy", cooc_ids)
     np.save(f"{d}/cooc_counts.npy", cooc_counts)
     np.save(f"{d}/popular.npy", popular)
+    np.save(f"{d}/similar.npy", similar_table(train, item_ix))
     if rank and stream and len(names) > len(RANKER_FEATURES):
         # item_age's first events from the data the bundle used, which a gateway's state may no longer hold (D081).
         np.save(f"{d}/first_ts.npy", state.first_ts)
@@ -1182,7 +1214,7 @@ def main(data, out, encoder, ranker, category="Video_Games", baseline=False, cut
         # Of each category the items that the most customers bought come first, which popular.npy says of POPULAR_TOP items alone (D308).
         bought = Counter(item_ix[i] for i in sold((u, i) for u, i, _ in used))
         with open(path) as f, open(f"{d}/categories.json", "w") as to:
-            json.dump({name: sorted((item_ix[i] for i in its), key=lambda i: (-bought[i], i)) for name, its in json.load(f).items()}, to)
+            json.dump({name: sorted((item_ix[i] for i in its if i in item_ix), key=lambda i: (-bought[i], i)) for name, its in json.load(f).items()}, to)
     if enc:
         with open(f"{d}/user_encoder.onnx", "wb") as f:
             f.write(enc)
@@ -1268,5 +1300,11 @@ if __name__ == "__main__":
         p.error("--recency needs --stream")
     if a.retention is not None and (not a.stream or a.retention < a.stream):
         p.error("--retention takes a number of days at least --stream's, which it needs")
-    main(a.data, a.out, a.encoder, a.ranker, a.category, a.baseline, a.cutoff, a.ranker_from, a.stream, a.recency, a.dataset,
-         a.retention, a.vectors_from)
+    try:
+        main(a.data, a.out, a.encoder, a.ranker, a.category, a.baseline, a.cutoff, a.ranker_from, a.stream, a.recency, a.dataset,
+             a.retention, a.vectors_from)
+    except OSError as e:
+        if e.errno != errno.ENOSPC and "requested and" not in str(e):  # numpy's words for a part written, without a number
+            raise
+        sys.exit(f"the disk is full: the bundle does not fit into {a.out}. Make room, as by deleting old directories week-<time>, and build again "
+                 "(docs/RUNNING.md, When the disk is full)")

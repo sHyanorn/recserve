@@ -48,8 +48,8 @@ func runOnValkey(t *testing.T, log *slog.Logger, addr, brokers, preload string) 
 	dir := bundletest.Write(t)
 	done = make(chan error, 1)
 	go func() {
-		done <- run(log, listen[0], listen[1], dir, "", preload, "", addr, brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
-			recommend.Budgets{}, 100, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "")
+		done <- run(log, listen[0], listen[1], "", dir, "", preload, "", addr, brokers, 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+			recommend.Budgets{}, 100, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "", "")
 	}()
 	url, admin = "http://"+listen[0], "http://"+listen[1]
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
@@ -127,6 +127,32 @@ func TestStartWithoutValkey(t *testing.T) {
 	}
 	if items, _ := ask(); slices.Contains(items, "item5") {
 		t.Fatalf("the event taken after Valkey was back is not in the history: %v", items)
+	}
+	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A gateway that starts on a Valkey without the -preload files serves once
+// Valkey has all of them (D324). The customer who has item3 comes last.
+func TestTheFirstAnswerHasThePreloadedHistory(t *testing.T) {
+	user := fmt.Sprintf("first-%016x", rand.Uint64())
+	rows := make([]history.Event, 300_000, 300_001)
+	for i := range rows {
+		rows[i] = history.Event{User: fmt.Sprint(user, "-", i%30_000), Item: "item1", TS: 1_700_000_000_000 + int64(i)}
+	}
+	url, _, done := runOnValkey(t, slog.New(slog.DiscardHandler), infratest.ValkeyAddr(t), "", writeSplit(t, append(rows, history.Event{User: user, Item: "item3", TS: 1_700_000_300_000})...))
+	code, out := post(t, url+"/v1/recommend", fmt.Sprintf(`{"user_id":%q,"k":12,"ts":1700000400000}`, user))
+	if code != http.StatusOK || len(out["degraded"].([]any)) != 0 {
+		t.Fatalf("recommend: %d %v", code, out)
+	}
+	for _, it := range out["items"].([]any) {
+		if it.(map[string]any)["id"] == "item3" {
+			t.Errorf("the first answer offers item3, which the -preload file holds: %v", out["items"])
+		}
 	}
 	if err := syscall.Kill(os.Getpid(), syscall.SIGTERM); err != nil {
 		t.Fatal(err)
@@ -222,7 +248,7 @@ func TestStartWithoutKafka(t *testing.T) {
 	shortWait(t)
 	proxy := infratest.NewProxy(t, "")
 	proxy.Refuse()
-	dir := bundletest.Write(t, withWindow)
+	dir := bundletest.Write(t, withWindow, func(f map[string][]byte, _ map[string]any) { delete(f, "similar.npy") }) // as one of before 0.6.0
 	preload := writeSplit(t, ev("u", "item2", 1_700_000_000_010), ev("v", "item5", 1_700_000_000_020))
 	var logged bytes.Buffer
 	addr, stop := runGatewayLog(t, slog.New(slog.NewTextHandler(&logged, nil)), dir, preload, proxy.Addr())
@@ -304,7 +330,7 @@ func TestStartWithoutKafka(t *testing.T) {
 	produce("item7", 1_700_000_000_060)
 	until("item2 item5 item7 item9")
 	stop()
-	for _, want := range []string{"no Kafka broker answers", "connection refused", "the events topic is read"} {
+	for _, want := range []string{"no Kafka broker answers", "connection refused", "the events topic is read", "/v1/similar answers with the best sellers alone"} {
 		if !strings.Contains(logged.String(), want) {
 			t.Errorf("the log does not say %q:\n%s", want, logged.String())
 		}
@@ -389,6 +415,84 @@ func TestLateReadGivesTheStateOfARestart(t *testing.T) {
 			if g, w := of(got, ts), of(want, ts); g != w {
 				t.Fatalf("retention %v, at %d:\n%s after the late read,\n%s after a restart", retention, ts-base, g, w)
 			}
+		}
+	}
+}
+
+// heldStore takes no event until it is let go.
+type heldStore struct {
+	history.Store
+	let chan error
+}
+
+func (s heldStore) Append(ctx context.Context, events []history.Event) error {
+	return errors.Join(<-s.let, s.Store.Append(ctx, events))
+}
+
+// What waits for Valkey at a start has a bound, or it holds as much memory as
+// the shop has orders, and is a copy, which does not keep its file's events
+// (D335).
+func TestWhatWaitsForValkeyIsBounded(t *testing.T) {
+	memory, let, added := history.NewMemory(0), make(chan error), make(chan bool, 3*waiting)
+	store, stored := inBackground(heldStore{memory, let})
+	file := make([]history.Event, 3*waiting)
+	for i := range file {
+		file[i] = history.Event{ID: uint64(i), User: "u", Item: "i", TS: int64(i + 1)}
+	}
+	go func() {
+		defer close(added)
+		for i := range file {
+			if err := store.Append(t.Context(), file[i:i+1]); err != nil {
+				t.Error(err)
+			}
+			file[i].User = "another" // what is appended is no part of the file any more
+			added <- true
+		}
+	}()
+	time.Sleep(50 * time.Millisecond)
+	if n := len(added); n != waiting+1 { // and the one that the store is taking
+		t.Errorf("%d appends wait, want %d", n, waiting+1)
+	}
+	close(let)
+	for n := 0; n < 3*waiting; n++ {
+		<-added
+	}
+	if err := stored(); err != nil {
+		t.Fatal(err)
+	}
+	if items, _, err := memory.Before(t.Context(), "u", 1000, 1000); err != nil || len(items) != len(file) {
+		t.Errorf("the store has %d of %d events: %v", len(items), len(file), err)
+	}
+}
+
+// A start goes on while Valkey takes the -preload files, and serves once it
+// has all of them, or ends with its error.
+func TestTheStartWaitsForValkeyOnceAtItsEnd(t *testing.T) {
+	for _, want := range []error{nil, errors.New("full")} {
+		memory, let := history.NewMemory(0), make(chan error)
+		store, stored := inBackground(heldStore{memory, let})
+		for ts := range int64(3) {
+			if err := store.Append(t.Context(), []history.Event{{ID: uint64(ts), User: "u", Item: "i", TS: ts + 1}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ended := make(chan error, 1)
+		go func() { ended <- stored() }()
+		select {
+		case err := <-ended:
+			t.Fatalf("it did not wait for the store and gave %v", err)
+		case <-time.After(20 * time.Millisecond):
+		}
+		let <- nil
+		let <- want
+		if want == nil {
+			let <- nil
+		}
+		if err := <-ended; !errors.Is(err, want) {
+			t.Fatalf("got %v, want %v", err, want)
+		}
+		if items, _, err := memory.Before(t.Context(), "u", 10, 10); err != nil || (want == nil && len(items) != 3) {
+			t.Fatalf("the store has %d of 3 events: %v", len(items), err)
 		}
 	}
 }

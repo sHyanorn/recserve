@@ -1,8 +1,9 @@
 """Right items of the lists shown to customers, and the interval of a difference between two systems."""
 
-import numpy as np
+import math
 
-RESAMPLES, SEED = 10_000, 42
+import numpy as np
+from scipy import stats
 
 
 def hits(shown, bought):
@@ -10,18 +11,9 @@ def hits(shown, bought):
     return np.array([len(set(s) & set(b)) for s, b in zip(shown, bought, strict=True)], dtype=float)
 
 
-def resampled(*columns):
-    """The sums of the columns, one value a customer, over RESAMPLES draws of
-    as many customers with replacement."""
-    x, rng = np.stack(columns, 1), np.random.default_rng(SEED)
-    return np.array([x[rng.integers(0, len(x), len(x))].sum(0) for _ in range(RESAMPLES)])
-
-
 def contrast(a, b):
-    """The figures of the hits a against b of the same customers: the
-    difference of their means and the ratio of their sums, each with its 95%
-    interval over the customers."""
-    drawn = resampled(a, b)
-    ratio = drawn[:, 0] / np.maximum(drawn[:, 1], 1e-9)
-    return {"difference": a.mean() - b.mean(), "difference_95": np.percentile((drawn[:, 0] - drawn[:, 1]) / len(a), [2.5, 97.5]).tolist(),
-            "ratio": a.sum() / max(b.sum(), 1e-9), "ratio_95": np.percentile(ratio, [2.5, 97.5]).tolist()}
+    """The mean difference a - b of the hits of the same customers, and the ends of its 95% interval by Student's t. Percentiles of customers drawn again
+    left out 0 for up to 9.5% of the small files of two lists that are equally good (D390)."""
+    d = a - b
+    half = stats.t.ppf(0.975, len(d) - 1) * d.std(ddof=1) / math.sqrt(len(d)) if len(d) > 1 else math.inf
+    return d.mean(), d.mean() - half, d.mean() + half

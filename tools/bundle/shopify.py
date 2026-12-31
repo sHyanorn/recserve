@@ -136,6 +136,7 @@ def main(argv):
     for path, rows in zip(paths, ([("customer_id", "item_id", "created_at"), *out], [("item_id", "categories"), *for_sale])):
         with open(path, "x", encoding="utf-8", newline="") as f:
             csv.writer(f, lineterminator="\n").writerows(rows)
+    os.utime(paths[0], (os.path.getmtime(a.orders),) * 2)  # for the split, which asks when the export was made (D391)
     print(f"{paths[0]}: {len(out)} rows of {len({who for who, _, _ in out})} customers\n{paths[1]}: {len(for_sale)} of {len(titles)} products")
     if partly:
         print(f"note: {len(partly)} rows are of {len(set(partly))} orders refunded in part; the export does not say which line went back, so all count")
