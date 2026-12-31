@@ -670,9 +670,11 @@ components:
           type: string
           description: |
             The item whose page the shelf is on. It needs no signature: it
-            counts only without a `category` and for somebody without
-            purchases, who gets the items of `/v1/similar` for it, or the
-            best sellers if the bundle does not hold it (D443).
+            counts only without a `category` and for somebody of whose
+            purchases nothing is read, as they are none or few customers made
+            them. They get the items of `/v1/similar` for it without what
+            they bought, or the best sellers if the bundle does not hold it
+            (D443, D432).
     ShelfResponse:
       type: object
       additionalProperties: false

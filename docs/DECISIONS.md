@@ -5223,6 +5223,14 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Why no warning: the round has swapped by the time that somebody reads it, and the products have been shown
 - What it costs: a shop that sells everything from now on needs `--last ''` once, and that run is not compared with the last export
 
+## D432 On a product's page a customer of whose purchases nothing is read sees what a visitor sees there
+- Date: 2026-12-31
+- State: in for 0.7.0, on Shopify. Amends D443
+- Problem, found where D443 meets D420: on the page of a product somebody without purchases sees what goes with the product, and a customer sees their own list. Of a customer who bought only what fewer than seven customers did nothing is read, and their own list is the best sellers of the whole shop. So their first order took the page's row away. In a made-up shop of 1,000 customers with many products of few buyers that was so for 436 of the 894 who had bought within a year. Of the 1,744 products in their rows 39 were of the category of the product on the page, where a visitor saw 1,744 ([table](../bench-results/shelf/seven.md))
+- Decision: `/v1/shelf` with an `item` gives such a customer the 20 items of `/v1/similar`, as a visitor, without what they bought. It tells nothing new, since everybody can see the page of a product
+- A customer of whom something is read keeps their own list, as D443 says
+- Test: `TestShelfNeedsTheShopsSignature` has a customer whose purchases few stand behind on a product's page, and failed before the change
+
 ## D440 The best sellers of a category take a product of the last 14 days only from five customers on, and the end of the list keeps no such number
 - Date: 2026-12-31
 - State: in with D421, whose code does it. Nothing of its own but words

@@ -137,8 +137,8 @@ type Request struct {
 	// answer is in (D306).
 	Category string
 	// Beside, if not empty and no category is named, is the item whose page the
-	// user looks at. Without a history they get what Similar answers for it,
-	// if the bundle knows it (D443).
+	// user looks at. If nothing is read of their history they get what Similar
+	// answers for it without what they have, if the bundle knows it (D443, D432).
 	Beside string
 	// Recent is the client's list of the user's latest items, oldest
 	// first, used as the history when the stored one cannot be read.
@@ -429,11 +429,17 @@ func (p *Pipeline) Recommend(ctx context.Context, req Request) (resp Response, e
 	}
 	// Of this request, also when its response is another's or the cache's.
 	defer func() { resp.HistoryItems, resp.HistoryUnknown = read, read-len(hist) }()
-	if req.Beside != "" && req.Category == "" && len(hist) == 0 {
-		resp, err := p.Similar(ctx, SimilarRequest{Item: req.Beside, K: req.K, TS: req.TS, Exclude: req.Exclude})
-		if !errors.Is(err, ErrUnknownItem) {
-			resp.Arm, resp.Ranking = req.Arm.Name, RankedByRetrieval
-			return resp, err
+	if req.Beside != "" && req.Category == "" {
+		if known, _ := p.readable(req.TS, hist, times); len(known) == 0 {
+			without := slices.Clone(req.Exclude)
+			for _, id := range hist {
+				without = append(without, p.Bundle.IDs[id])
+			}
+			resp, err := p.Similar(ctx, SimilarRequest{Item: req.Beside, K: req.K, TS: req.TS, Exclude: without})
+			if !errors.Is(err, ErrUnknownItem) {
+				resp.Arm, resp.Ranking = req.Arm.Name, RankedByRetrieval
+				return resp, err
+			}
 		}
 	}
 	if p.Cache == nil || len(d.reasons) > 0 && !p.cacheDegraded {

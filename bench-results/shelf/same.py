@@ -170,4 +170,5 @@ def main():
             print(f"| {how} | {way} | {of:,} | {n:,} ({n / of:.0%}) | {n / told['theirs']:.0%} |")
 
 
-main()
+if __name__ == "__main__":
+    main()
