@@ -2638,6 +2638,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - With new orders and a list of 45 days before, `weekly.sh` ended with status 0, and 6% of a tester's answers named items that the shop no longer sold
 - Decision: with `--last` and `--for-sale` the split looks for rows of the time that the last export covers whose items are in none of its files. The last list had left these items out and this one has them. It says how many items and names the three with the most such rows, and `weekly.sh` says it again at its end. The round goes on, since an item can come back on sale
 - The same old list a week later brings nothing back, and the right one after it does, since the last export then had the old one. So the message says both: the items are sold again, or one of the two lists is out of date
+- A week after an export without the orders of a whole category, the next one had them again, and the message said that its 15 items had not been for sale. They had been all the time. It now says what the split sees, items without a row in the last export's files, and both causes (2026-12-31)
 - The split writes the SHA-256 of the list beside its files, as `Shop.for-sale.sha256`, and says if the next list is the same file. A shop whose list did not change gets this note too, so it asks and does not stop
 
 ## D226 The split names a column that says refunded, and takes the rows
@@ -4235,6 +4236,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - The shelf now comes from the hook `woocommerce_after_main_content`, at 5, since a theme closes its column at 10. The layout shift is 0.000 at 390 px and 0.002 or less at 1,280 px, also where the category lists three products. That hook is in the templates of the categories, of the shop and of a product, so one line does for all three
 - `woocommerce_after_shop_loop` shifts as little, but is not on the page of a product
 - **The line goes into the plugin's file.** In the theme's `functions.php` it is gone with the theme, and with the theme's next version, and Storefront's own says not to write there. In the plugin's file it stayed when the theme changed to Twenty Twenty-Five: WooCommerce calls the hook in block templates too, so the shelf shows there without a block, and twice with one. It goes with a new version of the plugin's file, as the gateway's address does
+- **On a block theme the blocks are the way,** and docs/SHOPS.md says so. With the line alone the shelf on a product's page of the theme Ipsum reached both edges of the screen, and a phone could scroll 2 px sideways
+- **A shelf in the middle of a page still pushes down what is below it.** On the home page, where the owner chooses the place, the shift at 390 px was 0.14 in one shop with the shelf amid the text, and 0.26 in Storefront and 0.37 in Twenty Twenty-Five in another, with one line of text above it. The plugin does not keep room for a shelf that may stay empty. At the end of the page it shifts little
 - To give the plugin a setting for it was not taken: the block editor has the same job where there is one, and a shop that wants the shelf on some of these pages alone would need more settings
 
 ## D402 The page of a product says which one it is, and the plugin leaves it out
