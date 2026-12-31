@@ -1058,9 +1058,9 @@ def main(argv):
             made = end
         if a.last and os.path.exists(path := exported(a.last, a.category)):
             with open(path) as f:
-                was, _, *before = f.read().split()
-            if before and end == int(was):  # this may be the last export's file, copied anew, and the copy's time would make cancelled orders of all that came since
-                made = min(made, int(before[0]))
+                was, _, before = f.read().split()
+            if end <= int(was):  # with no later order than the last export this may be its file, or an older one, copied anew: the copy's time says nothing
+                made = int(before) if end == int(was) else end
     # An export that ends after the clock, or whose zone nobody named, does not say from when on events are new to it (D321).
     if (TAKEN not in form or a.timezone is not None) and end <= now + HOUR:
         with open(exported(a.data, a.category), "x") as f:

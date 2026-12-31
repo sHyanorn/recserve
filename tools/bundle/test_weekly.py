@@ -298,6 +298,15 @@ def test_a_round_with_a_new_list_and_no_export(tmp_path):
     assert split.endswith(f" --last day1 --for-sale for-sale.csv --whole-list --timezone UTC --since {T} --timezone Australia/Melbourne") and " -purchases=" in " ".join(calls)
 
 
+def test_a_new_list_without_the_items_of_the_newest_orders(tmp_path):
+    """The owner takes the items of the bundle's newest orders off the list for sale at once. The new data ends earlier, and no export is there that could be an old one:
+    the items go, and the last lines name the list, not cancelled orders."""
+    shop_that_sends(tmp_path)
+    r, _ = weekly(tmp_path, "--for-sale", "for-sale.csv", ENDS=str(T - DAY), ANSWER=json.dumps({"model_version": "new", "warning": ENDED}))
+    assert r.returncode == 0 and (tmp_path / "served").read_text() == "new\n" and "BUNDLE=week-" in (tmp_path / ".env").read_text(), r.stderr
+    assert r.stdout.splitlines()[-1] == "note: the newest orders of the bundle before this one, up to 2026-09-21 14:13:20 UTC, are of items that the list for sale no longer has"
+
+
 def test_purchases_that_cannot_be_read(tmp_path):
     shop_that_sends(tmp_path)
     r, calls = weekly(tmp_path, FAIL="ingest")

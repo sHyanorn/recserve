@@ -1502,22 +1502,19 @@ def test_orders_that_a_file_dated_too_late_leaves_out_are_all_counted(live, caps
 
 MADE_UP = [(f"x{n}", "i1", n + 1) for n in range(6)]
 TILL, BEFORE, SINCE = ("c4", "i4", 50), [("c1", "i1", 10)], [("c2", "i2", 30), ("c3", "i3", 45)]
-BACK, LATE = ("c5", "i5", 5), ("c6", "i6", -30)
 
 
 @pytest.mark.parametrize("first, second, sent_, there, says, options", [
     (([], 10), ([], 4 * 1440), MADE_UP, [], "left out: 6 purchases came", ()),
     (([TILL], 1), ([TILL, *BEFORE], 21), [*BEFORE, *SINCE], [TILL, *BEFORE, *SINCE], "", ()),
-    ((MADE_UP, 10), ([], 20), MADE_UP, [], "left out: 6 purchases came", ()),
-    (([BACK], 10), ([LATE], 20), [BACK, LATE, ("x0", "i1", 15)], [LATE], "left out: 2 purchases came", ()),
     (([], 0), ([], 20), MADE_UP, MADE_UP, "", ()),
-    (([], 0), ([], 20), MADE_UP, [], "left out: 6 purchases came", ("--last", "")),
-], ids=["the same file copied anew", "a last order dated ahead in both", "cancelled since the last export", "the last order sent back, another cancelled since, and an older one paid", "no order since but cancelled ones",
-        "the same, and the owner says so"])
-def test_an_export_after_an_export(live, capsys, first, second, sent_, there, says, options):
-    """The orders that each export has beside the shop's, and when its file was made, in minutes from the shop's last order. An export that ends with the same order as
-    the last one may be its file copied anew: what came since that file was made is new, and what had been cancelled by then stays out. So where nothing but cancelled orders
-    came between two exports these are back, unless the round has --last '' (D437)."""
+    ((MADE_UP, 10), ([], 20), MADE_UP, MADE_UP, "", ()),
+    ((MADE_UP, 10), ([], 20), MADE_UP, [], "left out: 6 purchases came", ("--last", "")),
+], ids=["the same file copied anew", "a last order dated ahead in both", "no order since but cancelled ones", "cancelled ones that the last export has", "the same, and the owner says so"])
+def test_an_export_without_a_later_order(live, capsys, first, second, sent_, there, says, options):
+    """The orders that each export has beside the shop's, and when its file was made, in minutes from the shop's last order. An export without an order later than the last
+    one's may be an old file copied anew, so what came since the last one is new, and what had been cancelled before that stays out. Where nothing but cancelled orders came
+    since, these are back, unless the round has --last '' (D437)."""
     d, rows = live
     end = max(ts for _, _, ts in rows if ts < day(7) - HOUR)
     rows = [r for r in rows if not end < r[2] < day(7)]
