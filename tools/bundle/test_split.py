@@ -415,8 +415,9 @@ def test_refuses_too_few_returning_customers(tmp_path, clock):
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([["user_id", "item_id", "timestamp"]] + rows)
     with pytest.raises(SystemExit, match=r"e\.csv: 19 users of the newest 10% have events in the oldest 80% within the 365 days up to "
-                                         r"\S+ \S+; the build needs 20\. The shop has too few orders yet: these are 400, and with customers who "
-                                         r"come back as often it takes about 600\. Until then show the best sellers, and to a customer who comes back what they bought most often$"):
+                                         r"\S+ \S+; the build needs 20\. The export has too few orders: these are 400 from 2025-\S+ on, and with customers who "
+                                         r"come back as often it takes about 600\. If there are older ones, export the last two or three years\. If not, show the best sellers until then, and to "
+                                         r"a customer who comes back what they bought most often$"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert not (tmp_path / "d").exists()
 
@@ -1229,8 +1230,8 @@ def test_the_names_of_the_items(tmp_path, clock):
         with open(tmp_path / "named.csv", "w", newline="") as f:
             csv.writer(f).writerows([[*head, *head_], *([*r, *name(k)] for k, r in enumerate(rows))])
         with open(tmp_path / "sale.csv", "w", newline="") as f:
-            csv.writer(f).writerows([["item_id", "Name"], ["i1", "Ünique and longer than a line of a mail"], *([f"i{k}", ""] for k in range(30) if k != 1)])
+            csv.writer(f).writerows([["item_id", "Name"], ["i1", "Ünique and " + "so " * 30], *([f"i{k}", ""] for k in range(30) if k != 1)])
         out = tmp_path / f"d{len(head_)}"
         split.main([str(tmp_path / "named.csv"), str(out), "--for-sale", str(tmp_path / "sale.csv")])
         names = dict(line.split("\t") for line in (out / "Shop.names.tsv").read_text().splitlines())
-        assert names == {"i1": "Ünique and longer than a"} | ({f"i{k}": f"Thing {270 + k}, boxed" for k in range(30) if k != 1} if len(head_) == 2 else {})
+        assert names == {"i1": "Ünique and " + "so " * 22 + "so"} | ({f"i{k}": f"Thing {270 + k}, boxed" for k in range(30) if k != 1} if len(head_) == 2 else {})

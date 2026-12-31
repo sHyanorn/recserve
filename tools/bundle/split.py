@@ -83,7 +83,7 @@ UNDONE = {pre + word for pre in ("", "wc-", "order ", "fully ", "fully_")
 TITLES = {"description", "title", "itemname", "itemtitle", "itemdescription", "productname", "producttitle", "productdescription"}
 # A column with fewer customers than FEW, each with OFTEN orders on the mean or more, or one with over half of the rows, may be a country's or a till's (D303).
 FEW, OFTEN = 100, 50
-LONG = 25  # characters of a name, so that five of them stand in one line of a mail
+LONG = 80  # characters of a name, enough to tell two products apart whose names begin alike
 # A quantity, and one with a minus before it, U+2212 too, or after it, as SAP writes it, or in brackets, as accountants do.
 NUMBER = r"[0-9.,]*[0-9][0-9.,]*"
 MINUS = re.compile(rf"[-\u2212]\s*{NUMBER}|{NUMBER}\s*[-\u2212]|\(\s*{NUMBER}\s*\)")
@@ -714,10 +714,10 @@ def main(argv):
                  + (f". Look at the column first: {unlike}" if unlike else f". The rows between them span {between} days: export fewer years" if between > RETENTION_DAYS // 2 else
                     f". Nobody came back in {orders:,} orders, so look whether each has its own customer. If one column was sorted by itself, export again"
                     if not known and orders >= 1000 else
-                    f". The shop has too few orders yet: these are {orders:,}, and with customers who come back as often it takes "
+                    f". The export has too few orders: these are {orders:,} from {iso(times[0])[:10]} on, and with customers who come back as often it takes "
                     # A quarter more than in proportion, since half of the shops with just so many are refused too (D228).
-                    f"about {math.ceil(orders * 1.25 * GOLDEN_CASES / len(known) / 100) * 100 if known else 1000:,}. Until then show the best sellers, and to "
-                    "a customer who comes back what they bought most often"))
+                    f"about {math.ceil(orders * 1.25 * GOLDEN_CASES / len(known) / 100) * 100 if known else 1000:,}. If there are older ones, export the last two or "
+                    "three years. If not, show the best sellers until then, and to a customer who comes back what they bought most often"))
 
     # The build ranks items for GOLDEN_CASES of them, each with RANKED items or more that the user has in none of the files,
     # or with --cutoff in neither of the first two.
