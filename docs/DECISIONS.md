@@ -4227,3 +4227,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - items for sale without a row: every shop has some, as its new ones
   - rows without a user or with a quantity of 0: those that the last export still had are among the rows gone
   - rows of items not for sale: the lines on the list for sale say it, and they were repeated before (D225)
+
+## D401 On a classic theme one line in the plugin's file puts the shelf under the products
+- Date: 2026-12-31
+- State: in for 0.6.0
+- docs/SHOPS.md told to write the shortcode into the category's `Description`, which stands above the products in Storefront 4.6.2. The products showed first and the shelf, 1,668 px high at a width of 390 px, pushed them down. The layout shift was 0.588 there and 0.159 at 1,280 px, where 0.1 is still taken for good (web.dev). Measured in a shop of WordPress 7.2 and WooCommerce 11.4.2 with 120 products, by the browser's `layout-shift` entries
+- The shelf now comes from the hook `woocommerce_after_main_content`, at 5, since a theme closes its column at 10. The layout shift is 0.000 at 390 px and 0.002 or less at 1,280 px, also where the category lists three products. That hook is in the templates of the categories, of the shop and of a product, so one line does for all three
+- `woocommerce_after_shop_loop` shifts as little, but is not on the page of a product
+- **The line goes into the plugin's file.** In the theme's `functions.php` it is gone with the theme, and with the theme's next version, and Storefront's own says not to write there. In the plugin's file it stayed when the theme changed to Twenty Twenty-Five: WooCommerce calls the hook in block templates too, so the shelf shows there without a block, and twice with one. It goes with a new version of the plugin's file, as the gateway's address does
+- To give the plugin a setting for it was not taken: the block editor has the same job where there is one, and a shop that wants the shelf on some of these pages alone would need more settings
