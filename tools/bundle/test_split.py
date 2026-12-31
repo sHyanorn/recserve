@@ -1473,15 +1473,58 @@ def test_a_file_whose_time_does_not_say_when_the_export_was_made(tmp_path, clock
     assert ({r for part in splits(tmp_path / "next") for r in part} == set(rows)) is there
 
 
+@pytest.mark.parametrize("ahead", [100_000, 50 * 60_000, 3 * HOUR], ids=["100 seconds", "50 minutes", "3 hours"])
+def test_an_order_dated_after_the_export_was_made(live, ahead):
+    """A till whose clock is fast, or an order typed in for later, is the last of the export. The orders that come between the export and its date are new."""
+    d, rows = live
+    before = [r for r in rows if r[2] < day(7)]
+    made = max(ts for _, _, ts in before) + 60_000
+    since = [("c1", "i1", made + 30_000), ("c2", "i2", made + 20 * 60_000), ("c3", "i3", made + 2 * HOUR)]
+    till = ("c4", "i4", made + ahead)
+    split.main([written(d, "till", [*before, till], made), str(d / "till"), "--timezone", "UTC"])
+    from_events(d, "next", "till", [r for r in rows if r[2] >= day(14)] + since)
+    assert {r for part in splits(d / "next") for r in part} == {*rows, till, *since}
+
+
+def test_orders_that_a_file_dated_too_late_leaves_out_are_all_counted(live, capsys):
+    """The clock of the shop is 20 minutes ahead, and so is the time that it gives the file. The orders of the 20 minutes after the export count as cancelled, and
+    the report says how many they are."""
+    d, rows = live
+    before = [r for r in rows if r[2] < day(7)]
+    end = max(ts for _, _, ts in before)
+    split.main([written(d, "fast", before, end + 60_000), str(d / "fast"), "--timezone", "UTC"])
+    capsys.readouterr()
+    lost = [(f"c{n}", f"i{n}", end + n * 60_000) for n in (2, 6, 13)]
+    from_events(d, "next", "fast", [r for r in rows if r[2] >= day(14)] + lost, lag=-20 * 60_000)
+    assert "left out: 3 purchases came" in capsys.readouterr().out
+    assert not set(lost) & {r for part in splits(d / "next") for r in part}
+
+
+@pytest.mark.parametrize("until, back", [(7, False), (8, True), (4, False)], ids=["the same file", "an older one", "a new export"])
+def test_an_export_copied_again(live, until, back):
+    """A file copied anew looks like a new export, and what came since the last one would count as cancelled. If it has no order after the last export's end its time
+    says nothing: the orders since are new. Those cancelled before the last export stay out if it is that one again."""
+    d, rows = live
+    made = day(7) - 1000
+    before = [r for r in rows if r[2] < day(7) - HOUR]
+    end = max(ts for _, _, ts in before)
+    rows = [r for r in rows if not end < r[2] < day(7)]
+    made_up = [(f"x{n}", "i1", end + 60_000 * (n + 1)) for n in range(6)]
+    split.main([written(d, "first", before, made), str(d / "first"), "--timezone", "UTC"])
+    split.main([written(d, "again", [r for r in rows if r[2] < day(until) - HOUR], day(4)), str(d / "again"), "--timezone", "UTC", "--last", str(d / "first")])
+    from_events(d, "next", "again", [r for r in rows if r[2] >= day(16)] + made_up)
+    assert {r for part in splits(d / "next") for r in part} == {*rows, *(made_up if back else ())}
+
+
 def test_a_shop_whose_clock_is_ahead(live):
-    """The first orders after the export come before its end by the gateway's clock, and are in the round. Events hours ahead are of another zone. The last orders
-    of the export would then count twice, and the round stops."""
+    """The first orders after the export come before its end by the gateway's clock, and are in the round. One that was cancelled before the export, and is dated after
+    its last order, is not. Events hours ahead are of another zone. The last orders of the export would then count twice, and the round stops."""
     d, rows = live
     end = max(ts for _, _, ts in rows if ts < day(7))
     split.main([written(d, "ahead", [r for r in rows if r[2] < day(7)], end - 4 * 60_000), str(d / "ahead"), "--timezone", "UTC"])
     rows = rows + [("c1", "i1", end + 2 * 60_000), ("c2", "i2", end + 4 * 60_000)]
     week = [r for r in rows if r[2] >= day(14)]
-    from_events(d, "next", "ahead", week, lag=-5 * 60_000)
+    from_events(d, "next", "ahead", [*week, ("x", "i1", end + 30_000)], lag=-5 * 60_000)
     assert {r for part in splits(d / "next") for r in part} == set(rows)
     with pytest.raises(SystemExit, match="the last export gives its orders 3 hours earlier than your shop sent them"):
         from_events(d, "zone", "last", [(u, i, ts + 3 * HOUR) for u, i, ts in week], lag=-3 * HOUR)
@@ -1492,9 +1535,11 @@ def test_a_shop_whose_clock_is_ahead(live):
     ("UTC", lambda rows: [r for r in rows if r[2] >= day(10)], "only 69 came as events, and half is the least. The other 79 may be"),
     ("UTC", lambda rows: [("C-" + u, i, ts) for u, i, ts in rows], "only 0 came as events"),
     ("UTC", lambda rows: [r for r in rows if r[2] < day(7)], "no purchase has come since the last export ended at "),
+    ("UTC", lambda rows: [r for r in rows if r[2] < day(7)] + [("x", f"i{n}", max(ts for _, _, ts in rows if ts < day(7)) + 1000 * n) for n in (1, 2)],
+     "no purchase has come since the last export was made, at .* UTC, but 2 that came before that are not in it, so they count as cancelled"),
     ("Australia/Melbourne", lambda rows: rows, "the last export gives its orders 11 hours earlier than your shop sent them, as with a wrong --timezone"),
     ("America/New_York", lambda rows: rows, "the last export gives its orders 5 hours later than your shop sent them"),
-], ids=["Kafka is new", "sent since three days before", "another ID", "none since", "a zone east of the shop's", "a zone west of it"])
+], ids=["Kafka is new", "sent since three days before", "another ID", "none since", "none since but cancelled ones", "a zone east of the shop's", "a zone west of it"])
 def test_events_that_do_not_follow_the_export(live, zone, change, says):
     """Kafka lost its data, the shop began to send later or stopped, or the two write an order differently: the split stops and writes nothing."""
     d, rows = live
