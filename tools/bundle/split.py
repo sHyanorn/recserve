@@ -69,7 +69,9 @@ CUSTOMERS = 20  # of a day in the last export, or of days together, from which o
 # 1%, three quarters of one 23% to 25%. Under SOLD things sold it decides nothing (D173, D174).
 LACKS, SOLD = 0.2, 10
 WEEKS, USUAL = 8, 10  # days without an order are named if the same weekdays of so many weeks before, or of as many as there are, have so many orders together (D300, D330)
-SHORT, YEAR = 3, 365  # days: of an export that ends so many before its file was made it is asked whether it broke off, if it goes back a year (D391)
+# Days: whether an export broke off is asked if it ends so many before its file was made and goes back a year. Then the breaks that ended in the last HABIT
+# days are the shop's own: a year, and 35 days by which Easter moves (D391).
+SHORT, YEAR, HABIT = 3, 365, 400
 # A round from events warns if under SENT of a usual week's order lines came in a week since the export, or since then if that is SOONEST days ago or more. A
 # shop with under FEW_LINES in a usual week is not judged (D331).
 SENT, SOONEST, FEW_LINES = 1 / 2, 3, 20
@@ -340,12 +342,13 @@ def day_of(ts, zone):
 
 
 def broke_off(times, made, zone):
-    """The days between the newest of times, those of a file's orders, and the time made of the file, if they are SHORT or more, more than the shop ever was
-    without an order, and the file goes back a YEAR, so that it has the days on which the shop closes each year. Else 0 (D391)."""
+    """The days between the newest of times, those of a file's orders, and the time made of the file, if they are SHORT or more, more than the shop was without
+    an order in the last HABIT days, and the file goes back a YEAR, so that it has the days on which the shop closes each year. Else 0 (D391)."""
     days = sorted({day_of(quarter * 15 * MINUTE, zone) for quarter in {ts // (15 * MINUTE) for ts in times}})
     end = day_of(made, zone)
     rest = end - days[-1] - 1
-    return rest if rest >= SHORT and end - days[0] >= YEAR and rest > max((b - a - 1 for a, b in itertools.pairwise(days)), default=0) else 0
+    longest = max((b - a - 1 for a, b in itertools.pairwise(days) if b > end - HABIT), default=0)
+    return rest if rest >= max(SHORT, longest + 1) and end - days[0] >= YEAR else 0
 
 
 def gaps(orders, after, zone, now=None):
@@ -947,7 +950,7 @@ def main(argv):
     if (a.since is None and now - end < STREAM_DAYS * DAY and (rest := broke_off((row[0] for row in itertools.chain(kept, unlisted)), made, zone))
             and (missing := gaps(recent, end, zone, made))):
         print(f"warning: the newest order in {a.csv} is of {iso(end)[:10]}, and the file was made on {iso(made)[:10]}. On the {rest} days between, your shop usually has "
-              f"{sum(missing[0].values()):.0f} orders, and it was never without one for so long. If it was closed, or the export was to end there, all is well. If not, the "
+              f"{sum(missing[0].values()):.0f} orders, and in the year before it was never without one for so long. If it was closed, or the export was to end there, all is well. If not, the "
               "file broke off: export again and repeat this")
     new = sum(ts > end - 7 * DAY for ts in sold_first.values())
     if new and 10 * len(lacks) < sells:

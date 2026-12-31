@@ -4700,6 +4700,8 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - From 14 days on the note on an old export says so, and this warning is silent
 - `shopify.py` writes the export of a Shopify shop anew, and gives its file the time of the export
 - **A fifth rule, written on 2026-12-31 before it was counted.** A second reader found after this result that the longest break of a whole file is too much for a shop that grows. In its first months it had days without an order that it has no more, so of made-up shops that grow in two years from 1 order a day to 9 only 4 in 10 heard of four missing days, and of those that began at 0.5 none. The fifth rule is the fourth, but its longest break is the longest of those that ended in the last 400 days. A year and 35 days, since the days on which a shop closes each year are then among them, and Easter moves by up to 35. It takes the place of the fourth if it passes the same line at the same shops, the reviews among them, and at the two kinds that grow. If not, the fourth stays
+- **It passes, and takes its place.** With nothing missing it warns as often as the fourth at every shop: 0.27% of the weeks at the reviews, and never at the others. Of exports that lack four days it finds 49.9% in place of 44.7% at shops that grow from 1 order a day, and 43.5% in place of 16.3% from 0.5. About half is the most, since the first year is not judged
+- A shop that usually has under 10 orders in the days that are missing is not warned
 
 ## D392 `compare-bundles` sets `"own":"auto"` against the list that a shop can write itself
 - Date: 2026-12-31

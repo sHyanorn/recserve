@@ -1227,17 +1227,18 @@ def test_days_without_an_order_are_the_shop_s_own(tmp_path, capsys, clock):
 
 
 @pytest.mark.parametrize("days, lost, closed, made, says", [
-    (400, 4, 0, 0, "of 2025-12-27, and the file was made on 2026-01-01. On the 4 days between, your shop usually has 40 orders"),
-    (400, 0, 0, 0, None),
-    (400, 2, 0, 0, None),
-    (300, 4, 0, 0, None),
-    (400, 4, 14, 0, None),
-    (400, 4, 0, 4, None),
-    (400, 20, 0, 0, None),  # an old export, of which another note says so
-], ids=["four days", "whole", "two days", "under a year of orders", "a shop that was closed for two weeks", "a file of four days ago", "weeks"])
+    (400, 4, None, 0, "of 2025-12-27, and the file was made on 2026-01-01. On the 4 days between, your shop usually has 40 orders"),
+    (400, 0, None, 0, None),
+    (400, 2, None, 0, None),
+    (300, 4, None, 0, None),
+    (400, 4, 100, 0, None),
+    (450, 4, 420, 0, "On the 4 days between"),
+    (400, 4, None, 4, None),
+    (400, 20, None, 0, None),  # an old export, of which another note says so
+], ids=["four days", "whole", "two days", "under a year of orders", "a shop that was closed for two weeks", "closed longer ago", "a file of four days ago", "weeks"])
 def test_an_export_that_broke_off(tmp_path, capsys, clock, days, lost, closed, made, says):
-    """Between an export's newest order and the time of its file no more days without an order lie than the shop knows (D391)."""
-    rows = [r for r in small_shop(10, days=days) if r[2] < day(lost) and not day(100 + closed) <= r[2] < day(100)]
+    """Between an export's newest order and the time of its file no more days without an order lie than the shop knew in the year before (D391)."""
+    rows = [r for r in small_shop(10, days=days) if r[2] < day(lost) and not (closed and day(closed + 14) <= r[2] < day(closed))]
     os.utime(path := written(tmp_path, "e", rows), (day(made) / 1000,) * 2)
     split.main([path, str(tmp_path / "e")])
     said = [line for line in capsys.readouterr().out.splitlines() if "the file broke off" in line]
