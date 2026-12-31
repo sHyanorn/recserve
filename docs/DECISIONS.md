@@ -5507,3 +5507,24 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 - Decision: no. The shops that this is made for have a few thousand contacts and would get no answer but to an effect that nobody should expect. The column is six lines, and the program that reads the next export by it, with its intervals, is the greater part
 - What the page says in its place: Mailchimp can send two versions of an e-mail and compare the clicks
+
+## D460 A file for the e-mails is made on the day of the mailing, and is not for a small shop whose customers mostly get the best sellers
+- Date: 2026-12-31
+- State: in for 0.8.0
+- The runs of D453 ([the tables](../bench-results/mail-age/old-files.md)). Of 100 products shown, so many the customers bought in the week after the e-mail and had never bought before:
+
+  | | the file of the day | its best sellers | the file less these, 95% | lost after 7 days, 95% | after 28 days |
+  |---|---:|---:|---|---|---:|
+  | Online Retail II | 10.56 | 5.38 | +4.34 to +6.04 | 17.9% (12.6% to 23.0%) | 40.5% |
+  | Cosmetics | 4.02 | 2.58 | +1.25 to +1.62 | 6.5% (3.6% to 9.5%) | 20.4% |
+  | Electronics | 0.83 | 0.54 | +0.21 to +0.37 | 16.1% (9.6% to 22.5%) | 46.0% |
+  | Online Retail II, 2,000 orders | 6.45 | 4.59 | +1.18 to +2.56 | 10.2% (2.3% to 17.6%) | 35.5% |
+  | Cosmetics, 2,000 orders | 2.85 | 2.26 | +0.34 to +0.83 | 2.3% (-6.2% to 10.0%) | 13.5% |
+  | Electronics, 2,000 orders | 0.43 | 0.43 | 0 to 0 | 9 right products for 10 | 6 for 10 |
+
+- **The whole shops, by the rule.** (b): at two of three a week costs a tenth or more, so the page says to make the file on the day of the mailing. (c): 21 days, since after 28 the file is not above the best sellers at the electronics shop
+- **The small ones.** (b) too. (d) at the electronics shop: a file of the day finds what the best sellers find, and no age holds for all three, so the page names no number of days for a small shop. There 94.6% of the e-mails held the four best sellers themselves, for 19.2% at the small cosmetics shops and 4.0% at the small wholesalers: few people buy each product, and a list reads only what seven have bought (D420). 13 of the 20 small electronics shops had too few customers who came back for a bundle at all. So its figures are of 510 customers, and the 94.6% says more than they do
+- So the page says first that such a shop mails its best sellers. The split and `mail` both say how many customers get no more than these
+- **Where customers buy the same again** the best sellers held more of all that they bought, old and new together: 13.0 for the file's 11.3 at the wholesaler, 10.5 for 7.8 at the small ones and 2.99 for 2.85 at the small cosmetics shops. The file leaves out what the customer has, as a page without `own` does
+- **What the customer has** is what they bought within the year, in the latest 500 lines (docs/SPEC.md section 6). Online Retail II goes back two years, and of the products in a file of the day the customers had bought 4.3% longer ago, 14.5% at the small ones. The page says within the last year
+- The shares with the best sellers themselves were not registered. `bench-results/mail-age/same.py` counted them on the kept answers, for the files of the day ([its output](../bench-results/mail-age/same.txt))

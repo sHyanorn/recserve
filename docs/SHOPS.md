@@ -242,13 +242,15 @@ Each week export both files again, put them in the place of the old ones, and ru
 
 1. Go by this page as far as [Build, serve and ask](#build-serve-and-ask). For WooCommerce choose a fifth column for the products, `Images`.
 2. Export from the e-mail tool the subscribers who may get e-mails, and them alone, and save the file as `contacts.csv`.
-3. Run this with your shop's address, and for WooCommerce with `wc-product-export.csv` in place of `products_export.csv`:
+3. Run this with your shop's address, and for WooCommerce with `wc-product-export.csv` in place of `products_export.csv`. The gateway must run.
+4. Import `mail.csv` as [below](#into-the-e-mail-tool), and send.
 
-   ```bash
-   chmod 600 contacts.csv
-   docker run --rm --network "container:$(docker compose ps -q gateway)" -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 mail contacts.csv products_export.csv https://example.com mail.csv
-   ```
-4. Import `mail.csv` as [below](#into-the-e-mail-tool), and send. `docker compose stop` ends the gateway if nothing else needs it, and `docker compose up -d` starts it before the next [round](#each-week).
+```bash
+chmod 600 contacts.csv
+docker run --rm --network "container:$(docker compose ps -q gateway)" -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 mail contacts.csv products_export.csv https://example.com mail.csv
+```
+
+`docker compose stop` ends the gateway if nothing else needs it, and `docker compose up -d` starts it before the next [round](#each-week).
 
 For a made-up shop the file begins so, with three more products behind the first in each row:
 
