@@ -44,6 +44,7 @@ fresh.State with that retention does (D081).
 import argparse
 import bisect
 import csv
+import errno
 import functools
 import gzip
 import hashlib
@@ -1268,5 +1269,11 @@ if __name__ == "__main__":
         p.error("--recency needs --stream")
     if a.retention is not None and (not a.stream or a.retention < a.stream):
         p.error("--retention takes a number of days at least --stream's, which it needs")
-    main(a.data, a.out, a.encoder, a.ranker, a.category, a.baseline, a.cutoff, a.ranker_from, a.stream, a.recency, a.dataset,
-         a.retention, a.vectors_from)
+    try:
+        main(a.data, a.out, a.encoder, a.ranker, a.category, a.baseline, a.cutoff, a.ranker_from, a.stream, a.recency, a.dataset,
+             a.retention, a.vectors_from)
+    except OSError as e:
+        if e.errno != errno.ENOSPC and "requested and" not in str(e):  # numpy's words for a part written, without a number
+            raise
+        sys.exit(f"the disk is full: the bundle does not fit into {a.out}. Make room, as by deleting old directories week-<time>, and build again "
+                 "(docs/RUNNING.md, When the disk is full)")

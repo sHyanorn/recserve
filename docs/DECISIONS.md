@@ -4703,3 +4703,9 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: the split counts the customers and the items whose ID is digits and `.0`, and says that requests must name them so or that the column must be read as text, `dtype=str`. The note on capital letters goes for items too
 - A warning and no stop. The split cannot see how the shop's requests write the ID, and some items are called so, as a size 10.0. A stop would need a way past it, which is an option more. Where it does the most harm the split stops already: if one export has `16877` and the next `16877.0`, `--last` ends it with both rows (D154)
 - The split does not write `16877` in place of `16877.0`: an ID that it changes is another one than the shop's
+
+## D394 A full disk ends the build with one line
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Problem: a build on a full disk ended in a Python stack with `OSError: 192256 requested and 161760 written`, numpy's words for an array of which a part fit. The old bundle went on serving, as it should
+- Decision: `build.py` catches the error where it calls its own `main`, so every file that it writes is covered, and says that the disk is full and what to delete. Known by the error's number, or by numpy's words, which come without one. Every other error keeps its stack

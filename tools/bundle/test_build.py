@@ -10,6 +10,8 @@ import json
 import math
 import os
 import pathlib
+import runpy
+import sys
 from collections import Counter, defaultdict
 
 import build  # first: it limits BLAS to one thread before numpy loads
@@ -138,6 +140,23 @@ def test_own_data(tmp_path, capsys):
         c = json.loads(line)
         assert len(c["top10"]) == 10 and min(c["top10"]) >= 1 and not set(c["top10"]) & set(c["history"])
     assert "ranker yes" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("part", [False, True])
+def test_a_full_disk(tmp_path, monkeypatch, part):
+    """/dev/full refuses each write as a full disk does. Where a part of an array fits, numpy names no reason."""
+    write_own(tmp_path, 25, 30)
+    (d := tmp_path / "out" / "new").mkdir(parents=True)
+    monkeypatch.setattr(build.tempfile, "mkdtemp", lambda **_: str(d))
+    if part:
+        def save(*_):
+            raise OSError("192256 requested and 161760 written")
+        monkeypatch.setattr(np, "save", save)
+    else:
+        (d / "items.ids").symlink_to("/dev/full")
+    monkeypatch.setattr(sys, "argv", ["build.py", str(tmp_path), str(tmp_path / "out"), "--category", "Shop"])
+    with pytest.raises(SystemExit, match="^the disk is full: the bundle does not fit into .*/out. Make room, "):
+        runpy.run_path(build.__file__, run_name="__main__")
 
 
 def test_rows_that_the_list_for_sale_left_out(tmp_path):
