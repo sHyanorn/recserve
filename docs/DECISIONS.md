@@ -1908,6 +1908,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Of an order refunded in part every line counts, since the export has no column for the refund of a line. The output gives the number of such orders and lines
 - Test orders are those whose Payment Method names the test gateway: `bogus` in the example of Shopify's API (https://shopify.dev/docs/api/admin-rest/latest/resources/order), Test payment gateway in its help (https://help.shopify.com/en/manual/checkout-settings/test-orders). No document says which of the two the export writes, so both are read. The export has no column for the test mode of Shopify Payments, so docs/SHOPS.md says to delete such orders first
 - A row whose quantity is not a whole number above 0 is left out and counted, as is one without an address, which an order at a till may lack
+- Amended 2026-12-31: `pending` counts no longer (D452)
 
 ## D172 WooCommerce needs settings and no converter
 - Date: 2026-12-24
@@ -2652,6 +2653,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Rows of refunded orders counted as purchases in silence, also where a column of the file said so
 - Decision: if the whole cell of a column that the split does not read is refunded, voided, expired, cancelled, failed or test, in any case, alone or after `wc-`, `order` or `fully`, the output names the column, how many rows kept say so, and that they were taken. The first four are what `shopify.py` leaves out, and it counts an order refunded in part as bought, so that is not among them
 - `weekly.sh` says it again at its end. The rows stay. Many shops write the status on the first line of an order alone, so leaving out the rows that say it would keep the order's other lines and look as if all were done
+- Amended 2026-12-31: `pending payment`, `on hold` and `unpaid` are named too (D452)
 
 ## D227 The way to 0.5.0 leaves a whole .env, and the reason stands last
 - Date: 2026-12-25
@@ -5047,7 +5049,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - State: in for 0.7.0
 - An order with a bank transfer or cash on delivery is `pending` and costs nothing to place. Signed, it would let anybody ask what D411 closes
 - Decision: the theme signs the lines of orders that are `paid`, `partially_paid` or `partially_refunded`. Those of `authorized` and `pending` ones go beside them, unsigned, and the browser takes these products out of the answer. So a customer who pays at the door is not shown what they have just ordered, and it counts for nothing else until the money is there. An `authorized` payment can still be let go
-- The export counts all five (`BOUGHT` in `shopify.py`), since there it is about what sells. `test_shopify.py` holds the two lists together
+- The export counts the three and `authorized` (`BOUGHT` in `shopify.py`), whose money is held, and no `pending` one (D452). So `authorized` alone is a purchase there and none here. `test_shopify.py` holds the two lists together
 - Left as it is: an order that costs nothing, as with a code for 100% off, is `paid` at once
 
 ## D413 Each request for purchases has an address of its own
@@ -5358,3 +5360,21 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **What `compare-bundles` can tell** ([table](../bench-results/compare-bundles/verdicts.md), D390): a list that finds twice as much is named in 26% of the files with 20 customers, 67% with 80 and 97% with 200, and one that finds 1.2 times as much in 7%, 32% and 68%
 - Decision: docs/SHOPS.md says to serve the bundle if the message counted fewer than 200 customers, and from 200 on to compare it with its ranker and without it before the ranker is left out. The build's message says the second too, in place of the question about the best sellers, and tools/bundle/README.md has the 200
 - Limits: the 200 is read off these tables and was not tried. The newest file has more customers than the message counts, so a comparison can tell something a little before that. How often the message comes at small shops was not counted, nor how often the ranker is worse where it came
+
+## D452 An order that nobody has paid is no purchase on Shopify either
+- Date: 2026-12-31
+- Decision: `shopify.py` leaves out the rows of an order whose Financial Status is `pending`, and counts them with a reason of their own that says what brings them back: the payment, or the owner who marks the order as paid. This amends D171. `paid`, `partially_paid`, `partially_refunded` and `authorized` still count, since there somebody's money is held or taken
+- Rationale: with cash on delivery or a bank transfer an order costs nothing. Somebody could place some under several addresses, each for a product that one customer alone had bought, and read from the lists of the next round what else that customer bought. A least number of customers behind a list (D415) protects only if each of them costs something. WooCommerce's orders on hold are out for the same reason (D172)
+- What it costs: a shop that never marks its orders as paid loses these sales from its lists, and if it has no others the command ends with `no purchase of a product` and writes nothing. docs/SHOPS.md names the step, `Collect payment` and `Mark as paid` (https://help.shopify.com/en/manual/fulfillment/managing-orders/payments/deferred-payments#accept-payment-for-an-order-pending-payment). Until an order is paid, its customer can be offered what they have ordered
+- An unpaid order that is cancelled, a test, without an address or of quantity 0 is counted under that reason, since a payment would not bring it back
+- **The first round after the change,** tried with `week.sh`, `weekly.sh` and a gateway on the made-up shop of `sample_shops.py`, 60 days of 5 orders a day, with the Python files in place of the images. The last export was taken with the old command:
+
+  | Orders of the last 28 days that are pending | Rows of the last export that are here again | The round |
+  |---|---:|---|
+  | 5% | 97.5% | goes through, and its last lines say `14 rows of the last export are gone` with their days |
+  | 30% | 86.0% | stops with `this one lacks orders` and names `--last ''`; with it the round goes through |
+  | 50% | 77.1% | stops too; with `--last ''` the swap warns and is taken back, and the commands that the round prints take the new bundle |
+
+  In the week in which these orders are paid, each of the three rounds goes through and says nothing of them
+- **The other ways in:** README.md and tools/bundle/README.md say to leave unpaid orders out of any export, and README.md and docs/SHOPS.md to send a purchase once it is paid, with the order's own time. The split's note of D226 names `pending payment`, `on hold` and `unpaid`, and WooCommerce's `wc-pending`, `on-hold` and `wc-on-hold`. It reads every column that has no other use, so `pending` alone is left out: a paid order's delivery is pending too, as in Shopify's `Fulfillment Status` (https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders). A paid order that a shop holds back can say `on hold`, and the note then names it for nothing. WooCommerce's orders with cash on delivery count as before
+- Left out: an option that counts unpaid orders. A shop that set it would not see what its lists tell
