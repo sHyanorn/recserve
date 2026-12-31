@@ -40,7 +40,8 @@ def read(path):
 
 @contextlib.contextmanager
 def gateway(answer):
-    """A gateway that gives each customer answer(ID, how often they were asked for before): items, or what to change of an answer. Yields the requests."""
+    """A gateway that gives each customer answer(ID, how often they were asked for before): items, of which it leaves out those excluded and gives as many as
+    asked for, or what to change of an answer. Yields the requests."""
     got, times = [], collections.Counter()
 
     class Handler(http.server.BaseHTTPRequestHandler):
@@ -63,7 +64,8 @@ def gateway(answer):
             if a.get("status") == "cut":
                 self.close_connection = True
                 return
-            a["items"] = [{"id": i, "score": 1} if isinstance(i, str) else i for i in a.get("items", ())]
+            items = [{"id": i, "score": 1} if isinstance(i, str) else i for i in a.get("items", ())]
+            a["items"] = [i for i in items if i["id"] not in q.get("exclude", ())][: q["k"]]
             self.send(a.pop("status", 200), json.dumps({"degraded": [], "coverage": {"shards": 2, "answered": 2}, "model_version": "v"} | a).encode())
 
         def log_message(self, *_):
@@ -88,7 +90,7 @@ def shop(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(mail, "GATEWAY", mail.GATEWAY)
     monkeypatch.setattr(mail, "PAUSE", 0)
-    goods([[t, f"Thing {t}", f"/p/{t}", f"/i/{t}.jpg"] for t in THINGS])
+    goods([[t, f"Thing {t}", f"/p/{t}", f"/i/{t}.jpg"] for t in [*THINGS, "had"]])
     write("contacts.csv", [["Email"], ["ann@example.com"]])
 
 
@@ -155,21 +157,20 @@ def test_the_file_holds_the_answers_of_the_gateway(tmp_path, capsys):
 def test_the_first_four_with_all_that_an_email_shows(capsys):
     """A thing without a picture or a name, with an address over 255 bytes, not in the export or not for sale any more is passed over, and the export's marks and line breaks are mended."""
     goods([["t0", "None", "/p/t0", ""], ["t1", " ", "/p/t1", "/i/1.jpg"], ["t2", "Long", "/p/t2", "/i/" + "ü" * 120 + ".jpg"],
-           ["t4", "'=Salt &amp;\n Pepper, \"fine\"", "https://other.example.com/t4", "/i/a\\,b.jpg, /i/2.jpg"], ["t5", "'Tis", "/p/t5", "/i/5.jpg"], ["t6", "x" * 90, "/p/t6", "/i/6.jpg"], ["t7", "-7", "/p/t7", "/i/7.jpg"]])
+           ["t4", "'=Salt &amp;\n Pepper, \"fine\"", "https://other.example.com/t4", "/i/a\\,b.jpg, /i/2.jpg"], ["t5", "'Tis", "/p/t5", "/i/5.jpg"], ["t6", "x" * 90, "/p/t6", "/i/6.jpg"], ["t7", "-7", "/p/t7", "/i/7.jpg"],
+           *([i, i, "/p", ""] for i in ("t8", "had"))])
     rows, got = run()
     assert rows == {"ann@example.com": ["own", "t4", '=Salt & Pepper, "fine"', "https://other.example.com/t4", SHOP + "/i/a,b.jpg", "t5", "'Tis", SHOP + "/p/t5", SHOP + "/i/5.jpg",
                                         "t6", "x" * 80, SHOP + "/p/t6", SHOP + "/i/6.jpg", "t7", "-7", SHOP + "/p/t7", SHOP + "/i/7.jpg"]}
     assert got == [{"user_id": shopify.customer("ann@example.com"), "k": 100, "own": 1}]
-    assert "in their places: 3 without a name" in capsys.readouterr().out and stat.S_IMODE(os.stat("mail.csv").st_mode) == 0o600
+    assert "in their places: 5 without a name" in capsys.readouterr().out and stat.S_IMODE(os.stat("mail.csv").st_mode) == 0o600
 
 
 def test_places_for_what_the_customer_has_bought():
     """What the gateway gives for `own` stands as it comes, and what no e-mail can show is asked away, for the next contact too. A row with a product of the
     contact's own is theirs, also if the others are best sellers."""
     write("contacts.csv", [["Email"], ["ann@example.com"], ["bob@example.com"]])
-    mine = {"id": "t7", "score": 1, "own": True}
-    first = [["gone", mine, "t1", "t2"], [mine, "lost", "t1", "t2"], [mine, "t1", "t2", "t3"]]
-    rows, got = run(lambda who, n: {"items": first[n if who == shopify.customer("ann@example.com") else 2], "coverage": None}, "mail.csv", "--own", "2")
+    rows, got = run(lambda *_: {"items": ["gone", {"id": "t7", "score": 1, "own": True}, "t1", "t2", "lost", "t3"], "coverage": None}, "mail.csv", "--own", "2")
     assert [r[:2] + r[5::4] for r in rows.values()] == [["own", "t7", "t1", "t2", "t3"]] * 2
     assert got == [{"user_id": shopify.customer(f"{who}@example.com"), "k": 4, "own": 2, "exclude": e} for who, e in (("ann", []), ("ann", ["gone"]), ("ann", ["gone", "lost"]), ("bob", ["gone", "lost"]))]
 
@@ -269,6 +270,37 @@ def test_a_shop_that_has_sold_nothing_for_two_weeks():
 def test_what_ends_the_run_half_way(change, words):
     write("contacts.csv", [["Email"], ["ann@example.com"], ["bob@example.com"]])
     stopped(words, lambda who, _: change if who == shopify.customer("bob@example.com") else [KNOWN, *THINGS])
+
+
+@pytest.mark.parametrize("more", [(), ("--own", "auto")], ids=["new ones alone", "with own"])
+def test_a_part_of_the_products_or_an_old_export_of_them(capsys, more):
+    """The gateway offers 20 products. Without a row for a fifth of them there is no file, and without one for fewer a line says so. One that has a row
+    and no picture is no such product."""
+    offered = [f"p{n:02d}" for n in range(20)]
+    write("contacts.csv", [["Email"], *([f"{n}@example.com"] for n in range(5))])
+    each = {shopify.customer(f"{n}@example.com"): offered[4 * n : 4 * n + 4] + offered for n in range(5)}
+    for lacking in (4, 3):
+        goods([[i, f"Thing {i}", f"/p/{i}", f"/i/{i}.jpg" if i != "p10" else ""] for i in offered[lacking:]])
+        with gateway(lambda who, _: list(dict.fromkeys(each[who]))):
+            if lacking == 4:
+                with pytest.raises(SystemExit, match="^4 of the 20 products that the gateway offers have no row in products.csv, as p00, p01, p02: it is most likely a part of your products or an old export"):
+                    mail.main(["contacts.csv", "products.csv", SHOP, "mail.csv", *more])
+                assert sorted(os.listdir()) == ["contacts.csv", "products.csv"]
+            else:
+                mail.main(["contacts.csv", "products.csv", SHOP, "mail.csv", *more])
+    assert "note: 3 of the 20 products that the gateway offers have no row in products.csv, as p00, p01, p02" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("more", [(), ("--own", "auto")], ids=["new ones alone", "with own"])
+@pytest.mark.parametrize("coverage, words", [(None, "the best sellers in it"), ({"shards": 2, "answered": 2}, "the first list in it")])
+def test_the_products_of_another_shop(capsys, more, coverage, words):
+    """Numbers that both shops have give the other shop's names. The last line shows four of them, and no address."""
+    goods([[t, f"Other {t}", f"/p/{t}", f"/i/{t}.jpg"] for t in THINGS])
+    write("contacts.csv", [["Email"], ["ann@example.com"], ["bob@example.com"]])
+    run(lambda who, _: [KNOWN, *THINGS] if who == shopify.customer("ann@example.com") else {"items": THINGS[1:], "coverage": coverage}, "mail.csv", *more)
+    last = capsys.readouterr().out.splitlines()[-1]
+    names = ["Other t1", "Other t2", "Other t3", "Other t4"] if coverage is None else ["Other t0", "Other t1", "Other t2", "Other t3"]
+    assert last == f"{words}: {'; '.join(names)}. If your shop does not sell these, products.csv is another shop's" and "@" not in last
 
 
 def test_a_full_disk():
