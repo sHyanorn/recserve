@@ -9,7 +9,7 @@ Two exports from the admin of Shopify or WooCommerce are enough. You need a mach
 
 **How many orders does it take?** About 1,000 in all, which a shop with 60 a week has after four months. The split counts and says so if they are too few: until then show your best sellers. A shop with 5,000 a week does the same steps, and its round takes [some minutes](RUNNING.md#large-catalogs).
 
-**A customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought, where the best sellers would have 24%, 9% and 0% ([record](../bench-results/pages/shelf-orders.md)). With three to five others it is less, but still so. The shelves of all categories together can hold nearly everything that the buyer had, among many times more that they did not buy. With the plugin for WooCommerce it takes an account and an order that you have marked as `Completed`. No name is shown, but somebody who knows that a friend has the product learns what else the friend bought. No version mends this yet. If you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
+**A customer can learn from the shelf what another one bought.** Whoever orders a product that only one or two others bought is then shown mostly what those others bought. On public orders of three shops 64%, 88% and 66% of the first four products were what the one other buyer had bought, where the best sellers would have 24%, 9% and 0% ([record](../bench-results/pages/shelf-orders.md)). With three to five others it is less, but still so. The shelves of all categories together can hold nearly everything that the buyer had, among many times more that they did not buy. With the plugin for WooCommerce it takes an account and an order that you have marked as `Completed`, and with the shelf for Shopify an account and an order that is paid. No name is shown, but somebody who knows that a friend has the product learns what else the friend bought. No version mends this yet. If you sell what people keep to themselves, [leave those products out](#products-that-people-keep-to-themselves).
 
 ## Shopify
 
@@ -117,9 +117,9 @@ Leave them out of the list for sale, the first time and each week. Then the shel
   Then write `--for-sale for-sale.csv` in place of `--for-sale wc-product-export.csv`, in the split above and in `week.sh`.
   Compare the numbers that it says it left out with those in your shop. If one is not in the export, the line says so and writes no list, and the split stops. Take the number of a product that you have deleted out of the line. With several languages each translation has a number of its own, so write all of them in.
 - **Add each new product of this kind** yourself, on Shopify too. If you forget one, nothing says so.
-- **If your shop runs already,** change `week.sh`, export both files again and run it today. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
+- **If your shop runs already,** change `week.sh`, export both files again and run it today. A [round without an export](#three-weeks-of-four-without-an-export) goes by the last list, so it changes nothing here. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
 - **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
-- **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then.
+- **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then. In the shelf for Shopify [delete the lines](SHELF-SHOPIFY.md#what-others-can-learn-of-a-customer) that send what a customer bought.
 - **Your other products** tell less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
 
 ## Build, serve and ask
@@ -158,7 +158,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 
 The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
 
-If the build says that fewer than 50 customers of your newest orders bought an item again, use [two shelves](RUNNING.md#items-to-buy-again) in place of this one list.
+If the build says that fewer than 50 customers of your newest orders bought an item again, your shop is small, and [two shelves](RUNNING.md#items-to-buy-again) do better than this one list. The files for Shopify and WooCommerce show the first, products that are new to the customer. The second, what they buy again, takes a page of your own that asks with `"own":5`.
 
 What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Give each the order's own time, to the second, in WooCommerce `$order->get_date_created()->getTimestamp() * 1000`: with 11:08:00 for 11:08:36 the next export counts it twice.
 
@@ -241,5 +241,5 @@ The gateway answers again once `docker compose logs gateway` says `serving` ([mo
 
 - **Look each week for a line with `warning:`** among the last ones of the mail or of `week.log`. `your shop usually has 274 a week` in it says that the shop may not have sent all of its orders. The new bundle is served all the same, and what is missing comes with a new export alone ([more](RUNNING.md#a-round-without-an-export)).
 - **An order that you change after it was paid** stays among the events as it was: with the products, the address and the date of that moment. A product added later is missing, and an order with another address or date is another one to recserve. The next export puts it right.
-- **A product that is new on the list for sale** has no name in the report and is on no category's page until the next export.
+- **A product that was not in the last export of the products** is recommended to nobody until the next one, however often it is bought. So a product that you [keep out](#products-that-people-keep-to-themselves) stays out. If you add many, export more often.
 - **If the shop's settings have an offset and you give a city,** or the other way round, the round stops, but only once 10 order lines are in the export since the clocks changed. With fewer the orders of an hour can be missing or count twice until the next export.

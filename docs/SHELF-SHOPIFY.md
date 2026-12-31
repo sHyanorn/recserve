@@ -2,6 +2,10 @@
 
 One file in your theme shows a row of recommended products. It needs [a gateway that answers](SHOPS.md). **We have not tried it in a real shop,** only in a made-up one with Shopify's own Liquid and the cards of its themes Dawn and Horizon.
 
+**A customer can learn from the shelf what another one bought.** Whoever orders and pays for a product that only one or two others bought is then shown mostly what those others bought ([more](#what-others-can-learn-of-a-customer)). If you sell what people keep to themselves, [leave those products out](SHOPS.md#products-that-people-keep-to-themselves) of the list for sale before you show a shelf, and each week.
+
+**If a page of your own shows `/v1/similar` of 0.2.0 to 0.5.0,** everybody can see there what else the few buyers of a product bought. [Upgrade, or take it off](RUNNING.md#item-pages).
+
 ## Open the gateway to browsers
 
 Your visitors' browsers ask the gateway, so it needs an address, as `shelf.example.com`: a DNS record of your domain that points to the machine, and the ports 80 and 443 open to everybody. It also needs a key, with which your theme signs what a customer bought. This makes and prints one:
