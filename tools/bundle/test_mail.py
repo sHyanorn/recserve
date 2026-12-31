@@ -42,10 +42,11 @@ HOUR = 3_600_000
 
 
 @contextlib.contextmanager
-def gateway(answer, old=1):
+def gateway(answer, old=1, files=None):
     """A gateway that gives each customer answer(ID, how often they were asked for before): items, of which it leaves out those excluded and gives as many as
-    asked for, or what to change of an answer. Yields the requests. Its newest order is so many hours old, and it says of a request whose 14 days before hold none that they are empty."""
-    got, times = [], collections.Counter()
+    asked for, or what to change of an answer. Yields the requests. Its newest order is so many hours old, that of its files too if files does not say how
+    old it is, and it says of a request whose 14 days before hold none that they are empty."""
+    got, times, at = [], collections.Counter(), time.time()
 
     class Handler(http.server.BaseHTTPRequestHandler):
         protocol_version, disable_nagle_algorithm = "HTTP/1.1", True
@@ -57,13 +58,12 @@ def gateway(answer, old=1):
             self.wfile.write(body)
 
         def do_GET(self):
-            self.send(200)
+            self.send(200, f'# TYPE a gauge\nrecserve_bundle_newest_event_timestamp_seconds{{model_version="v"}} {at - 3600 * (files or old):.10e}\n'.encode())
 
         def do_POST(self):
             q = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            now = time.time() * 1000
-            end = q.get("ts", now)
-            empty = {} if end - 14 * 24 * HOUR <= now - old * HOUR < end else {"degraded": ["stream_window_empty"]}
+            end = q.get("ts", time.time() * 1000)
+            empty = {} if end - 14 * 24 * HOUR <= at * 1000 - old * HOUR < end else {"degraded": ["stream_window_empty"]}
             if "ts" in q:  # the program asks how old the orders are
                 return self.send(200, json.dumps({"items": [], "degraded": [], "coverage": None, "model_version": "v"} | empty).encode())
             got.append(q)
@@ -277,15 +277,16 @@ def test_how_old_the_newest_order_is(capsys, hours, days, noted):
     with gateway(lambda *_: [KNOWN, *THINGS], hours):
         mail.main(["contacts.csv", "products.csv", SHOP, "mail.csv"])
     out, dates = capsys.readouterr().out, [time.strftime("%F", time.gmtime(time.time() - (hours + k) * 3600)) for k in (0, 1)]
-    assert re.search(r"the newest order that the gateway knows is of (\S+) UTC", out)[1] in dates
+    assert re.search(r"the newest order in the gateway's files is of (\S+) UTC\n", out)[1] in dates
     assert ("note: your shop's newest orders are missing, if it had any since" in out) is noted
 
 
-def test_a_gateway_without_an_order_of_two_weeks(monkeypatch):
-    """Its lists can be worse than best sellers."""
+@pytest.mark.parametrize("sent, files", [(337, 337), (1, 337), (337, 1)], ids=["none", "one sent today", "not loaded"])
+def test_a_gateway_without_the_orders_of_two_weeks(monkeypatch, sent, files):
+    """Its lists can be worse than best sellers, also once a shop has sent it the first purchase of today."""
     monkeypatch.setattr(mail.time, "sleep", lambda _: None)
     before = sorted(os.listdir())
-    with pytest.raises(SystemExit, match="^the gateway knows no order of the last 14 days. Export the orders and the products, do the week's round, and run this again"), gateway(lambda *_: [KNOWN, *THINGS], 337):
+    with pytest.raises(SystemExit, match="^the gateway lacks the orders of the last 14 days. Export the orders and the products, do the week's round, and run this again"), gateway(lambda *_: [KNOWN, *THINGS], sent, files):
         mail.main(["contacts.csv", "products.csv", SHOP, "mail.csv"])
     assert sorted(os.listdir()) == before
 
@@ -310,7 +311,9 @@ def test_a_shop_that_sends_its_purchases(tmp_path, capsys):
             mail.main(["contacts.csv", "products.csv", SHOP, out])
             said = capsys.readouterr().out
             assert ("note: your shop's newest orders are missing" in said) is (days > 0)
-            assert time.strftime("%F", time.gmtime(time.time() - days * 86400)) in said or time.strftime("%F", time.gmtime(time.time() - days * 86400 - 3600)) in said
+            old, new = ([time.strftime("%F", time.gmtime(time.time() - d * 86400 - k)) for k in (0, 3600)] for d in (5, 0))
+            assert re.search(r"files is of (\S+) UTC", said)[1] in old
+            assert days or re.search(r"UTC, and that of the purchases sent since of (\S+) UTC\n", said)[1] in new
 
 
 @pytest.mark.parametrize("change, words", [({"status": 401, "error": "token"}, "^the gateway answers 401 .*token"), ({"items": THINGS, "model_version": "w"}, "another bundle"), ({"status": "cut"}, "stopped answering")])

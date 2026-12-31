@@ -1,0 +1,6 @@
+uci: of 100 products bought, "auto" 32.285; the simple list 27.739, "auto" less it +4.547 (+3.478 to +5.614); `own` 4 26.740, "auto" less it +5.545 (+4.496 to +6.597)
+cosmetics: of 100 products bought, "auto" 11.653; the simple list 10.430, "auto" less it +1.223 (+1.014 to +1.427); `own` 4 9.223, "auto" less it +2.430 (+2.182 to +2.685)
+electronics: of 100 products bought, "auto" 2.345; the simple list 2.155, "auto" less it +0.191 (+0.112 to +0.267); `own` 4 2.345, "auto" less it +0.000 (-0.055 to +0.053)
+uci, cut to 2,000 orders: of 100 products bought, "auto" 28.617; the simple list 27.104, "auto" less it +1.512 (+0.325 to +2.712); `own` 4 26.644, "auto" less it +1.973 (+0.814 to +3.125)
+cosmetics, cut to 2,000 orders: of 100 products bought, "auto" 9.357; the simple list 10.275, "auto" less it -0.918 (-1.274 to -0.564); `own` 4 9.082, "auto" less it +0.275 (-0.141 to +0.681)
+electronics, cut to 2,000 orders: of 100 products bought, "auto" 1.856; the simple list 2.191, "auto" less it -0.335 (-0.677 to -0.052); `own` 4 2.139, "auto" less it -0.284 (-0.534 to -0.077)

@@ -125,21 +125,24 @@ def answer(c, said=(), **q):
 
 
 def newest(c):
-    """The time of the newest order that the gateway has, from its files or sent as it happened, to the hour (D462). A request for a time to come says whether
-    there is one since STREAM_DAYS before that time. A gateway whose bundle has no such days says nothing, and None is returned."""
+    """The time of the newest order in the files of the gateway's bundle, and to the hour that of the newest it has at all, which the shop may have sent since
+    (D462). For that it asks with times to come: an answer says if there is no order of STREAM_DAYS before its time. A time that the gateway does not tell is 0."""
     now, days = time.time(), split.STREAM_DAYS
+    c.request("GET", "/metrics")
+    files = re.search(r"^recserve_bundle_newest_event_timestamp_seconds\S* (\S+)$", c.getresponse().read().decode(), re.M)
+    files = float(files[1]) if files else 0
 
     def none(hours):  # in the days from so many hours ago on
         return CLOSED in answer(c, [CLOSED], user_id="nobody", k=1, ts=int((now + (24 * days - hours) * 3600) * 1000))["degraded"]
     low, high = 0, 24 * days
-    if none(high):
-        sys.exit(f"the gateway knows no order of the last {days} days. Export the orders and the products, do the week's round, and run this again")
-    if not none(low):
-        return None
+    if none(high) or files and now - files > days * 86_400:  # one purchase sent today does not make the lists of an old bundle good
+        sys.exit(f"the gateway lacks the orders of the last {days} days. Export the orders and the products, do the week's round, and run this again")
+    if not none(low):  # an order of tomorrow, or a bundle without such days
+        return files, 0
     while high - low > 1:
         half = (low + high) // 2
         low, high = (half, high) if none(half) else (low, half)
-    return now - high * 3600
+    return files, now - high * 3600
 
 
 def lists(c, once, held, own, offered):
@@ -184,8 +187,10 @@ def main(argv):
     if not ready(GATEWAY, time.monotonic() + WAIT):
         sys.exit(f"no gateway answers at {GATEWAY}")
     c = http.client.HTTPConnection(GATEWAY, timeout=30)
-    if at := newest(c):
-        print(f"the newest order that the gateway knows is of {time.strftime('%F', time.gmtime(at))} UTC")
+    files, sent = newest(c)
+    if at := max(files, sent):
+        dates = dict.fromkeys(time.strftime("%F UTC", time.gmtime(t)) for t in (files, at) if t)
+        print("the newest order in the gateway's files is of " + ", and that of the purchases sent since of ".join(dates))
         if time.time() - at > split.SHORT * 86_400:
             print("note: your shop's newest orders are missing, if it had any since. Export the orders and the products, do the week's round, and make the file again")
     print(f"asking the gateway for each, which takes up to {len(once) * PAUSE // 45 + 1:.0f} min", flush=True)  # the pauses are three quarters of it or more
