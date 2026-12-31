@@ -10,8 +10,10 @@
 
 defined('ABSPATH') || exit;
 
+if (!function_exists('recserve_post')) : // In plugins/ and in mu-plugins/ at once it is read twice, and PHP ends at a function that it has.
+
 // The gateway's address, as this server reaches it.
-const RECSERVE_GATEWAY = 'http://localhost:8080';
+define('RECSERVE_GATEWAY', 'http://localhost:8080');
 
 // The gateway's answer, or why there is none as its 'error'. WordPress takes no limit below a second.
 function recserve_post($path, $body) {
@@ -96,3 +98,5 @@ add_action('woocommerce_order_status_changed', function ($id, $from, $to, $order
 		], array_values($order->get_items()))]);
 	}
 }, 10, 4);
+
+endif;
