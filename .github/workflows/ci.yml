@@ -78,6 +78,10 @@ jobs:
           version: v2.15.0
       # The rest of the file is calls of WordPress and WooCommerce, which no job installs (D315).
       - run: php -l deploy/recserve-shelf.php
+      # Likewise with Shopify's own parser: the rest is Shopify's objects and a browser's script (D409).
+      - run: |
+          sudo gem install --no-document liquid -v 5.14.1
+          ruby -rliquid -e 'Liquid::Environment.default.register_tag("schema", Liquid::Raw); Liquid::Template.parse(File.read("deploy/recserve-shelf.liquid"), error_mode: :strict)'
 
   bundle-tools:
     runs-on: ubuntu-latest

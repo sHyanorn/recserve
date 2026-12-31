@@ -4281,3 +4281,59 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - `-max-rate` and `-max-inflight` count it with the other requests. A flood takes the shelf away and nothing else of the shop, which Shopify serves
 - The port gives a request 5 seconds to arrive. The others give its header 5 seconds and its body no limit
 - Alternative: a small server beside the gateway. It would hold the same check of the body and ask the gateway in turn, and be one more thing to run
+
+## D407 The shelf for Shopify is one section, which the browser asks for again by its name
+- Date: 2026-12-31
+- State: in for 0.7.0
+- Decision: `deploy/recserve-shelf.liquid` goes into the theme's `sections/`. In a page it is an empty place with a script. The script makes up to three requests:
+  1. If somebody is logged in, `/search?section_id=recserve-shelf&q=recserve:bought` to the shop, for the handles that the customer bought and the times
+  2. `POST /v1/shelf` to the gateway
+  3. `/search?section_id=recserve-shelf&q=recserve:<the page's product>:<the handles>` to the shop, for the cards of the first four that are for sale
+- Why the search page: Liquid does not see a request's parameters but for the search's, as `search.terms`, and [a section is rendered with those](https://shopify.dev/docs/api/ajax/section-rendering). On Shopify's own shop for its theme Dawn, `q` with 20 handles of 100 letters, commas, colons and an ü came back whole (2026-12-31). `all_products` then finds a product by its handle, sold out and hidden ones are left out, and the theme's own snippet draws the card with the visitor's prices and language
+- **[20 different handles a page](https://shopify.dev/docs/api/liquid/objects/all_products) are the limit** of `all_products`. Each shelf asks in a request of its own, so two on a page have 20 each. With fewer than four to show there is no shelf, as in WooCommerce (D314)
+- The page holds nothing of a customer. It says by one word of the script if somebody is logged in, and a page that a cache gave to somebody else shows a visitor's shelf
+- Orders that the export leaves out (refunded, voided, expired or cancelled) are left out here too. `test_shopify.py` holds the two lists together. A theme reads [50 orders at a time](https://shopify.dev/docs/api/liquid/tags/for), and the script sends the newest 500 lines of them
+- The button Back is as in D312. A gateway that does not answer within 3 seconds gives no shelf, or the page would move under a reader
+- In the theme's editor the place says why it is empty. There `Shopify.designMode` is true
+- **The handle has to be the export's.** The purchases are asked for at the shop's root, where handles are not translated. A product with a translated handle is [not found by the other one](https://community.shopify.com/t/product-identification-issues-with-shopify-i18n-different-handles-per-language-break-product-references/570416), so that language's shelf leaves it out. A handle that was changed is missing until the week's round
+- The heading is a setting of the section, since each theme has other words for it and Shopify translates settings. The gateway's address stands in the file, once for all pages
+- Alternatives: a request for each card at `/products/<handle>`, which is four and more. The shop's search for `id:1 OR id:2`, as Shopify's theme Horizon does for the products last seen, needs the products' numbers, which the export does not have
+
+## D408 Caddy stands before the gateway, in the same compose.yaml
+- Date: 2026-12-31
+- State: in for 0.7.0
+- A page of Shopify comes by HTTPS, and a browser then asks nothing by HTTP. `caddy reverse-proxy --from <address> --to gateway:8082` is one line, gets the certificate and renews it. The volume keeps it, since a new one for each start would soon meet the authority's limit
+- docs/SHOPS.md gives the whole file a second time in place of lines to add, since a blank too many in YAML stops the start. The WooCommerce shops keep the short one
+- `-max-rate=100`: a request with 500 purchases, the most there can be, took a share of 4 vCPUs that allows 2,915 a second with 30 products. The limit is one for all visitors together
+- Tried with Caddy 2.11.9 and the gateway's image: every other path was a 404. 20 bodies that were held back were let go after 5 seconds, and another request was answered meanwhile. A flood of 4 seconds got 499 answers and 2,832 times 503. A new container of the gateway, as `weekly.sh` makes it, was a 502 for 0.2 seconds with small files, and Caddy found it by itself
+- `scripts/shops-images.sh` runs the page's file with `localhost` for the address
+
+## D409 What the shelf for Shopify was tried on
+- Date: 2026-12-31
+- We have no Shopify shop. The section ran in a made-up one: the gem [`liquid`](https://github.com/Shopify/liquid) 5.14.1, which is Shopify's own, the cards of Dawn 16.2.0 and Horizon 4.5.1 as they are, stand-ins for Shopify's objects and filters, a gateway with the bundle of `sample_shops.py` behind Caddy, and Chromium
+- Seen: a visitor, two customers, an order that takes its product out of the next shelf, German with other prices and links, sold out and hidden products, the pages of a product and of a collection, two shelves on a page, a phone, and Back after a logout
+- Tried as a stranger, without anything of a customer to be had: a customer's ID, another site's page that asks for the purchases, a page kept from another customer, a shelf on its way at the logout, scripts in the search's words, and a gateway that answers HTML, another service's page or nothing
+- CI parses the file with that gem, as it reads the plugin's syntax (D315). The stand-ins are not in the repository: they would hold what we think of Shopify
+- **Not tried, since it takes a shop:** who is logged in, `customer.orders` on a storefront with the new accounts, `all_products` in a section that the search page renders, several markets, translated handles, and the theme's editor. The walk for a development shop, with what must be seen:
+
+| | Do | See |
+|---|---|---|
+| 1 | Log in and look at a `Custom Liquid` with `{{ customer.orders.size }}` | the number of orders |
+| 2 | Paste the file and save it, and add the section in the editor | no error, and it is in the list |
+| 3 | Open the page in a private window | a row of best sellers, with cards as the theme's others |
+| 4 | Log in as a customer with orders | a row of products that they have not bought |
+| 5 | Order one of them and load the page again | it is gone from the row |
+| 6 | Log out and press Back | a visitor's row |
+| 7 | Change the currency and the language | prices, titles and links follow |
+| 8 | Set one product of the row to sold out and one to draft | neither is there, and the row is full |
+| 9 | Open the page of a product of the row, and of a collection with its tag | the product is not in it, and the collection's row is of it alone |
+| 10 | Put two shelves on a page | each has a row |
+| 11 | Stop the gateway | no row, the page is whole, and the editor says why |
+| 12 | Do 3 with Horizon and its line | the same |
+
+## D410 The scripts of a shop's apps can read what its customers bought
+- Date: 2026-12-31
+- State: known, and on the page
+- A script in a page can ask whatever the page can, so it can ask for the section with `q=recserve:bought` too. With the older customer accounts it could read the same from `/account`. The new ones are on another domain, where it cannot, so there it is the shelf that opens this
+- The answer holds handles and times, no address, number or price of an order. The page itself never holds it, and the browser is told to keep no copy
+- It cannot be closed while the browser passes the purchases on. An owner who does not want it deletes the marked lines from the file, and no request then gets the purchases from it. A setting would leave them there for whoever asks

@@ -2,6 +2,13 @@
 
 All notable changes to this project are listed here, in the form of [Keep a Changelog](https://keepachangelog.com/en/1.1.0/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### New
+
+- **A shelf on a Shopify page.** The section [deploy/recserve-shelf.liquid](https://github.com/sHyanorn/recserve/blob/main/deploy/recserve-shelf.liquid) shows a row of recommended products with the theme's own cards, prices and language, on any page that you add it to. A customer who is logged in gets products that they have not bought. It takes no app and no server of your own beside the gateway's machine ([how](https://github.com/sHyanorn/recserve/blob/main/docs/SHOPS.md#on-a-shopify-page), D407, D408). **It has not been tried in a real shop** (D409), and the scripts of your apps can then read what the customer bought (D410).
+- **`POST /v1/shelf` for a browser,** on a port of its own, `-shelf-addr`, which may face the internet. The request names purchases in place of a customer, and the answer holds item IDs alone (D405, D406). Without the flag nothing changes.
+
 ## [0.6.0] - 2027-01-07
 
 ### Before you upgrade

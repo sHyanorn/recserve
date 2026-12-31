@@ -1,13 +1,15 @@
 # From a shop's exports to recommendations
 
-Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker with Compose, which `docker compose version` shows. Put the files into a directory of their own there and run every command in it. Somebody in the shop must be able to work in a terminal. On WooCommerce [a plugin](#on-the-page) shows what the service answers. On Shopify somebody must write that part.
+Two exports from the admin of Shopify or WooCommerce are enough. You need a machine with linux/amd64 and Docker with Compose, which `docker compose version` shows. Put the files into a directory of their own there and run every command in it. Somebody in the shop must be able to work in a terminal. What the service answers is shown by [a plugin](#on-the-page) on WooCommerce and by [a file in the theme](#on-a-shopify-page) on Shopify.
 
 1. Export and prepare the files: [Shopify](#shopify) or [WooCommerce](#woocommerce).
 2. [Build, serve and ask](#build-serve-and-ask).
-3. For WooCommerce, put the shelf [on the page](#on-the-page).
+3. Put the shelf on the page: [Shopify](#on-a-shopify-page) or [WooCommerce](#on-the-page).
 4. Do it again [each week](#each-week).
 
 ## Shopify
+
+**First see if your theme knows a customer's orders.** This takes two minutes and no machine. In the admin open Online Store, Themes, and click `...` at your theme and `Duplicate`. At the copy click `Customize`, add a section `Custom Liquid`, write `{{ customer.orders.size }}` into it and save. Open the copy's preview and log in as a customer who has ordered. With a number above 0 the shelf can show each customer products that are new to them. With 0 or nothing it can show the best sellers alone. Delete the copy.
 
 **The orders:** in the admin open Orders, click Export, choose `Orders by date` with the last two or three years and `Plain CSV file`, and click `Export orders`. More than 50 orders come [by e-mail](https://help.shopify.com/en/manual/orders/export-orders). Save the file as `orders_export.csv`.
 
@@ -59,8 +61,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day
 - **What counts as a purchase:** an order that its customer still wants, paid or not yet, as with cash on delivery. Orders that were refunded in full, voided, expired or cancelled do not count, nor do test orders, orders without an e-mail address and lines with a quantity of 0. The export does not say which line of a partly refunded order went back, so all its lines count.
 - **Test orders** made with Shopify's Test payment gateway are left out. Those made in the test mode of Shopify Payments look like real ones in the file: [delete them](https://help.shopify.com/en/manual/checkout-settings/test-orders/processing-test-order) before the export.
 - **The item is the product,** all its variants in one. A line belongs to the product that has its SKU today, or else to the only one with its name. The last line of the output counts the lines for which there is none, and names the most frequent. If a fifth or more of what sold in the last 30 days has none, products are missing from the file, and the command stops. If you deleted them from the shop, add `--whole-list` to it, to the split after it and to both lines of [each week](#each-week).
-- **The item's ID is the handle,** the last part of the address of the product's page. Your page has it as `{{ product.handle }}` and finds each recommended product by it. A new title leaves the handle [as it is](https://shopify.dev/docs/api/liquid/basics#creating-and-modifying-handles). If you change a handle, do [the week's round](#each-week) the same day: until then the answers hold the old one.
-- **The customer's ID** in your theme is `{{ customer.email | strip | downcase | sha256 }}` ([the filter](https://shopify.dev/docs/api/liquid/filters/sha256)). A customer who changes their address there [has to verify the new one](https://help.shopify.com/en/manual/customers/customer-accounts). For the older legacy customer accounts we found nothing from Shopify that says so. [More on this ID](#the-customers-id).
+- **The item's ID is the handle,** the last part of the address of the product's page. A new title leaves the handle [as it is](https://shopify.dev/docs/api/liquid/basics#creating-and-modifying-handles). If you change a handle, do [the week's round](#each-week) the same day: until then the shelf leaves the product out. In a language for which you have translated the handle it does so too.
 
 ## WooCommerce
 
@@ -132,13 +133,11 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 
 The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the gateway does not know the customer: the ID is another one, or they bought nothing in the last year.
 
-What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase with the order's own time, to the second. The next export then has the same purchase and counts it once; with 11:08:00 for 11:08:36 it counts twice. The hour that comes twice when the clocks go back counts as the first in an export, so a purchase of the second counts twice as well. For WooCommerce that time is `$order->get_date_created()->getTimestamp() * 1000`.
+What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Give each the order's own time, to the second, in WooCommerce `$order->get_date_created()->getTimestamp() * 1000`: with 11:08:00 for 11:08:36 the next export counts it twice.
 
 ### The customer's ID
 
-It is the SHA-256 of the e-mail address, in small letters and without blanks around it. The files and the gateway's logs then hold no address. The ID is not anonymous: whoever knows an address can work out its ID. Keep the files and logs as you keep personal data. Send the ID from your server and not from the customer's browser, since the gateway answers whoever asks.
-
-- **On Shopify** a theme cannot ask. [An app proxy](https://shopify.dev/docs/apps/build/online-store/app-proxies) passes the page's request for `/apps/<path>` on to a server of yours, signed and with the customer who is logged in as `logged_in_customer_id`. That server [checks the signature](https://shopify.dev/docs/apps/build/online-store/app-proxies/authenticate-app-proxies), looks up the customer's e-mail address, works out the ID and asks the gateway. We have not tried this way in a shop.
+It is the SHA-256 of the e-mail address, in small letters and without blanks around it. The files and the gateway's logs then hold no address. The ID is not anonymous: whoever knows an address can work out its ID. Keep the files and logs as you keep personal data. Send the ID from your server and not from the customer's browser, since the gateway answers whoever asks. On Shopify [nothing sends it](#on-a-shopify-page).
 
 ## On the page
 
@@ -177,6 +176,51 @@ If the shelf stays after you have switched the plugin off, or a new address chan
 - **An order with cash on delivery counts at once,** though nobody has paid. In a shop with few orders somebody can push a product to the front of the best sellers with a dozen or two that they make up, each with another address. Cancel these. The next export leaves them out, and the gateway counts them for 14 days at most.
 - **Before you delete the plugin** or switch it off, take the blocks out of the pages. Without it they show the word `[recserve_shelf]`.
 
+## On a Shopify page
+
+One file in your theme shows a row of products. **We have not tried it in a real shop,** only in a made-up one with Shopify's own Liquid and the product cards of its themes Dawn and Horizon.
+
+Your visitors' browsers ask the gateway, so it needs an address of its own, as `shelf.example.com`: a DNS record of your domain that points to the machine, and the ports 80 and 443 open to everybody. Save this in the place of `compose.yaml`, with your address in it, and run `docker compose up -d`:
+
+```yaml
+services:
+  gateway:
+    image: ghcr.io/shyanorn/recserve-gateway:${TAG}
+    command: ["-admin-addr=:8081", "-bundle=${BUNDLE}", "-history-retention=8760h", "-preload=${PRELOAD}", "-shelf-addr=:8082", "-max-rate=100"]
+    volumes: [".:/data:ro"]
+    ports: ["127.0.0.1:8080:8080", "127.0.0.1:8081:8081"]
+    restart: always
+  caddy:
+    image: caddy:2.11
+    command: caddy reverse-proxy --from shelf.example.com --to gateway:8082
+    ports: ["80:80", "443:443"]
+    volumes: ["certificates:/data"]
+    restart: always
+volumes:
+  certificates:
+```
+
+Caddy gets the certificate by itself. `curl -s https://shelf.example.com/v1/shelf -d '{}'` then gives the handles of the best sellers. Now the theme:
+
+1. Duplicate your theme again. At the copy click `...` and `Edit code`, select the folder `sections`, click `New file` and name it `recserve-shelf.liquid`, by that name and no other.
+2. Put the whole of [this file](../deploy/recserve-shelf.liquid) into it, in the place of what is there. Near its top write your address for `https://shelf.example.com`, and save.
+3. At the copy click `Customize` and add the section `recserve shelf` to the home page, and to the pages for products and collections if you like. Save, and load the editor again to see the shelf.
+4. Look at the copy's preview, then publish it.
+
+**When it works,** there is a row of four products with the theme's own cards, prices and language: in a private window the best sellers of 14 days, and for a customer who is logged in products that they have not bought in the last year. An order counts for its customer at once, and for the best sellers after the week's round. The page of a product leaves that product out. The page of a collection shows products that have [its handle as a tag](#the-page-of-a-category).
+
+**When it does not,** the place stays empty. In the editor a line there says why:
+
+- `Could not find asset snippets/card-product.liquid`: your theme draws its products another way. The file says beside that line what Horizon needs. For another theme, find the line that draws a product in the section of its collection page, and write it there with `item` as the product.
+- `does not answer`: the gateway or Caddy is stopped, or has another address. `docker compose logs caddy` says if there is no certificate.
+- `The shop has no section recserve-shelf`: the file has another name.
+- `2 products to show, and a row has 4`: hidden and sold out products are left out.
+- `the bundle does not know the category`: no product had the collection's handle as a tag at the last round.
+
+**Your apps can read more than before.** With Shopify's new customer accounts, the scripts that they put into the shop's pages can now read which products the customer who is logged in bought, and when. If you do not want that, delete the lines from `For best sellers alone, delete from here` to `to here` in the file, and everybody gets the best sellers.
+
+**Strangers can ask that address too.** They learn the best sellers, and what goes with products that they name, and nothing of any customer. If somebody floods it, the shelf stays empty and the shop goes on.
+
 ## The page of a category
 
 Name the category in the request, and every product in the answer is in it:
@@ -186,7 +230,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 ```
 
 - **On WooCommerce** [the plugin](#on-the-page) does it. `Clothing` holds what is in `Clothing > Hoodies` too.
-- **On Shopify** a category is a product's `Type` or one of its `Tags`, since the export does not say [which collections a product is in](https://help.shopify.com/en/manual/products/import-export/export-products). Give the products of a collection its handle as a tag, `hoodies` for `/collections/hoodies`. On the collection's page the name is then `{{ collection.handle }}`.
+- **On Shopify** a category is a product's `Type` or one of its `Tags`, since the export does not say [which collections a product is in](https://help.shopify.com/en/manual/products/import-export/export-products). Give the products of a collection its handle as a tag, `hoodies` for `/collections/hoodies`. [The shelf](#on-a-shopify-page) then asks for it on the collection's page.
 - **A category with fewer products** than you ask for gives those it has, and none of another.
 - **The status 404** says that the bundle does not know the name: it is written another way, capital letters count, or the category is new since the last round. Leave the shelf out then.
 - **A product that changes its category** changes it here with the next round.
@@ -218,7 +262,7 @@ bash weekly.sh orders.csv --for-sale wc-product-export.csv --timezone Europe/Ber
 Each week export both files again, put them in the place of the old ones, and run `bash week.sh`, or let cron do it after something has put the new exports there: `17 4 * * 1 bash /srv/shop/week.sh 2>&1 | tee /srv/shop/week.log`. Cron then mails you all of it, too.
 
 - **Give the same `--without` as on the first day.** If it is missing, the insurance is back and is recommended to everybody. Look at the ten in `week.log` each week.
-- **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for [4 to 5 seconds](../bench-results/outages/weekly.txt) with 700,000 order lines and longer with more: let your page leave the shelf out then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round. A [list of items out of stock](RUNNING.md#items-out-of-stock) that you sent is gone too: send it again after each round. The plugin leaves out what is sold out by itself.
+- **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for [4 to 5 seconds](../bench-results/outages/weekly.txt) with 700,000 order lines and longer with more, and the shelf is empty then. Purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round. A [list of items out of stock](RUNNING.md#items-out-of-stock) that you sent is gone too: send it again after each round. The plugin leaves out what is sold out by itself.
 - **Look at the date of the file of products.** The last lines say if the list for sale is that of the last export, letter for letter, and if it has items without a row in the last export that have older rows now. The first is right if nothing was added or taken off, the second if you sell them again, or if the last export lacked their orders. Otherwise export the products again and repeat the round.
 - **Read the last lines.** They give the date of the newest order, how well the lists did and three customers' lists before and now, by the products' names ([what to look for](RUNNING.md#the-last-lines-of-a-round)). The mail then says what a customer is shown: treat it as personal data.
 - **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. The gateway then forgets the orders of this export too.
