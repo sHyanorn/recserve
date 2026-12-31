@@ -242,6 +242,8 @@ Each week export both files again, put them in the place of the old ones, and ru
 
 **Make it on the day you send it.** We counted, on orders of three shops, what customers who ordered in the week after had not bought before. Of 100 products in the file it was 10.6 at a wholesaler, 4.0 at a cosmetics shop and 0.8 at an electronics shop, and of the four best sellers 5.4, 2.6 and 0.5 ([record](../bench-results/mail-age/old-files.md)). A file a week old had lost 18%, 7% and 16% of that. One of two weeks was no longer better for certain than the day's best sellers at the electronics shop. Nobody had been sent these e-mails, so this does not say that they sell more.
 
+**If your customers buy the same again,** write `--own auto` behind `mail.csv` in the command below. The four are then what each is likeliest to buy, whether they had it before or not. Of 100 products shown the wholesaler's customers bought 32.3, and of its best sellers 13.0. At the cosmetics shop it was 11.7 and 3.3 ([record](../bench-results/mail-age/own-places.md)). Nearly all of these they had bought before, and may buy without an e-mail: only 0.5 and 1.1 were new to them. `--own 2` keeps two places for new products. Without the option a list holds nothing that the customer bought in the last year.
+
 1. Go by this page as far as [Build, serve and ask](#build-serve-and-ask). For WooCommerce choose a fifth column for the products, `Images`.
 2. Export from the e-mail tool the subscribers who may get e-mails, and them alone, and save the file as `contacts.csv`.
 3. Run this with your shop's address, and for WooCommerce with `wc-product-export.csv` in place of `products_export.csv`. The gateway must run.
@@ -278,10 +280,11 @@ Mailchimp can also send [two versions](https://mailchimp.com/help/about-ab-tests
 
 ### What the file tells
 
-- **It holds each address beside what its owner is likely to buy.** On the machine only you can read it. An agency that gets it learns something of every subscriber at once, and `bestsellers` says that somebody has not ordered, or bought what few others did.
+- **It holds each address beside what its owner is likely to buy.** On the machine only you can read it. An agency that gets it learns something of every subscriber at once, and `bestsellers` says that somebody has not ordered, or bought what few others did. With `--own` it holds purchases too.
 - **The lists leave your machine** with the import, and the e-mail tool keeps them.
 - **An e-mail cannot be taken back.** It goes on showing a product that you have taken off the list for sale, or that the customer has bought since. So leave out [what people keep to themselves](#products-that-people-keep-to-themselves) before the round.
 - **Somebody with two addresses** can be offered at one what they bought with the other.
+- **With `--own` a reader sees what was ordered with their address.** How many places `auto` gives to that can depend a little on what others bought.
 - **Afterwards delete** `contacts.csv`, `mail.csv` and the fields in the e-mail tool. A later e-mail would show the old lists.
 
 ## Three weeks of four without an export

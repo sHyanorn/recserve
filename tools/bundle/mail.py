@@ -1,12 +1,13 @@
 """Write a row of products for each contact of a shop's e-mail tool into one CSV, by the lists of a gateway that runs.
 
-usage: mail.py CONTACTS PRODUCTS SHOP OUT
+usage: mail.py CONTACTS PRODUCTS SHOP OUT [--own auto|N]
 
 CONTACTS is the e-mail tool's export of its subscribers, PRODUCTS Shopify's or WooCommerce's export of products, or a CSV with an item, a name,
 a link and an image per row, and SHOP the address of the shop's pages. OUT gets a row for each contact: the address as CONTACTS has it, whose
 list it is, and the first PLACES products of the list, each by ID, name, link and picture. The list is that of the shop's pages, which hold
 nothing that the customer has: the gateway on GATEWAY is asked for each contact by the SHA-256 of the address in small letters, as docs/SHOPS.md
-makes a customer's ID, or by the address itself if no customer has such an ID (D454, D455).
+makes a customer's ID, or by the address itself if no customer has such an ID (D454, D455). --own hands `own` on to the gateway, which then gives
+places to what the customer has bought (D461).
 
 No cell of a row is empty, since some e-mail tools keep last week's value then. A product without a name or a picture, or with an address too long
 for a field, is passed over, and a contact with fewer than PLACES products left has NONE in every cell (D456). What it cannot read ends it, as
@@ -105,12 +106,14 @@ def products(path, shop):
     return held
 
 
-def answer(c, who):
-    """What the gateway answers for the customer who. The one place for an item of their own says that it knows them, and what follows is what a page gets."""
+def answer(c, who, own=None, bare=()):
+    """What the gateway answers for the customer who. The one place for an item of their own says that it knows them, and what follows is what a page gets. With
+    own it is the answer for that, without the items bare."""
+    q = {"user_id": who} | ({"k": PLACES, "own": own, "exclude": sorted(bare)} if own else {"k": ASKED, "own": 1})
     for _ in range(TRIES):
         time.sleep(PAUSE)
         try:
-            c.request("POST", "/v1/recommend", json.dumps({"user_id": who, "k": ASKED, "own": 1}))
+            c.request("POST", "/v1/recommend", json.dumps(q))
             r = c.getresponse()
             body = r.read()
         except (OSError, http.client.HTTPException) as e:
@@ -123,20 +126,23 @@ def answer(c, who):
     sys.exit(f"the gateway answers {'in part alone: ' + ', '.join(a['degraded']) if r.status == 200 else f'{r.status} {body[:300].decode()}'}")
 
 
-def lists(once, held):
+def lists(once, held, own):
     """The cells behind each address of once, and whether the gateway knows the customer."""
-    c, ways, versions = http.client.HTTPConnection(GATEWAY, timeout=30), [shopify.customer, str], set()
+    c, ways, versions, bare = http.client.HTTPConnection(GATEWAY, timeout=30), [shopify.customer, str], set(), set()
     for address in once:
         for way in ways:
-            a = answer(c, way(address))
+            a = answer(c, way(address), own, bare)
+            while own and (passed := {i["id"] for i in a["items"]} - held.keys()):
+                bare |= passed
+                a = answer(c, way(address), own, bare)
             versions.add(a["model_version"])
             if len(versions) > 1:
                 sys.exit("the gateway has gone over to another bundle; run this again")
             if known := a["coverage"] is not None or any("own" in i for i in a["items"]):
                 ways = [way]
                 break
-        rows = [held[i["id"]] for i in a["items"] if "own" not in i and i["id"] in held][:PLACES]
-        kind = NONE if len(rows) < PLACES else BEST if a["coverage"] is None else OWN
+        rows = [held[i["id"]] for i in a["items"] if (own or "own" not in i) and i["id"] in held][:PLACES]
+        kind = NONE if len(rows) < PLACES else BEST if a["coverage"] is None and not (own and known) else OWN
         yield known, [kind, *(cell for row in rows for cell in row)] if kind != NONE else [NONE] * (1 + 4 * PLACES)
 
 
@@ -146,6 +152,7 @@ def main(argv):
     p.add_argument("products", metavar="PRODUCTS", help="the shop's export of products")
     p.add_argument("shop", metavar="SHOP", help="the address of the shop's pages, as https://example.com")
     p.add_argument("out", metavar="OUT", help="the file for the e-mail tool")
+    p.add_argument("--own", metavar="auto|N", type=lambda v: v if v == "auto" else int(v), help=f"give places to products that the customer has bought: N of the {PLACES}, or as many as are likelier to be bought than new ones; without it no list holds one")
     a = p.parse_args(argv)
     if not re.match("https?://.", a.shop):
         sys.exit(f"{a.shop}: want the address of the shop's pages, as https://example.com")
@@ -163,7 +170,7 @@ def main(argv):
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", newline="", dir=os.path.dirname(a.out) or ".", prefix=os.path.basename(a.out) + ".") as f:
             w = csv.writer(f, lineterminator="\n")
             w.writerow([column, "REC_LIST", *(f"REC{n}_{what}" for n in range(1, PLACES + 1) for what in ("ID", "NAME", "LINK", "IMG"))])
-            for address, (knows, cells) in zip(once.values(), lists(once, held)):
+            for address, (knows, cells) in zip(once.values(), lists(once, held, a.own)):
                 w.writerow([address, *cells])
                 known += knows
                 kinds.append(cells[0])
