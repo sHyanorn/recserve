@@ -28,6 +28,9 @@ function recserve_customer($order) {
 // On the page of a category the shelf is of that category. category="Clothing > Hoodies" names another, and category="" the whole shop.
 // What stands between [recserve_shelf] and [/recserve_shelf] is given back, or two reviews could hide those between them.
 add_shortcode('recserve_shelf', function ($given, $content = '') {
+	if (!function_exists('WC')) { // switched off, and this plugin not with it, as wp-cli does it
+		return $content;
+	}
 	$category = html_entity_decode($given['category'] ?? (is_product_category() ? substr(get_term_parents_list(get_queried_object_id(), 'product_cat', ['separator' => ' > ', 'link' => false]), 0, -3) : ''), ENT_QUOTES);
 	$id = wp_unique_id('recserve-shelf-');
 	// A browser keeps a page as it was for its button Back, also after somebody has logged out. So the shelf goes when the page does, one that is on its way
