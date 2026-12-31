@@ -1,6 +1,6 @@
 # The whole way of 0.7.0, on made-up shops
 
-Run on 2026-12-30 and 2026-12-31 for D357 to D359, with images built from the branch of 0.7.0, on one machine with 4 vCPUs and 16 GB: [seven weeks in three shops](#seven-weeks-in-three-shops), and [ten hours with kills](#ten-hours-of-requests-purchases-rounds-and-kills). No real order is in it. The programs that made the shops and walked them are not in the repository.
+Run on 2026-12-30 and 2026-12-31 for D357 to D359, with images built from the branch of 0.7.0, on one machine with 4 vCPUs and 16 GB: [seven weeks in three shops](#seven-weeks-in-three-shops), and [ten hours with kills](#ten-hours-of-requests-purchases-rounds-and-kills). The [shop with few buyers of each product](#a-shop-with-few-buyers-of-each-product) came after them, with images of a32d0b9. No real order is in it. The programs that made the shops and walked them are not in the repository.
 
 ## Seven weeks in three shops
 
@@ -115,3 +115,19 @@ The four lines that were not taken are of orders sent as the gateway was gone. A
 | Docker's logs | 1 MB | 7 MB | 0.6 MB for each start of Kafka, and half a kilobyte an hour without one |
 
 **One gateway without a restart** ran from 10:15 to 12:05 UTC on the same data, with 187 requests a second and an order every 0.16 seconds, ten times as many as before. It took 81,608 order lines, and its memory rose from 263 to 315 MB at an even pace. Started again with the same data it had 307 MB after half a minute and 315 after ten minutes. So the memory is that of the purchases, about 600 bytes for each line, and nothing else is left behind. The gateway drops what is older than two spans of `-history-retention` (D081), so its memory ends with the purchases of two years. All lines are in Kafka, and of 1,235,756 requests every one had an answer, 226 of them without a part, which `degraded` names.
+
+## A shop with few buyers of each product
+
+A made-up WooCommerce shop of 1,100 customers and 800 products in 20 categories. Most of what a customer buys comes from three of the categories. In two years it has 2,238 paid orders with 3,969 lines. 642 products were bought: half of these by three customers or fewer, and 133 by seven or more.
+
+It ran by README.md's `docker run`, moved from 0.6.0 to 0.7.0 by docs/RUNNING.md, did one more round and went back. After each step every customer was asked for by the two requests of a small shop, `"own":5` and one without `own`. So many had bought something in the last year, and for so many of them the list without `own` was the best sellers alone, since a list reads only products that seven customers bought (D420):
+
+| gateway | bought in the last year | best sellers alone |
+|---|---:|---:|
+| 0.6.0, before the move | 781 | 0 |
+| 0.7.0, after the next round | 784 | 176 |
+| 0.6.0 again, on the bundle of 0.7.0 | 784 | 0 |
+
+With `"own":5` these 176 still got what they had bought. In a shop of 200 customers and 120 products, which went the same way, it was none of 199.
+
+The same shop ran with `deploy/compose.yaml` too, through two rounds with an export and two without. After each round the gateway read the purchases of those customers, and of no others, for whom a count of our own finds a product with seven buyers. 784 to 794 customers were asked, and for 53 or 54 of them the product with the most buyers had six or seven. Up to 10 answers a round lacked a part, since the machine was busy, and are not counted.
