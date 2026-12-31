@@ -500,7 +500,8 @@ components:
             items and among the others, and between the two only with `own`
             `auto` and `ranking` `ranker`: an own item's is then on the
             ranker's scale, and an answer sorted by score is one list, the
-            likeliest first.
+            likeliest first. Keep it on your server: it tells of others'
+            purchases.
         own:
           type: boolean
           description: |

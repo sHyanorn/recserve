@@ -56,7 +56,8 @@ GUESTS = 0.05  # the share of the rows above which one user may stand for every 
 # The least share of the newest file's rows that repeat an item of their customer among the shops where "auto" had 1.10 times the right items of five
 # places or more, down to a whole percent (D188, bench-results/again/repeats.md). One without that gain has 18.9%, so the share says little.
 REPEATS = 0.05
-LINES = 10  # rows for each item from which on "auto" is worth trying (D249): with fewer a number finds as much or more (D423)
+BUYERS = 7  # users who must have bought an item before /v1/recommend reads it of a history (D420)
+READ = 0.1  # the share of the rows that are of such items below which "auto" finds less than a number (D423)
 SOON = 20  # rows that repeat an item of their customer within an hour, from which on, if they are a tenth of all that repeat one, the split says so (D213)
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
 LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
@@ -276,6 +277,12 @@ def bought_again(rows, newest):
     for ts, user, item in rows:
         first.setdefault((user, item), ts)
     return sum(first[user, item] < ts for ts, user, item in newest) / len(newest)
+
+
+def read_share(rows):
+    """The share of rows, (time, user, item), that are of items which BUYERS users bought."""
+    buyers = Counter(item for _, item in {(user, item) for _, user, item in rows})
+    return sum(buyers[item] >= BUYERS for _, _, item in rows) / len(rows)
 
 
 def lines_of_one_order(rows):
@@ -800,10 +807,10 @@ def main(argv):
     if for_sale is not None and (unsold := for_sale - sold - {""}):
         print(f"note: {len(unsold)} of the {len(for_sale - {''})} items that {a.for_sale} lists have no row here, so they cannot be "
               "recommended: they are new, or never sold, or the two files write their IDs differently")
-    again = bought_again(rows, files[2])
+    again, read = bought_again(rows, files[2]), read_share(rows)
     print(f"bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "
-          + (f'there are only {10 * len(rows) // items / 10} rows for each item, so to show such items send as many own as the shelf has places, as "k":10,"own":10 in a request'
-             if len(rows) < LINES * items else
+          + (f'only {read:.1%} of all rows are of items that {BUYERS} users bought, so to show such items send as many own as the shelf has places, as "k":10,"own":10 in a request'
+             if read < READ else
              '"own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times '
              "as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, "
              "and 1.04 times at an electronics shop with 19%" if again >= REPEATS else

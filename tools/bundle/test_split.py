@@ -731,13 +731,15 @@ def test_bought_again(tmp_path, capsys, clock, again, says):
     assert "bought again: " + says in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("lines, says", [
-    (299, 'there are only 9.9 rows for each item, so to show such items send as many own as the shelf has places, as "k":10,"own":10 in a request\n'),
-    (300, '"own":"auto" in a request gives places to such items, and is worth trying')])
-def test_own_by_the_rows_of_an_item(tmp_path, capsys, clock, lines, says):
-    """Of 30 items. With fewer than 10 rows for each the split names a number in place of "auto" (D423)."""
+@pytest.mark.parametrize("read, says", [
+    (69, 'only 9.0% of all rows are of items that 7 users bought, so to show such items send as many own as the shelf has places, as "k":10,"own":10 in a request\n'),
+    (70, '"own":"auto" in a request gives places to such items, and is worth trying')])
+def test_own_by_the_share_of_items_that_are_read(tmp_path, capsys, clock, read, says):
+    """Of 700 rows 70 are of ten items with 7 users each, and the rest of items with 7 rows of 6 users. With one row fewer the tenth item has 6 users
+    too, and under a tenth of the rows the split names a number in place of "auto" (D423)."""
+    rows = [(f"u{k % 25}", f"p{k // 7}") for k in range(read)] + [(f"u{(3 * (k // 7) + k % 7 % 6) % 25}", f"x{k // 7}") for k in range(700 - read)]
     with open(tmp_path / "e.csv", "w", newline="") as f:
-        csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *((f"u{k % 25}", f"i{k % 30}", NOW - (400 - k) * HOUR) for k in range(lines))])
+        csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *((*row, NOW - (800 - k) * HOUR) for k, row in enumerate(rows))])
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert "an item that their customer had bought before; " + says in capsys.readouterr().out
 

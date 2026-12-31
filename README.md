@@ -21,7 +21,7 @@ The intervals are for other customers of the same shops and weeks. In other mont
 
 The weighed BM25 has [recent purchases and sales weighed more](bench-results/partners/loss.md#older-purchases-that-count-for-less-and-what-sells-now). The own list, the best of three, ranks what the customer buys most and others buy again. The [rule](docs/BENCHMARKS.md#the-lists-of-060-on-orders-nobody-had-read-2026-12-28) was written beforehand, for 0.6.0. The Amazon rows are [0.6.1's](docs/BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31), which finds as much as 0.6.0 at the supermarket. The grocery was not counted again.
 
-**Where a simple method is ahead for certain:** at the supermarket BM25 for new items, also for customers with several orders alone (0.4% each), and the own list for customers with several orders (0.2%). In small shops with few order lines per item `"own":"auto"` finds up to 25% fewer right items than the [simple list](#your-own-data): send [`"own":10`](docs/RUNNING.md#items-to-buy-again) there.
+**Where a simple method is ahead for certain:** at the supermarket BM25 for new items, also for customers with several orders alone (0.4% each), and the own list for customers with several orders (0.2%). In small shops where few products have seven buyers `"own":"auto"` finds up to 25% fewer right items than the [simple list](#your-own-data): send [`"own":10`](docs/RUNNING.md#items-to-buy-again) there ([every case](docs/BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31)).
 
 **New items need a second request,** without `own`: of the supermarket's 31.4 only 1.7 are new to the customer.
 
@@ -56,12 +56,12 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"nobody","k":10}'            
  "arm":"default","ranking":"ranker","model_version":"0ebfcd2fad9a","degraded":[],"coverage":{"shards":2,"answered":2}}
 ```
 
-`"own":true` marks items the customer bought before. Send `"own":"auto"` if your customers buy the same things again, or [a number](docs/RUNNING.md#items-to-buy-again) in a small shop. Without `own`, items bought in the last year are left out ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days.
+`"own":true` marks items the customer bought before. Send `"own":"auto"` if your customers buy the same things again, or the number that the split names for your shop. Without `own`, items bought in the last year are left out ([more](docs/RUNNING.md#items-to-buy-again)). A stranger gets the best sellers of 14 days.
 
 - **`--timezone`** names the zone of the times in `orders.csv`: UTC for the made-up shop, yours as `Europe/Berlin`. With a wrong one a purchase that you also send as it happens counts twice. Drop it if the times carry a zone.
 - **`orders.csv`** holds the last two or three years, with a header and a row per item bought: customer, item and time, as `customer_id`, `sku` and `created_at`. Leave out unpaid, refunded, cancelled and test orders in the shop's admin, and [take out](tools/bundle/README.md#from-one-csv) postage, manual entries and shared guest IDs.
 - **`for-sale.csv`** lists the items you still sell, without fees sold as products. Drop `--for-sale` if you sell them all. With a column `categories` a page can ask for [one category](docs/RUNNING.md#category-pages).
-- **A small shop** starts with a simple list: what a customer bought most often, ties by current sales, then best sellers. In 1,399 shops of 200 to 3,200 customers, cut from two marketplaces, recserve's `"own":10` finds as much, or up to 3.5% more ([record](docs/BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31)). A shop can build from 500 to 1,000 orders on, and then [count on its own orders](tools/bundle/README.md#which-bundle-to-serve) whether recserve's new items beat the best sellers.
+- **A small shop** starts with a simple list: what a customer bought most often, ties by current sales, then best sellers. In 1,399 shops of 200 to 3,200 customers, cut from two marketplaces, recserve's `"own":10`, counted afterwards, finds as much, or up to 3.5% more ([record](docs/BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31)). A shop can build from 500 to 1,000 orders on, and then [count on its own orders](tools/bundle/README.md#which-bundle-to-serve) whether recserve's new items beat the best sellers.
 - **The build** takes under a minute and 1 GB RAM for 380,000 rows. Copy its options and `Shop` unchanged ([what they do](docs/RUNNING.md#from-your-orders-to-answers)).
 - **A restart forgets** events and items out of stock. To go live, run [compose.yaml](#in-production).
 

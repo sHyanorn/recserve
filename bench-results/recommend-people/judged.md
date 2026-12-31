@@ -1,8 +1,10 @@
 # The registered count: what the rule of seven costs where 0.6.0 was judged
 
-`shelf_rules.py table` at 69c684ad, by the two versions' own builders and gateways, 0.6.0 at 090592d and this version at e79d1fe ([D420, D423](../../docs/DECISIONS.md)). 95% intervals over 10,000 draws of the customers. The parts of the table that [measured.md](measured.md) has are left out here.
+`shelf_rules.py table` at 6dd2d46d with changes, by the two versions' own builders and gateways, 0.6.0 at 090592d and this version at e79d1fe ([D420, D423](../../docs/DECISIONS.md)). 95% intervals over 10,000 draws of the customers. The parts of the table that [measured.md](measured.md) has are left out here.
 
-Three things were added after the registered lines were known: `own` 10, which this version alone was asked, at the small shops; the weighed BM25 at the four categories; and the last four tables. They hold this version against the simple lists that [0.6.0's record](../candidate-060/confirm.md) has for each small shop. List a goes by the times bought, of equals what sells more, then best sellers. The simple way is the weighed BM25.
+Added after the registered lines were known: `own` 10, which this version alone was asked, at the small shops; the weighed BM25 at the four categories; and all that stands behind the heading "What the small shops are like". The last tables hold this version against the simple lists that [0.6.0's record](../candidate-060/confirm.md) has for each small shop. List a goes by the times bought, of equals what sells more, then best sellers. The simple way is the weighed BM25.
+
+A shop sends `own` 10 where under a tenth of its order lines are on items that seven customers bought. The tenth was drawn after two lots of results were known, `own` 10 here by the size of the shops and at [the second reader's shops](reader/README.md#own-10-or-auto), and before the small shops here were classed by the share.
 
 The times of an answer are of a machine that counted several shops at once.
 
@@ -361,6 +363,29 @@ An answer without `own` took 0.5 ms in the middle and 5.4 at the 99th percentile
 |---|---:|---:|
 | marketplace | 1.6 to 2.9 | 27% |
 | megamarket | 1.1 to 1.6 | 1% |
+
+### The small shops by the share of the order lines on items that seven customers bought, all right products
+
+| set, share | shops | asked | own 10 over 0.6.0's own auto | own 10 over this version's own auto | this version's own auto over 0.6.0's |
+|---|---:|---:|---:|---:|---:|
+| marketplace, 10% to 20% | 132 | 6,026 | +4.9% (+2.5% to +7.6%) | +2.3% (+0.7% to +3.9%) | +2.6% (+0.0% to +5.4%) |
+| marketplace, 20% to 30% | 461 | 38,311 | +1.0% (+0.3% to +1.7%) | +0.8% (+0.3% to +1.4%) | +0.1% (-0.6% to +0.8%) |
+| marketplace, 30% to 50% | 115 | 22,464 | -0.6% (-1.5% to +0.4%) | -0.2% (-1.0% to +0.6%) | -0.4% (-1.1% to +0.5%) |
+| megamarket, 0% to 1% | 361 | 54,153 | +3.1% (+2.3% to +4.0%) | +24.8% (+23.5% to +26.1%) | -17.4% (-18.3% to -16.4%) |
+| megamarket, 1% to 5% | 290 | 72,569 | +2.5% (+1.8% to +3.3%) | +19.4% (+18.4% to +20.4%) | -14.1% (-14.9% to -13.3%) |
+| megamarket, 5% to 10% | 36 | 36,596 | -0.8% (-1.7% to +0.0%) | +7.1% (+6.1% to +8.2%) | -7.5% (-8.3% to -6.7%) |
+| megamarket, 10% to 20% | 4 | 3,820 | +3.4% (+1.5% to +5.0%) | +9.0% (+6.1% to +11.8%) | -5.2% (-5.9% to -4.5%) |
+
+### The second reader's shops, all right products
+
+Cut from public orders, by real builds and gateways of their own programs, 95% intervals over draws of whole shops ([record](reader/README.md#own-10-or-auto)).
+
+| shops | number | asked | order lines per item | of these on items that seven customers bought | own 10 over this version's own auto | this version's own auto over 0.6.0's |
+|---|---:|---:|---:|---:|---:|---:|
+| Electronics, 2,000 orders | 24 | 713 | 1.7 | 7% | +3.2% (+0.7% to +6.6%) | +0.8% (-8.6% to +11.6%) |
+| Cosmetics, 2,000 orders | 32 | 3,661 | 2.0 | 20% | -4.5% (-7.5% to -1.2%) | -2.8% (-5.1% to -0.3%) |
+| Cosmetics, 10,000 orders | 4 | 2,406 | 4.2 | 56% | -9.3% (-11.6% to -7.6%) | +0.1% (-0.9% to +1.0%) |
+| Online Retail II, 1,000 orders | 24 | 978 | 7.0 | 60% | -3.6% (-7.8% to +1.8%) | -1.7% (-3.8% to +0.1%) |
 
 ### Small shops where 1 to 9 customers bought an item again, their own customers
 

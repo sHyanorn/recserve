@@ -75,7 +75,7 @@ Bought before or not, with `own` "auto" and with a number. `own` 10 was counted 
 
 - **Why `megamarket` loses with "auto":** nearly all that its customers buy of the ten they had bought before, and few of its products have seven customers. Where nothing of a customer's purchases is read, "auto" gives their own products at most half of the places
 - **With `own` 10** 0.6.1 finds 5.9% and 2.4% more at `megamarket` than 0.6.0 with "auto", at 200 and 800 customers, and is level with it at 3,200. At `marketplace` it finds 2.2% and 0.8% more than its own "auto" at 400 and 800 customers and 0.9% fewer at 3,200. Fewer of these items are new, at `marketplace` by 8.5% to 10.5%
-- All of these small shops have few order lines per item, 1.6 to 2.9 at `marketplace` and 1.1 to 1.6 at `megamarket`
+- **Which of the two a shop sends goes by the share of its order lines that are of products which seven customers bought.** In the middle shop it is 1% at `megamarket` and 27% at `marketplace`. Under a tenth `own` 10 finds 7.1% to 24.8% more than 0.6.1's "auto". From a tenth on it is 2.3% more to 0.2% fewer at `marketplace`, 9.0% more at the four such shops of `megamarket`, and 0.1% to 6.1% fewer at the shops of [a second count](../bench-results/recommend-people/reader/README.md#own-10-or-auto). The line was drawn after both were known, and the classes stand in judged.md
 
 X5's ten parts, each a shop by itself, 0.6.1 over 0.6.0:
 

@@ -209,9 +209,15 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":5}'
 
 They come first, each with `"own": true`, and the others follow as they do without `own`. An item's `score` is the number of its events for an own item and the ranker's or the retrieval score for another, so scores compare only within each of the two. The own items take places from the others: to keep all ten of `"k":10`, ask for `"k":15,"own":5`. A user with fewer own items than places gets the other items in their stead, and a stranger only those. [Items out of stock](#items-out-of-stock) and those in `exclude` are in neither. When the stored history cannot be read, the own items are those of the request's `recent`.
 
-**If your customers buy again, send `"own":"auto"`,** from about 10 order lines per item on. **With fewer send as many `own` as the shelf has places,** as `"k":10,"own":10`. The split counts the lines and says so. That comes close to the simple list that was as good as `"auto"` or better at most such shops, offline: what the customer bought most often, of equals what sold more in the last 14 days, then best sellers ([D249](DECISIONS.md#d249-what-050s-own-auto-gets-in-small-shops-a-simple-list-is-as-good-or-better-until-an-item-has-about-10-order-lines)).
+**If your customers buy again, send `"own":"auto"`.** Only where under a tenth of your order lines are of products that seven customers bought, send as many `own` as the shelf has places, as `"k":10,"own":10`. The split counts that and says so. The shelf then has room for new products only for customers who bought fewer than ten.
 
-A list reads only products that [seven customers bought](#what-a-list-tells-of-another-customer), and a shop with few order lines per item has few of these. Of a customer who has none `"auto"` gives their own products at most half of the places. It was asked in 1,399 small shops of two marketplaces, with 1.1 to 2.9 order lines per item. At one of them, `megamarket`, customers bought 7% to 21% fewer of the ten items with `"auto"` than with 0.6.0. With `"own":10` they bought 6% and 2% more than with 0.6.0's `"auto"` at 200 and 800 customers, and as many at 3,200. At the other, `marketplace`, the two differ by about 2% at most ([record](BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31), D423).
+A list reads only products that [seven customers bought](#what-a-list-tells-of-another-customer), and such a shop has few of them. Of a customer who has none `"auto"` gives their own products at most half of the places. Offline, 1,399 small shops of two marketplaces were asked, and `"own":10` afterwards ([record](BENCHMARKS.md#what-the-rule-of-seven-costs-2026-12-31), D423):
+
+- **At `megamarket`** 1% of the order lines are of such products in the middle shop. Customers bought 7% to 21% fewer of the ten items with `"auto"` than with 0.6.0. With `"own":10` they bought 6% and 2% more than with 0.6.0's `"auto"` at 200 and 800 customers, and as many at 3,200.
+- **At `marketplace`** it is 27% in the middle shop, and `"auto"` loses nothing for certain. `"own":10` finds 4.0% and 0.9% more than 0.6.0's `"auto"` at 400 and 800 customers, and 1.6% fewer at 3,200.
+- **At small shops cut from a cosmetics shop,** with 20% and 56% of such lines, `"own":10` found 4.5% and 9.3% fewer than `"auto"` ([a second count](../bench-results/recommend-people/reader/README.md#own-10-or-auto)).
+
+Up to about 10 order lines per item a simple list was as good as 0.5.0's `"auto"` or better at most shops: what the customer bought most often, of equals what sold more in the last 14 days, then best sellers ([D249](DECISIONS.md#d249-what-050s-own-auto-gets-in-small-shops-a-simple-list-is-as-good-or-better-until-an-item-has-about-10-order-lines)).
 
 With `"auto"` the bundle decides, for each customer, how many places go to such items and to which: those that are likelier to be bought than the other items that would stand there. It learns this from your export, so build a bundle with this release first. Some customers get ten, others one or two. Offline, of ten items by 0.5.0, customers bought this many within 28 days ([record](BENCHMARKS.md#the-ranker-of-trees-on-new-data-2026-12-25), D164). The last three columns were counted with the ranker before 0.5.0's (`bench-results/again/confirm.md`, D194):
 
@@ -676,9 +682,9 @@ Offline, the right items among ten over those of 0.6.0, with 95% intervals ([rec
 
 The last column was counted after the others were known.
 
-- **In a shop with fewer than about 10 order lines per item** send as many `own` as the shelf has places in place of `"auto"` ([why](#items-to-buy-again)).
+- **Where under a tenth of your order lines are of products that seven customers bought,** send as many `own` as the shelf has places in place of `"auto"`. The split says if that is your shop ([why](#items-to-buy-again)).
 - **For new items** send [a second request](#items-to-buy-again) without `own`, or `"k":15,"own":5`, which keeps ten places for them. In shops of 2,000 orders cut from a cosmetics shop `"auto"` found 10.4% fewer new items than with 0.6.0 ([record](../bench-results/recommend-people/measured.md)).
-- **What is lost comes from closing the leak.** No setting brings it back.
+- What is lost of the new items comes from closing the leak, and no setting brings that back.
 
 ### From 0.5.0
 

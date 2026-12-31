@@ -31,7 +31,7 @@ import os
 import re
 import shutil
 import time
-from collections import Counter, defaultdict
+from collections import defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from typing import NamedTuple
 
@@ -757,6 +757,7 @@ def table(work, out):
     out.write_text("\n".join(text + judged_table(work)))
 
 
+READ = .01, .05, .1, .2, .3, .5  # the classes of beside_lists
 AGAINST = ("own auto", "own auto/list a", 0), ("own 10", "own auto/list a", 0), ("without own", "without own/the simple way", 1), ("without own", "without own/BM25", 1), ("without own", "without own/the best sellers", 1)  # candidate.py's list a goes by the times bought, then current sales, then best sellers, and its simple way is the weighed BM25
 
 
@@ -782,11 +783,18 @@ def judged_table(work):
     return ["## Where 0.6.0 was judged, by the two versions' own builders and gateways", "", "Right products among ten, a customer, or an event of a category.", "", *text, *beside_lists(work)] if by else []
 
 
+def by_shops(some, rng):
+    """Of each shop of some and each comparison the right products of two lists: the change of the first over the second in all the shops, and in each of RESAMPLES draws of them."""
+    drawn = np.vstack([np.ones(len(some)), rng.multinomial(len(some), np.full(len(some), 1 / len(some)), RESAMPLES)])
+    sums = np.tensordot(drawn, np.array(some, float), 1)
+    return sums[..., 0] / sums[..., 1] - 1
+
+
 def beside_lists(work):
-    """This version at the small shops against the simple lists that 0.6.0 was held against, whose right products of each shop its record has: the mean of the two marketplaces and its 95% interval over draws of each one's shops."""
+    """The small shops by the share of their order lines that /v1/recommend can read of a history, and this version against the simple lists that 0.6.0 was held against, whose right products of each shop its record has."""
     with gzip.open(sh.ROOT / "bench-results/candidate-060/small.json.gz", "rt") as f:
         record = json.load(f)["small"]
-    by, shape = defaultdict(lambda: defaultdict(list)), defaultdict(list)
+    by, shape, classes = defaultdict(lambda: defaultdict(list)), defaultdict(list), defaultdict(list)
     for r, at in zip(record, sorted(q.parent for q in (work / "small").glob("*/*/orders.json.gz")), strict=True):
         x, inside = json.loads((work / "judged" / f"{at.parent.name}-{at.name}.json").read_text()), r["who"]["inside"]
         assert at.parent.name == r["set"] and len(x["new, own auto"]) == inside["own auto/list a"][3], at
@@ -794,17 +802,19 @@ def beside_lists(work):
         with gzip.open(at / "orders.json.gz", "rt") as f:
             shop = json.load(f)
         mine = set(shop["mine"])
-        known = [(u, i) for u, i, t in shop["rows"] if u in mine and t < shop["T"]]
-        buyers = Counter(i for _, i in set(known))
-        shape[r["set"]].append((len(known) / len(buyers), sum(buyers[i] >= 7 for _, i in known) / len(known)))
-    text = ["### What the small shops are like", "", *lines_of(["set", "order lines per item", "of these on items that seven customers bought, the middle shop"], [[name, f"{min(x)[0]:.1f} to {max(x)[0]:.1f}", f"{np.median(x, 0)[1]:.0%}"] for name, x in sorted(shape.items())])]
+        known = [(t, u, i) for u, i, t in shop["rows"] if u in mine and t < shop["T"]]
+        read = split.read_share(known)
+        shape[r["set"]].append((len(known) / len({i for *_, i in known}), read))
+        ten, new, old = (np.sum(x[how], 0)[0] for how in ("new, own 10", "new, own auto", "old, own auto"))
+        classes[r["set"], bisect.bisect_right(READ, read)].append((len(x["new, own auto"]), (ten, old), (ten, new), (new, old)))
+    cell = lambda v: f"{v[0]:+.1%} ({np.percentile(v[1:], 2.5):+.1%} to {np.percentile(v[1:], 97.5):+.1%})"
+    text = ["### What the small shops are like", "", *lines_of(["set", "order lines per item", "of these on items that seven customers bought, the middle shop"], [[name, f"{min(x)[0]:.1f} to {max(x)[0]:.1f}", f"{np.median(x, 0)[1]:.0%}"] for name, x in sorted(shape.items())]),
+            "### The small shops by the share of the order lines on items that seven customers bought, all right products", "",
+            *lines_of(["set, share", "shops", "asked", "own 10 over 0.6.0's own auto", "own 10 over this version's own auto", "this version's own auto over 0.6.0's"],
+                      [[f"{name}, {(0, *READ)[k]:.0%} to {(*READ, 1)[k]:.0%}", str(len(some)), f"{sum(n for n, *_ in some):,}", *(cell(v) for v in by_shops([pairs for _, *pairs in some], np.random.default_rng(SEED)).T)] for (name, k), some in sorted(classes.items())])]
     for group in ("1 to 9", "10 to 49", "50 or more"):
-        rng, changes = np.random.default_rng(SEED), []
-        for shops_ in (by[group][name] for name in sorted(by[group])):
-            drawn = np.vstack([np.ones(len(shops_)), rng.multinomial(len(shops_), np.full(len(shops_), 1 / len(shops_)), RESAMPLES)])
-            sums = np.tensordot(drawn, np.array(shops_), 1)
-            changes.append(sums[..., 0] / sums[..., 1] - 1)
-        cell = lambda v: f"{v[0]:+.1%} ({np.percentile(v[1:], 2.5):+.1%} to {np.percentile(v[1:], 97.5):+.1%})"
+        rng = np.random.default_rng(SEED)
+        changes = [by_shops(by[group][name], rng) for name in sorted(by[group])]
         text += [f"### Small shops where {group} customers bought an item again, their own customers", "",
                  *lines_of(["this version, over", "both, the mean", *sorted(by[group])], [[f"{how}, over {other.partition('/')[2]}, {('all right products', 'new ones')[c]}", *(cell(v[:, n]) for v in (np.mean(changes, 0), *changes))] for n, (how, other, c) in enumerate(AGAINST)])]
     return text
