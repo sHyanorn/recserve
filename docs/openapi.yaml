@@ -473,8 +473,9 @@ components:
             ranker whose export held no item bought again has none, and then
             no item is the user's own; otherwise, when the ranker did not
             order the answer, half of the places go to own items as a number
-            gives them. If no other item is left to rank, as in a small
-            category of which the user bought all, own items take all places.
+            gives them. Where the ranker would order the answer, but no other
+            item is left, as in a small category of which the user bought all,
+            own items take all places.
 
             A number gives that many to the items with the most events in the
             history the request reads, the latest first among equals. Places
@@ -532,7 +533,8 @@ components:
           description: |
             What ordered the items that are not `own`: `ranker` only if the ranker scored them;
             `retrieval` when the arm does not rank, the bundle has no ranker,
-            the user has no history, or the ranker timed out or failed.
+            the user has no history, no such item is left to rank, or the
+            ranker timed out or failed.
         model_version:
           type: string
           description: The version of the bundle that answered, the digest of its files.
@@ -564,7 +566,9 @@ components:
             items and among the others, and between the two only with `own`
             `auto` and `ranking` `ranker`: an own item's is then on the
             ranker's scale, and an answer sorted by score is one list, the
-            likeliest first. Keep it on your server: it tells of others'
+            likeliest first. With `auto` they are on that scale too, and can
+            be below 0, where `ranking` is `retrieval` because nothing but own
+            items was left. Keep it on your server: it tells of others'
             purchases.
         own:
           type: boolean
