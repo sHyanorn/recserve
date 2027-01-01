@@ -140,8 +140,7 @@ start() { # VERSION: a shop on its public images, in a directory of its own
 }
 
 start 0.4.0
-sed "s/0\.6\.0/$next/g" "$root/docs/RUNNING.md" > new.md # as the section says
-"$root/scripts/readme-check.sh" new.md 'The new bundle and its gateway'
+"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'The new bundle and its gateway'
 runs "$next" "the move from 0.4.0"
 bash weekly.sh later.csv --for-sale new-for-sale.csv
 runs "$next" "a round after the move from 0.4.0"

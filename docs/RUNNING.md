@@ -40,8 +40,8 @@ This smallest bundle has no ranker. The test file stays out of `-preload` becaus
 What `deploy/weekly.sh` does with a new export, without its checks but the split's. `--last` names the directory of the last export's files: if under 90% of their rows since the new export's first are here again, the split stops and says whether the new export lacks orders or writes the customer, the item or the time another way, with a row of each (D154). It stops too if a day lost half of its customers (D174). Loaded, such orders would count twice. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 ```
@@ -102,7 +102,7 @@ Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests 
 
 - The gateway and the bundle tools read relative paths from `/data`, where [README.md](../README.md#your-own-data) mounts the directory with your files. The gateway runs as user 65532, so that directory must be readable for other users. The bundle tools run as its owner, to whom their files then belong, and use no network.
 - The gateway's image sets `-ort-lib` itself, and it needs `-admin-addr :8081` for a swap from outside the container. Publish that port on 127.0.0.1 alone, as README.md does: it has no authentication.
-- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
+- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
 - ONNX Runtime's official builds send telemetry to Microsoft by default. The gateway and the bundle tools turn it off by setting `ORT_DISABLE_TELEMETRY=1` before they load it, unless you have set that variable. In the image of 0.1.0 it is on, and `-e ORT_DISABLE_TELEMETRY=1` turns it off.
 
 ### From source
@@ -464,7 +464,7 @@ A wrong address looks like a broker that is down, so it shows in the same places
 [deploy/compose.yaml](../deploy/compose.yaml) runs a gateway, ingest, Kafka and Valkey on one host from the released images, with the [production settings](#production-settings), and needs no other file of this repository. In the directory of [README.md](../README.md#your-own-data), with the `day1` that `split` and `build` made there and no other container on ports 8080 and 8081 (`docker rm -f recserve`):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml
 echo "COMPOSE_PROFILES=app" > .env
 echo "BUNDLE=day1/bundle/<version>" >> .env
 echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env
@@ -486,9 +486,9 @@ The gateway answers once `docker compose logs gateway` says `serving`. The other
 
 ## From 0.4.0 to 0.6.0
 
-**Write `0.6.1` for `0.6.0` in all of these commands.** With 0.6.0 a list shows [what single customers bought](#what-a-list-tells-of-another-customer).
+**The commands go to 0.6.1 at once.** With 0.6.0 a list shows [what single customers bought](#what-a-list-tells-of-another-customer).
 
-A 0.6.0 gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses one that 0.6.0 built (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
+The new gateway refuses a bundle with a ranker that 0.4.0 or before built, and a 0.4.0 gateway refuses the new bundle (D151). So build a bundle with the new image while the old gateway serves, and change both at once.
 
 ### The new bundle and its gateway
 
@@ -496,13 +496,13 @@ In the directory of `compose.yaml` and `.env`, with your next export, or with th
 
 ```bash
 grep -q '^TAG=' .env || sed -i '1i TAG=0.4.0' .env
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
-TAG=0.6.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
-TAG=0.6.0 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/weekly.sh
+TAG=0.6.1 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
+TAG=0.6.1 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 cp -p .env .env.0.4.0
 grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.0.4.0 > .env
-printf '%s\n' TAG=0.6.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
+printf '%s\n' TAG=0.6.1 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
 docker compose up -d
 ```
 
@@ -512,7 +512,7 @@ The last command stops the gateway for a few seconds. Requests fail in that time
 
 - **With several gateways,** give one after another its new image and its new bundle together, as one rollout does in Kubernetes. Until the last is done a customer can get a list from either.
 - **`weekly.sh` is for the weeks after.** If you change `TAG` alone and run it, the old gateway refuses the new bundle, the round ends with status 1, and the old bundle is still served. Set `TAG` back then: a restart would start the new gateway on the old bundle, which it refuses.
-- **To compare the two first,** build both from one split as [Which bundle to serve](../tools/bundle/README.md#which-bundle-to-serve) says, the one of 0.4.0 with its own image and without `--cutoff`, and start `bundle-a` with the gateway of 0.4.0 and `bundle-b` with that of 0.6.0.
+- **To compare the two first,** build both from one split as [Which bundle to serve](../tools/bundle/README.md#which-bundle-to-serve) says, the one of 0.4.0 with its own image and without `--cutoff`, and start `bundle-a` with the gateway of 0.4.0 and `bundle-b` with that of 0.6.1.
 
 ### Back to 0.4.0
 
@@ -532,11 +532,7 @@ docker compose up -d
 
 **Go to 0.6.1 at once,** by [its commands](#from-050). With 0.6.0 a list shows [what single customers bought](#what-a-list-tells-of-another-customer).
 
-A 0.6.0 gateway serves the bundle that you have, and a 0.5.0 gateway refuses one that 0.6.0 built. So start the new gateway first, by the commands for your shop. The next round of the new `weekly.sh` then builds a bundle of 0.6.0. With Valkey nothing has to be loaded again, and gateways of both versions can share it meanwhile. A gateway without it, as SHOPS.md and `docker run` start one, forgets at every start the purchases that you sent since the last export and the items out of stock. So move just before the week's round, which brings the purchases, and send the items again after it. With a `compose.yaml` each later round starts the gateway again too, so send them after each.
-
-**Item pages,** if you have some, show best sellers alone until that round is through. Clear the pages that your shop keeps in a cache once the new gateway answers ([why](#item-pages)).
-
-**Keep the directories that `.env` names now** as long as you may want to go [back](#back-to-050), which needs the bundle that 0.5.0 built. Two rounds later neither `.env` nor `.env.before` names them. The first command writes them down in `.env.0.5.0`.
+**Keep the directories that `.env` names now** as long as you may want to go [back](#back-to-050), which needs the bundle that 0.5.0 built. Two rounds later neither `.env` nor `.env.before` names them. The first of the commands writes them down in `.env.0.5.0`.
 
 ### What changes in the lists
 
@@ -564,43 +560,6 @@ A bold change is a loss for certain. The small shops are cut from the orders of 
 
 What 0.6.1 changes in the lists again is [below](#what-becomes-of-your-lists). With `"own":"auto"` the supermarket, and small shops where fewer than 50 customers bought an item again, show fewer new items that are bought. Ask for new items in [a second request](#items-to-buy-again), without `own`. At `marketplace` that finds fewer than with 0.5.0 too, 1.25% where 1 to 9 customers bought an item again and 0.68% where 10 to 49 did. No shop whose customers are traders themselves was judged.
 
-### With the compose.yaml of SHOPS.md
-
-It has the gateway alone. Keep it, since the one in `deploy/` would start Kafka and Valkey and leave the gateway at 0.5.0:
-
-```bash
-cp -p .env .env.0.5.0
-sed -i 's/^TAG=.*/TAG=0.6.0/' .env
-sed -i 's/recserve-bundle:0.5.0/recserve-bundle:0.6.0/' week.sh    # on Shopify alone
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
-docker compose up -d
-```
-
-On WooCommerce the old lines of `week.sh` go on working. For the shelf of a category, take the new line from [SHOPS.md](SHOPS.md#each-week), and in the same week tick `Name` and `Categories` too in the export of the products: the old lines find no product for sale in that file.
-
-### With deploy/compose.yaml
-
-It runs Kafka and Valkey too. Take the new one:
-
-```bash
-cp -p .env .env.0.5.0
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
-sed -i 's/^TAG=.*/TAG=0.6.0/' .env    # changes nothing if .env has no TAG
-docker compose up -d
-```
-
-### With docker run
-
-```bash
-cp -p .env .env.0.5.0
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
-sed -i 's/^TAG=.*/TAG=0.6.0/' .env    # changes nothing if .env has no TAG
-docker rm -f recserve
-```
-
-Then start the image of 0.6.0 by [README.md](../README.md#your-own-data)'s `docker run`, with the bundle and the files that `.env` names.
-
 ### If a round is refused
 
 If `weekly.sh` ends with these words, the gateway is still that of 0.5.0, and serves its bundle as before. The new bundle is there all the same. Go on by the commands [for a shop of 0.5.0](#from-050), which start the gateway of 0.6.1 with it, if `TAG` in `.env` is `0.6.1`.
@@ -625,7 +584,7 @@ docker compose up -d
 
 - **Take `/v1/similar` off your item pages first.** With 0.5.0 they can show again what a few customers bought ([Item pages](#item-pages)).
 - **With `docker run`,** `docker rm -f recserve` takes the place of the last line. Then start the `docker run` that you had, with the image of 0.5.0 and the bundle and the files that `.env` names.
-- **On Shopify** write `0.5.0` for `0.6.0` into `week.sh`.
+- **On Shopify** write `0.5.0` for `0.6.1` into `week.sh`.
 - **On WooCommerce** `week.sh` stays if it still has the line with `awk` and the file of the products has no `Name` and `Categories`. Otherwise put these two lines in the place of its last ones. They read the file with all four columns, which 0.5.0 cannot:
   ```sh
   { echo item_id; sed -nE 's/^([0-9]+),("([^"]|"")*"|[^",]*),1,.*/\1/p' wc-product-export.csv; } > for-sale.csv
@@ -698,7 +657,7 @@ echo "PRELOAD=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.cs
 docker compose up -d    # with docker run: docker rm -f recserve, and start the new image with these
 ```
 
-What 0.6.0 changed comes with it. Read there what becomes of [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce), and `Processing` too if your shop takes cash on delivery. Your old `week.sh` goes on working there. For the shelf of a category take its line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` in the export of the products. From 0.4.0 take [its own way](#from-040-to-060) with 0.6.1 for 0.6.0: it builds the bundle first too.
+What 0.6.0 changed comes with it. Read there what becomes of [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce), and `Processing` too if your shop takes cash on delivery. Your old `week.sh` goes on working there. For the shelf of a category take its line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` in the export of the products. From 0.4.0 take [its own way](#from-040-to-060): it builds the bundle first too.
 
 ### Back to 0.6.0
 
