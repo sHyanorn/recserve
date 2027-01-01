@@ -4,7 +4,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ## [Unreleased]
 
-Nothing to do [from 0.7.0](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-070).
+Nothing to do [from 0.7.0](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#from-070), unless your first round stops because of returns that have counted until now.
 
 ### Added
 
@@ -15,6 +15,10 @@ Nothing to do [from 0.7.0](https://github.com/sHyanorn/recserve/blob/main/docs/R
 ### Changed
 
 - **The split takes WooCommerce's export of products with the pictures** as a fifth column, `Images`, in a shop of another language too. With four columns it does what it did (D456).
+
+### Fixed
+
+- **Returns under more names of the quantity** counted as purchases without a word. The split now reads `Qty (- Refund)`, `Quantity (- Refunds)`, the name with a long dash or full-width signs, and the names that the plugin Advanced Order Export has in German, French, Spanish and Dutch, as `Menge (- Rückerstattungen)`. If your file has one of these, its returns are rows gone in the first round. If that stops the round, it says so: run the same line again with `--last ''` at its end (D491).
 
 ## [0.7.0] - 2027-01-07
 

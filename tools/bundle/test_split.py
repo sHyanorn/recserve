@@ -967,7 +967,10 @@ def test_a_quantity_beside_that_less_the_returns(tmp_path, capsys, clock):
     assert "left out: 30 rows with a quantity of 0 or below in 'Quantity (- Refund)'" in capsys.readouterr().out and sum(map(len, splits(tmp_path / "d"))) == 270
 
 
-@pytest.mark.parametrize("name, less", [("Quantity (\u2212 Refund)", True), ("quantity (\u2013refund)", True), ("Quantity Refund", False), ("quantity_refund", False), ("quantity-refund", False)])
+@pytest.mark.parametrize("name, less", [("Quantity (\u2212 Refund)", True), ("quantity (\u2013refund)", True), ("Quantity Refund", False), ("quantity_refund", False), ("quantity-refund", False),
+                                        ("Qty (- Refund)", True), ("Quantity (- Refunds)", True), ("Quantity\uff08\uff0d Refund\uff09", True), ("Quantity (\u2014 Refund)", True), ("Quantity (\u2011Refund)", True),
+                                        ("Menge (- Rückerstattungen)", True), ("Quantité (- Remboursement)", True), ("Quantite\u0301 (- Remboursement)", True), ("Cantidad (- reembolso)", True),
+                                        ("Aantal (- terugbetaling)", True), ("Qty Refunds", False), ("Quantity (Refunded)", False), ("Cantidad (reembolsada)", False)])
 @pytest.mark.parametrize("beside", [["Quantity"], []], ids=["beside Quantity", "alone"])
 def test_the_number_of_pieces_that_went_back(tmp_path, clock, name, less, beside):
     """It is 0 in most rows, those of purchases, so it is no quantity. Only a minus in the brackets makes it the quantity less the returns."""

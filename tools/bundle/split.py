@@ -55,6 +55,7 @@ import shutil
 import statistics
 import sys
 import time
+import unicodedata
 from collections import Counter, defaultdict
 from zoneinfo import ZoneInfo
 
@@ -90,9 +91,11 @@ NAMES = {
     "time": ["time", "timestamp", "ts", "date", "datetime", "event_time", "created_at", "order_date", "invoice_date",
              "purchase_date"],
     # Which a file may lack: a row with a quantity below 0 is a cancellation or a return, and one of 0 a line that went back whole.
-    "quantity": ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units",
-                 "Quantity (- Refund)"],  # the last is that of WooCommerce's plugin Advanced Order Export
+    "quantity": ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units"],
 }
+# What WooCommerce's plugin Advanced Order Export calls the quantity with the returns taken off, in English and in the German, French, Spanish and Dutch of its
+# published translations, which have no Italian for it (D491).
+NET = ["Quantity (- Refund)", "Menge (- Rückerstattungen)", "Quantité (- Remboursement)", "Cantidad (- reembolso)", "Aantal (- terugbetaling)"]
 # What a cell says of an order that its customer did not keep, in shopify.py's words and those of other shops: refunded in part is not among them (D226).
 # Or that nobody has paid: pending alone is not among them, as a paid order's delivery is pending too (D452).
 UNDONE = {pre + word for pre in ("", "wc-", "order ", "fully ", "fully_")
@@ -110,8 +113,8 @@ LONG = 80  # characters of a name, enough to tell two products apart whose names
 # A quantity, and one with a minus before it, U+2212 too, or after it, as SAP writes it, or in brackets, as accountants do.
 NUMBER = r"[0-9.,]*[0-9][0-9.,]*"
 MINUS = re.compile(rf"[-\u2212]\s*{NUMBER}|{NUMBER}\s*[-\u2212]|\(\s*{NUMBER}\s*\)")
-# The sign by which 'Quantity (- Refund)', with the returns taken off, is told from 'Quantity Refund', the number of pieces that went back.
-LESS = re.compile(r"\(\s*[-\u2212\u2013]")
+# The sign by which a name of NET is told from 'Quantity Refund', the number of pieces that went back: a hyphen, a dash or a minus.
+LESS = re.compile(r"\(\s*[-\u2010-\u2015\u2212]")
 # What databases and data frames write for a missing value: no user, and no item.
 NO_ID = {"", "null", "nan", "none", "na", r"\n"}
 # A long number as a spreadsheet shows it, and saves it, in a column that is no text.
@@ -199,6 +202,12 @@ def taken_as(what, column, words):
             f"{', '.join(f'{word} ({n})' for word, n in words.most_common(3))}:")
 
 
+def net(name):
+    """Whether a column of this name is one of NET, also with qty for the quantity, in the plural or with full-width signs."""
+    name = unicodedata.normalize("NFKC", name)
+    return bool(LESS.search(name)) and re.sub("^qty", "quantity", plain(name)).removesuffix("s") in {plain(n).removesuffix("s") for n in NET}
+
+
 def find_columns(path, head, named):
     """The index in head of each column of named, a dict from a key of NAMES to the name given or None: that of the
     quantity only if head has one."""
@@ -210,8 +219,9 @@ def find_columns(path, head, named):
             found[what] = head.index(name)
             continue
         usual = {plain(n) for n in NAMES[what]}
-        at = [i for i, n in enumerate(head) if plain(n) in usual and i not in found.values() and (plain(n) != "quantityrefund" or LESS.search(n))]
-        at = [i for i in at if plain(head[i]) == "quantityrefund"] or at  # which has the returns taken off already, where another beside it has not
+        at = [i for i, n in enumerate(head) if plain(n) in usual and i not in found.values()]
+        if what == "quantity":  # the returns are taken off already, where another column beside it has them
+            at = [i for i, n in enumerate(head) if net(n) and i not in found.values()] or at
         if len(at) > 1:
             sys.exit(f"{path} line 1: {' and '.join(repr(head[i]) for i in at)} could {'both' if len(at) == 2 else 'all'} "
                      f"be the {what}; name one with --{what}-column, {what.upper()}_COLUMN of make split")

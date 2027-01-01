@@ -800,7 +800,7 @@ docker compose up -d
 
 ## From 0.7.0
 
-You need to do nothing: the lists, the files and the weekly round are the same. To make [a file for your e-mails](SHOPS.md#lists-in-your-e-mails) run [the three lines](#by-one-round) with 0.8.0 in place of 0.7.0.
+You need to do nothing: the lists, the files and the weekly round are the same. One kind of shop has its returns counted right from now on: one whose file has the quantity as `Qty (- Refund)`, or as the plugin Advanced Order Export calls it in German, French, Spanish or Dutch, as `Menge (- Rückerstattungen)`. If that stops its first round, the last lines say what to do. To make [a file for your e-mails](SHOPS.md#lists-in-your-e-mails) run [the three lines](#by-one-round) with 0.8.0 in place of 0.7.0.
 
 ## Going back to an older version
 
