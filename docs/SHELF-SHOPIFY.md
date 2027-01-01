@@ -48,6 +48,8 @@ For a newer Caddy run `docker compose pull caddy && docker compose up -d` now an
 
 **When it works,** there is a row of four products with the theme's own cards, prices and language. In a private window these are the best sellers of 14 days. A customer who is logged in gets products that are not in their latest orders. Of these a theme sees 20 to 50, and 50 lines of each. An order counts for its customer once it is paid, and in what everybody sees after the next round. One whose payment is only authorized counts in the round already, and for its customer once you have the money. The page of a product leaves that product out. There a visitor sees first what at least five customers bought with the product, then what sells best under its type or the one of its tags that the fewest products share, and then in the whole shop. So does a customer who bought only what [few others](#what-others-can-learn-of-a-customer) did, without what they have. The page of a collection shows products that have [its handle as a tag](SHOPS.md#the-page-of-a-category).
 
+**Run the [round](SHOPS.md#each-week) every week.** The shelf sends the gateway no orders. The theme names those of the customer who is logged in, and what others buy comes with your next export alone. After one missed round the export gets two weeks old. By then the shops that we counted found 14% to 42% less of what customers bought next than with every order known ([which shops, and by the day](RUNNING.md#if-your-shop-sends-no-purchases)). They lacked the customer's own last orders too, which your theme names, so you may lose a little less.
+
 **If you have put a cache of your own before the shop,** let it pass by customers who are logged in, or they get a visitor's shelf.
 
 ## When there is no shelf

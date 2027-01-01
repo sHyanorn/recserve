@@ -5459,3 +5459,115 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **The other ways in:** README.md and tools/bundle/README.md say to leave unpaid orders out of any export, and README.md and docs/SHOPS.md to send a purchase once it is paid, with the order's own time. The split's note of D226 names `pending payment`, `on hold` and `unpaid`, and WooCommerce's `wc-pending`, `on-hold` and `wc-on-hold`. It reads every column that has no other use, so `pending` alone is left out: a paid order's delivery is pending too, as in Shopify's `Fulfillment Status` (https://help.shopify.com/en/manual/fulfillment/managing-orders/exporting-orders). A paid order that a shop holds back can say `on hold`, and the note then names it for nothing. WooCommerce's orders with cash on delivery count as before, unless the shop exports `Completed` orders alone, as docs/SHOPS.md tells a shop that takes cash on delivery: WooCommerce makes such an order `Processing` at once (11.4.1, `includes/gateways/cod/class-wc-gateway-cod.php`)
 - **Not closed:** an order for a free product or with a coupon for the whole price, on either shop system, and one on Shopify that is `authorized` and is cancelled before the money is taken. The second reader found both. That Shopify writes a free order as `paid` is the reader's inference, and no page of Shopify's is known here that says it. docs/RUNNING.md names these orders and what an owner can see of them
 - Left out: an option that counts unpaid orders. A shop that set it would not see what its lists tell
+
+## D463 Where the 14 days begin at a shop that sends no purchases: the plan and its rule, written before any way was counted
+- Date: 2026-12-31
+- State: registered for 0.8.0. Nothing of the product is changed yet
+- **The question.** With `--stream 14 --recency` the gateway follows what sold in the 14 days before a request. A shop that sends no purchases, as every shop of README.md's `docker run`, has only the orders of its last export there. Its 14 days run dry: they hold 7 days of sales a week after the round, and after two weeks none. Can the 14 days begin where the export's last ones did, and what breaks if they do?
+- **Known before this was written.** A reader's figures of 2026-12-31 on Online Retail II, four products a customer, new ones, right of 100 shown: a bundle 14 days old gives 4.61, one of the day 10.80, the day's best sellers 5.18, and the list that the old bundle gave on the day of its export 8.01. After 21 days it is 3.83, 9.58, 4.13 and 6.63. Then `between.py lose`, which counts the gateway of 0.7.0 with and without the purchases since the export. It was running when this was written, and none of its sums had been read. No other way had been counted
+- **Shops,** each with bundles of README.md's options and one seed of ALS: Online Retail II before 15 days from 2010-07-09 on, 28 days apart, the electronics shop before 10 from 2020-04-11 on, 14 apart, the cosmetics shop before 4 from 2019-11-09 on, 7 apart, Ta-Feng before 4 from 2001-01-04 on, 7 apart. And from each of the first three 20 small ones, customers drawn until they have 2,000 orders, seeds 12 to 31. So there are seven kinds. All these weeks have been read before, by the runs of D145, D194, D239 and D420, so they choose and cannot confirm
+- **Asked:** 0, 1, 3, 5, 7, 10, 14, 21 and 28 days after the export, those who buy in the week from then on and had bought before, 1,000 drawn at random if they are more, and at a small shop up to 300 others of the shop that it was cut from. Ten products. Right is what they buy in that week: the new ones without `own`, and all with `"own":"auto"`
+- **By a replay** in Python that was held against bin/gateway on four of the shops: 3,272 lists of 3,272 the same item by item, with the scores at most 4e-15 apart
+- **The ways** (`rules_` in tools/bundle/between.py). Each reads every purchase known before the request, and differs in where the 14 days, and the last three of them that the ranker reads, begin:
+  - `window`: 14 days before the export's last order
+  - `window, age`: and an item is as many days old as it was then
+  - `window, age, weights`: and the customer's purchases weigh what they weighed then. The rest, as the year that a history goes back, stays the request's
+  - `best sellers alone`: the list is of those days, and what the ranker reads of each item is as today
+  - `list where empty`, the simplest rival: as today, but once no sale of the last 14 days is known the list is that of the export's last 14 days
+- **From when on a shop counts as one that sends** (`FROM` there), so that the 14 days are those before the request again: once five customers have bought since the export's last order (`five since`, the five of D421). Beside it the newest order known, the last order of the fifth customer from the end if it is a day old, and half as many lines a day as in the export's last 14 days
+- **The line.** The change against 0.7.0 in right products, as the mean over the ages named, with 95% intervals over 10,000 draws of the customers. The mean over the kinds counts each as one
+  1. Nothing sent: over the ages 1, 3, 5 and 7 no kind loses for certain, by neither measure, so no interval lies below 0
+  2. Nothing sent, 14 days: the mean over the seven kinds gains 10% or more by the new ones without `own`, and no kind loses for certain by either measure
+  3. Everything sent: from the moment on when the rule says that the shop sends, it reads what 0.7.0 reads, so the lists are the same to the letter. Before it, as in Online Retail II's closed days after 2010-12-23, no kind loses for certain over the ages 1 to 7
+  4. One test order an hour before the request: 1 and 2 still hold. This is asked 3, 7, 14 and 21 days after the export
+  5. A part of the orders sent, 5% or 20%: no kind loses for certain against 0.7.0 at 3, 7, 14 or 21 days as one mean
+- **Which way.** Of `window`, `window, age` and `window, age, weights` it is the first, unless another one's mean over the kinds, both measures and the ages 1, 3, 5, 7, 14 and 21 is better for certain. `list where empty` goes in instead if the way chosen is not better than it for certain by the new ones, neither over the ages 1 to 7 nor at 14 days. If `five since` breaks a point and another rule breaks none, that one is proposed. If each breaks one, nothing goes in and the figures say why
+- Said besides and judged by nothing: 21 and 28 days, the best sellers of the day and those at the export, which part of what is lost comes from where, and what half as many lines would do where a part is sent
+- What runs: `between.py` with SHA-256 1da8596652c5bd7569a85c2a74f507076ba0ff397c53dd73dbc470deadd0a3c9. Each shop is kept once it is counted, and none is counted twice
+- **Amended 2026-12-31, before any of the ways was counted.** Two things came in between: more figures of the reader, and that each shift has to be tried by itself
+  - **Known now too:** the reader's table of two shops, four products, new ones, right of 100 shown, asked in the week after 2011-10-28 and the three Fridays after it, and after 2020-10-24 and the three Saturdays after it. All of these days lie after the weeks named above
+
+    | shop | days since the export | an export of the day | the old one | the old one, asked with the time of its export | best sellers of the day |
+    |---|---:|---:|---:|---:|---:|
+    | Online Retail II | 7 | 11.373 | 9.881 | 9.288 | 5.627 |
+    | Online Retail II | 14 | 10.799 | 4.610 | 8.013 | 5.178 |
+    | Online Retail II | 21 | 9.578 | 3.831 | 6.631 | 4.126 |
+    | electronics | 7 | 0.744 | 0.602 | 0.658 | 0.518 |
+    | electronics | 14 | 0.677 | 0.445 | 0.521 | 0.476 |
+    | electronics | 21 | 0.639 | 0.397 | 0.495 | 0.478 |
+
+    So to move every time at once did worse after 7 days at Online Retail II and better at the other five. The replay gives each of these figures to the last digit (bench-results/between/match.txt), and no way was counted before it did
+  - **The ways** are now each of the three shifts by itself, `window`, `age` and `weights`, and each two and all three together. One with `window` can be taken, and the other three say what a shift is worth alone
+  - **What chooses and what judges.** The earlier half of each kind's bundles chooses among the four with `window`: Online Retail II's first 8, the electronics shop's first 5, the cosmetics shop's and Ta-Feng's first 2, and the small shops of the seeds 12 to 21. It does so by the ages 1, 3, 5, 7, 14 and 21, as above. The later half judges the way chosen and the rule by points 1 to 5, and against `list where empty`. All together is reported beside it. The weeks of two bundles 7 days apart overlap, so at the cosmetics shop and at Ta-Feng the halves share some weeks at other ages. No half is new evidence for this product, since other questions have read them all
+  - **The days between,** 2, 4, 6, 8, 9, 11, 12 and 13, are counted for the gateway of 0.7.0 and for `window`. From them comes the day to tell an owner: the first on which a gateway without purchases finds fewer new ones than the best sellers of the day, there and on each later day up to 14. It is told by shop with its interval, and judges nothing
+  - `between.py` now has SHA-256 1518e5064fe9722ab1ad40386fdbacc403023486077f0d3270b21592589df2b1. `lose` counts what it counted before
+- **Amended a second time 2026-12-31, still before any way was counted,** after the reader's figures by the day and a case that they tried
+  - **Known now too,** four products, new ones, right of 100 shown in the week from that day on, asked as of the day / as of the export / the four products that the most customers bought in the 14 days before
+
+    | days since the export | Online Retail II, exports of 2011-10-28, 11-04 and 11-11 | electronics, exports of 2020-10-24 and 10-31 |
+    |---:|---:|---:|
+    | 0 | 10.938 / 10.938 / 5.859 | 1.026 / 1.026 / 0.628 |
+    | 2 | 11.198 / 10.854 / 5.771 | 0.802 / 0.835 / 0.513 |
+    | 4 | 10.704 / 10.794 / 6.663 | 0.681 / 0.763 / 0.503 |
+    | 6 | 9.956 / 9.682 / 6.472 | 0.638 / 0.716 / 0.442 |
+    | 8 | 9.794 / 9.117 / 5.531 | 0.625 / 0.669 / 0.413 |
+    | 10 | 9.955 / 9.058 / 6.073 | 0.520 / 0.559 / 0.378 |
+    | 11 | 9.852 / 8.820 / 6.551 | 0.548 / 0.574 / 0.462 |
+    | 12 | 8.529 / 8.789 / 5.986 | 0.530 / 0.564 / 0.500 |
+    | 13 | 7.456 / 8.584 / 5.780 | 0.496 / 0.575 / 0.459 |
+    | 14 | 4.507 / 8.146 / 4.915 | 0.445 / 0.521 / 0.476 |
+
+    The replay gives each of these figures too (bench-results/between/match-days.txt). So the loss is large before the 14 days are empty. With one order after an export 14 days old Online Retail II has 4.61, with ten orders 4.51, and with the purchases of the last whole day 8.31
+  - **One more rule** for where the 14 days begin, `half full`: at the export's last order as long as the 14 days before the request hold fewer than half as many lines as the export's last 14 days, else before the request. It was thought of after these figures. A shop that sends has most of them from the export itself just after a round, so the rule moves little there
+  - **Point 4 is now three cases,** each asked 3, 7, 14 and 21 days after the export: one test order, the last ten orders that the shop had, and all of the last 24 hours. In each 1, by the ages 3 and 7, and 2 have to hold. `five since` is expected to fail the second and the third
+  - **Between two rules that break nothing** the one is taken that gains more with nothing sent, over the ages 1, 3, 5 and 7, as the mean over the kinds and both measures, if that is so for certain. If it is not, it is `half full`
+  - `between.py` now has SHA-256 5467034d0d103eebde2461464fa174c732b70ed81b514ebad38bc7f20bc381c4
+
+## D464 The 14 days go on ending at the request, also at a shop that sends no purchases
+- Date: 2026-12-31
+- State: settled by D463's line. Nothing of the product is changed by it
+- Decision: the gateway counts its 14 days back from the request, as in 0.7.0, and no rule moves them back to the export. Each of the five rules breaks D463's line, and then nothing goes in
+- **What such a shop loses,** new ones without `own`, right of 100 shown, ten products (bench-results/between/lose.md, with the other days and the intervals):
+
+  | shop | 7 days after the export: nothing sent | all sent | loss | 14 days after: nothing sent | all sent | loss | best sellers of that day |
+  |---|---:|---:|---:|---:|---:|---:|---:|
+  | Online Retail II | 7.36 | 7.86 | 6% | 5.17 | 6.98 | 26% | 4.59 |
+  | electronics | 0.44 | 0.68 | 36% | 0.38 | 0.65 | 42% | 0.51 |
+  | cosmetics | 2.67 | 3.34 | 20% | 2.28 | 3.29 | 31% | 2.71 |
+  | Ta-Feng | 1.24 | 1.59 | 22% | 1.06 | 1.67 | 36% | 1.73 |
+  | Online Retail II, 2,000 orders | 5.43 | 5.91 | 8% | 4.46 | 5.19 | 14% | 3.64 |
+  | electronics, 2,000 orders | 0.36 | 0.40 | 8% | 0.31 | 0.38 | 18% | 0.38 |
+  | cosmetics, 2,000 orders | 2.33 | 2.58 | 10% | 1.74 | 2.62 | 34% | 2.79 |
+
+- **Where it comes from.** By the new ones it is mostly the sales of the last days that the ranker reads of each item, and at Online Retail II and the electronics shop the list of best sellers too. With `"own":"auto"` most of the loss at the electronics shop, and half of it at the cosmetics shop, is the customer's own purchases that never came. No window brings these back
+- **From which day on the best sellers of the day find more** new ones, there and on each later day up to the 14th (bench-results/between/days.md): the electronics shop from the 5th, the cosmetics shop and Ta-Feng from the 3rd, the small electronics shops from the 6th. That is certain from the 7th day on, the 8th, the 3rd and the 7th, but for the 10th day at Ta-Feng. At the small cosmetics shops they find more on the day of the export already, with every purchase sent too. At Online Retail II they never do, and with `"own":"auto"` at none of the seven
+- **The way.** By the earlier half of the bundles `window` alone gains 7.5% over 0.7.0, and no other way is certainly better: with the item's age as well it gains 0.2% more (-0.1% to +0.5%), with the customer's weights 0.0%. So `window` was judged. The item's age alone gains 0.4%, the weights alone nothing (bench-results/between/rules.md)
+- **The line, by the later half** (the same file). The change against 0.7.0 as the mean over the seven kinds, new ones without `own` / all with `"own":"auto"`:
+
+  | | `five since` | `newest` | `fifth last` | `half` | `half full` |
+  |---|---:|---:|---:|---:|---:|
+  | nothing sent, 1 to 7 days | +5.0% / +2.9% | +5.0% / +2.9% | +5.0% / +2.9% | +5.0% / +2.9% | +0.5% / +0.2% |
+  | nothing sent, 14 days | +15.5% / +9.8% | +15.5% / +9.8% | +15.5% / +9.6% | +15.5% / +9.8% | +15.5% / +9.8% |
+  | one test order, 14 days | +14.6% / +9.3% | +0.6% / +0.1% | +14.5% / +9.2% | +14.6% / +9.3% | +14.6% / +9.3% |
+  | ten orders, 14 days | +0.5% / -0.1% | +1.0% / +0.6% | +0.7% / -0.1% | +13.4% / +8.5% | +13.4% / +8.5% |
+  | the last day sent, 14 days | +0.5% / +0.1% | -0.3% / -0.1% | +0.5% / +0.1% | +0.9% / +0.8% | +0.9% / +0.8% |
+  | 20% of the orders sent | +0.4% / +0.1% | +0.2% / +0.2% | +1.0% / +0.4% | +2.6% / +1.8% | +1.5% / +1.1% |
+  | points of the line that it breaks | 2, 4 | 2, 4 | 2, 4 | 2, 3, 4, 5 | 2, 4, 5 |
+
+  - **Point 2 falls at Ta-Feng for each of them:** 14 days after the export, with nothing sent, 26% fewer new ones (-38% to -13%), and by all four of its bundles 11.5% fewer (-21% to -1%). With `"own":"auto"` it gains 8%
+  - **Point 4:** one test order ends what `newest` gives, and ten orders what `five since` and `fifth last` do. `half` and `half full` stand up to ten orders, but where the last whole day was sent they lose 30% of the new ones at Ta-Feng, and 6.5% of all at the electronics shop with `"own":"auto"`
+  - **Point 5:** with a fifth of the orders sent `half` and `half full` lose 13% and 11% of the new ones at Ta-Feng
+- **Why at Ta-Feng.** Its exports of the later half are of 18 and 25 January 2001, and the lunar New Year was on the 24th. Of the 50 items that sold best before the export 10 and 8 were still among the 50 two weeks later, and at Online Retail II 22 to 38. An empty window does less harm there than one full of what sold before the holiday. It can come in the first week too: the export of 25 January loses 13% over the days 1 to 7, and Online Retail II's of 15 April 2011, nine days before Easter, 15% (bench-results/between/by-export.md). These were looked at after the result, so they explain and prove nothing
+- **What would bring more than any of the rules:** the purchases themselves, or a new export. At 14 days `window` finds 6.44 at Online Retail II and 2.85 at the cosmetics shop, and with all purchases it is 6.98 and 3.29
+- **By a replay** that gives 10,076 of 10,076 lists of bin/gateway item by item, at seven of the shops, the scores at most 4e-15 apart (bench-results/between/gateway.txt)
+- **What it does not say.** All these weeks had been read before, the halves of the cosmetics shop and Ta-Feng share weeks, and Ta-Feng has four exports, all within two months around one New Year. A line that asked only for the mean of the seven kinds with nothing sent would have let four of the five rules in at any age, and `half full` from 14 days on. It was not the line, and another one needs weeks that no question has read
+
+## D465 The pages say what a shop loses that sends no purchases
+- Date: 2026-12-31
+- Decision: docs/RUNNING.md has a section for a shop that sends no purchases: send them, or make a round with a new export each week and miss none, and what it costs otherwise. docs/SHOPS.md says in its weekly steps to miss no week, and docs/SHELF-SHOPIFY.md that its shelf sends no orders. The gateway stays as it is (D464)
+- Rationale: no page said it. `BundleDataOld` told of an old export after 14 days, when the last sale had left the 14 days, and most of the loss comes before that. 0.6.0 and 0.6.1 count their 14 days in the same way
+- **One missed round is enough to say so.** With a round each week the export gets 7 days old, and with one missed 14. At the cosmetics shop, Ta-Feng and the electronics shops the best sellers of the day find more well before that (bench-results/between/days.md)
+- **`"own":"auto"` is no remedy.** Its lists stay ahead of the best sellers for all 14 days, and they lose up to 57% of what they find with every purchase, more than the lists without `own` at the same shop. So the page gives both
+- **Which shelf sends purchases.** Shopify's asks `/v1/shelf`, which stores nothing, with the orders of the customer who is logged in. So best sellers and what the ranker reads of sales come with the export alone. How much less than the counted shops it loses has not been counted: there the customer's own purchases are 36% of the loss at the electronics shop two weeks after the export, 7% to 20% at the other three whole shops, and nothing at two of the three kinds of small ones (bench-results/between/lose.md). The plugin for WooCommerce sends each purchase, and its page stays as it is
+- **The alert.** Its rule keeps the 14 days, about twice the time between two exports. The page and the rule's comment give 8 for a shop that sends no purchases: between two rounds a week apart the newest order gets 7 days old and some hours. A shop without orders at weekends that makes its round early on a Monday has one of 9 and a half days then, so for it they give 10. The line was put into a copy of the rules as the page says it: the alert is silent at 8 days and fires an hour later, and with the 14 days left as they are it does not
+- **Tied to the records:** `TestDocsWithoutPurchases` takes the page's shares and days from bench-results/between/lose.md and days.md. It was seen to fail with a wrong share and a wrong day in docs/RUNNING.md, a wrong share in docs/SHELF-SHOPIFY.md, and one changed row of each record
