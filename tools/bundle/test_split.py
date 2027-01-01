@@ -966,9 +966,21 @@ def test_a_quantity_beside_that_less_the_returns(tmp_path, capsys, clock):
     assert "left out: 30 rows with a quantity of 0 or below in 'Quantity (- Refund)'" in capsys.readouterr().out and sum(map(len, splits(tmp_path / "d"))) == 270
 
 
+@pytest.mark.parametrize("name, less", [("Quantity (\u2212 Refund)", True), ("quantity (\u2013refund)", True), ("Quantity Refund", False), ("quantity_refund", False), ("quantity-refund", False)])
+@pytest.mark.parametrize("beside", [["Quantity"], []], ids=["beside Quantity", "alone"])
+def test_the_number_of_pieces_that_went_back(tmp_path, clock, name, less, beside):
+    """It is 0 in most rows, those of purchases, so it is no quantity. Only a minus in the brackets makes it the quantity less the returns."""
+    export(tmp_path / "e.csv")
+    head, *rows = csv.reader(open(tmp_path / "e.csv", newline=""))
+    with open(tmp_path / "s.csv", "w", newline="") as f:
+        csv.writer(f).writerows([[*head, *beside, name], *([*r, *[1] * len(beside), int((k % 10 == 0) != less)] for k, r in enumerate(rows))])
+    split.main([str(tmp_path / "s.csv"), str(tmp_path / "d")])
+    assert sum(map(len, splits(tmp_path / "d"))) == (270 if less else 300)
+
+
 def test_returns_that_the_last_export_counted(tmp_path, clock):
     """Once the column of the quantity is named, the returns are rows gone. The split stops, but says that they are here as returns, and not that orders are missing. --last '' takes it.
-    Where orders are missing too it says both."""
+    Where orders are missing too it says both, also if they are fewer."""
     export(tmp_path / "e.csv", n=600)
     head, *rows = csv.reader(open(tmp_path / "e.csv", newline=""))
 
@@ -982,10 +994,12 @@ def test_returns_that_the_last_export_counted(tmp_path, clock):
     with pytest.raises(SystemExit) as stopped:
         run("next", rows, *named, str(tmp_path / "last"))
     assert "83.3%, are in this one, and want 90% or more: 100 rows of the last export are gone: " in str(stopped.value) and "lacks orders" not in str(stopped.value)
-    assert ". 100 of the rows gone are in this one with a quantity of 0 or below, so they are purchases no more. If you have just named the column of the quantity or moved to this release, " \
-           "that is right: add --last '' to this one run. If not, look at the quantities in the export. " in str(stopped.value)
-    with pytest.raises(SystemExit, match="this one lacks orders, as customer 'u[0-9]+', .* 80 of the rows gone are in this one with a quantity of 0 or below"):
-        run("next", [r for k, r in enumerate(rows) if not 200 <= k < 320], *named, str(tmp_path / "last"))
+    assert ". 100 of the rows gone are in this one with a quantity of 0 or below, so they are purchases no more. For these that is right if you have just named the column of the quantity or " \
+           "moved to this release. If not, look at the quantities in the export. If all of this is right, add --last '' to this one run" in str(stopped.value)
+    for lost, here, more in ((120, 80, 120), (60, 90, 60)):
+        with pytest.raises(SystemExit, match=f"{here} of the rows gone are in this one with a quantity of 0 or below, .* {more} more are not in this one at all, as customer 'u[0-9]+', item 'i[0-9]+', .*: "
+                                             "orders are missing, unless they were cancelled since. If all of this is right, add"):
+            run("next", [r for k, r in enumerate(rows) if not 200 <= k < 200 + lost], *named, str(tmp_path / "last"))
     run("next", rows, *named, "")
     assert sum(map(len, splits(tmp_path / "next"))) == 500
 

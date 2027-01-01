@@ -110,6 +110,8 @@ LONG = 80  # characters of a name, enough to tell two products apart whose names
 # A quantity, and one with a minus before it, U+2212 too, or after it, as SAP writes it, or in brackets, as accountants do.
 NUMBER = r"[0-9.,]*[0-9][0-9.,]*"
 MINUS = re.compile(rf"[-\u2212]\s*{NUMBER}|{NUMBER}\s*[-\u2212]|\(\s*{NUMBER}\s*\)")
+# The sign by which 'Quantity (- Refund)', with the returns taken off, is told from 'Quantity Refund', the number of pieces that went back.
+LESS = re.compile(r"\(\s*[-\u2212\u2013]")
 # What databases and data frames write for a missing value: no user, and no item.
 NO_ID = {"", "null", "nan", "none", "na", r"\n"}
 # A long number as a spreadsheet shows it, and saves it, in a column that is no text.
@@ -208,7 +210,7 @@ def find_columns(path, head, named):
             found[what] = head.index(name)
             continue
         usual = {plain(n) for n in NAMES[what]}
-        at = [i for i, n in enumerate(head) if plain(n) in usual and i not in found.values()]
+        at = [i for i, n in enumerate(head) if plain(n) in usual and i not in found.values() and (plain(n) != "quantityrefund" or LESS.search(n))]
         at = [i for i in at if plain(head[i]) == "quantityrefund"] or at  # which has the returns taken off already, where another beside it has not
         if len(at) > 1:
             sys.exit(f"{path} line 1: {' and '.join(repr(head[i]) for i in at)} could {'both' if len(at) == 2 else 'all'} "
@@ -630,7 +632,7 @@ def rows_since(path, d, category, since, now, for_sale):
         print(f"left out: {odd} purchases without a customer or an item, or with a time over 30 days before the last export's end or over an hour from now")
 
 
-def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None, returns=()):
+def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None, returns=frozenset()):
     """Ends the split if it has no list for sale and the last export had one, or may have had, since a file of it is gone (D431).
     Prints how many rows of the three files in d, from the time since on, are among this export's rows (time, user, item), those kept
     and those of items not for sale, which are gone and which new. Under LEAST it ends the split, and says which of the three is written
@@ -751,12 +753,13 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None,
     elif both:
         why = f"this one writes {('the time', 'the customer', 'the item')[k]} another way. {both}. Loaded, each such order would count twice or its customer be a stranger"
     else:
-        rest = [row for row in lost if row not in returns]
-        why = (f"this one lacks orders, as {told(rest[-1])}. " if 2 * len(rest) > len(lost) else "") + gone
-    if n := sum(row in returns for row in lost):
-        look += (f"{n} of the rows gone are in this one with a quantity of 0 or below, so they are purchases no more. If you have just named the column of the quantity "
-                 "or moved to this release, that is right: add --last '' to this one run. If not, look at the quantities in the export. ")
-    sys.exit(f"{found}{want}{why}. {look}{'Or if' if n else 'If'} you left orders out or changed them on purpose, add --last '' to this one run ({d})")
+        why = gone if returns.intersection(lost) else f"this one lacks orders, as {told(lost[-1])}. {gone}"
+    if n := len(returns.intersection(lost)):
+        look += (f"{n} of the rows gone are in this one with a quantity of 0 or below, so they are purchases no more. For these that is right if you have just named the "
+                 "column of the quantity or moved to this release. If not, look at the quantities in the export. ")
+        if (rest := [row for row in lost if row not in returns]) and not both:
+            look += f"{len(rest)} more are not in this one at all, as {told(rest[-1])}: orders are missing, unless they were cancelled since. "
+    sys.exit(f"{found}{want}{why}. {look}{'If all of this is right' if n else 'If you left orders out or changed them on purpose'}, add --last '' to this one run ({d})")
 
 
 def main(argv):
