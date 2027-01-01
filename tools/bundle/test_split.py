@@ -59,7 +59,7 @@ left out: 9 rows of 3 items that for-sale.csv does not list
 left out: 5 rows that repeat another row's user, item and time
 kept: 602 rows of 41 users and 30 items, {iso(train[0][2])} to {iso(test[-1][2])} UTC
 note: 1 of the 31 items that for-sale.csv lists have no row here, so they cannot be recommended: they are new, or never sold, or the two files write their IDs differently
-0 of the 41 customers of the last 365 days bought no product that 7 customers bought, so their lists are the best sellers
+0 of the 41 customers of the last 365 days bought no product that 7 customers bought, so their lists without own are the best sellers
 bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, and 1.04 times at an electronics shop with 19%
 
 data/shop/Shop.train.csv.gz: 482 rows, the oldest 80.1%, to {iso(train[-1][2])}
@@ -421,7 +421,7 @@ def test_refuses_too_few_returning_customers(tmp_path, clock):
     with pytest.raises(SystemExit, match=r"e\.csv: 19 users of the newest 10% have events in the oldest 80% within the 365 days up to "
                                          r"\S+ \S+; the build needs 20\. The export has too few orders: these are 400 from 2025-\S+ on, and with customers who "
                                          r"come back as often it takes about 600\. If there are older ones, export the last two or three years\. If not, show the best sellers until then, and to "
-                                         r"a customer who comes back what they bought most often\. 0 of the 19 customers of the last 365 days bought no product that 7 customers bought, so their lists are the best sellers$"):
+                                         r"a customer who comes back what they bought most often\. 0 of the 19 customers of the last 365 days bought no product that 7 customers bought, so their lists without own are the best sellers$"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert not (tmp_path / "d").exists()
 
@@ -430,11 +430,11 @@ def test_refuses_too_few_returning_customers(tmp_path, clock):
 def test_customers_whose_lists_are_best_sellers_alone(others, apart, alone, of):
     """Seven customers stand behind item a, each by another item too, so a gateway reads it for them and for x, who has it alone, and nothing of z. With fewer
     it reads nothing of anybody, and the note says what to do (D420)."""
-    assert split.CROWD == int(re.search(r"\n\tCrowd +=\s(\d+) ", (ROOT / "internal/recommend/recommend.go").read_text())[1]) == 7
+    assert split.BUYERS == int(re.search(r"\n\tCrowd +=\s(\d+) ", (ROOT / "internal/recommend/recommend.go").read_text())[1]) == 7
     rows = [(day(10) - (apart if n == 0 else 1) * split.DAY, f"c{n}", f"o{n}") for n in range(others)] + [(day(10), f"c{n}", "a") for n in range(others)]
     said = split.best_sellers_alone(sorted([*rows, (day(9), "x", "a"), (day(8), "z", "z")]))
     assert f"{alone} of the {of} customers of the last 365 days bought no product that 7 customers bought" in said
-    assert said.startswith("note: ") == said.endswith("a shelf of best sellers does as well") == (alone == of)
+    assert said.startswith("note: ") == ("That is most of them: for new products a shelf of best sellers does as well" in said) == (alone == of)
 
 
 def test_refuses_an_export_of_too_many_years(tmp_path, clock):
@@ -766,14 +766,27 @@ def test_two_columns_of_quantities(tmp_path, capsys, clock):
 def test_bought_again(tmp_path, capsys, clock, again, says):
     """The share counts an item at an earlier time only, and the shops' record says from where on own is worth trying."""
     # Of the 30 newest of 300 rows 3, or 1, repeat an item of their customer, and 2 one of another customer.
-    rows = [(f"u{k % 25}", f"i{k}", NOW - (400 - k) * HOUR) for k in range(270)]
+    rows = [(f"u{k % 25}", f"i{(k % 25 + k // 25) % 25}", NOW - (400 - k) * HOUR) for k in range(270)]
     rows += [("u1", again[0], NOW - 50 * HOUR), ("u2", again[1], NOW - 49 * HOUR), ("u1", again[2], NOW - 48 * HOUR)]
-    rows += [("u3", "j", NOW - 47 * HOUR), ("u4", "j", NOW - 46 * HOUR)] + [(f"u{k % 25}", f"n{k}", NOW - (40 - k) * HOUR) for k in range(25)]
+    rows += [("u3", "j", NOW - 47 * HOUR), ("u4", "j", NOW - 46 * HOUR)] + [(f"u{k % 25}", "n", NOW - (40 - k) * HOUR) for k in range(25)]
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *rows])
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert len(splits(tmp_path / "d")[2]) == 30
     assert "bought again: " + says in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("read, says", [
+    (69, 'only 9.0% of all rows are of items that 7 users bought, so to show such items send as many own as the shelf has places, as "k":10,"own":10 in a request\n'),
+    (70, '"own":"auto" in a request gives places to such items, and is worth trying')])
+def test_own_by_the_share_of_items_that_are_read(tmp_path, capsys, clock, read, says):
+    """Of 700 rows 70 are of ten items with 7 users each, and the rest of items with 7 rows of 6 users. With one row fewer the tenth item has 6 users
+    too, and under a tenth of the rows the split names a number in place of "auto" (D423)."""
+    rows = [(f"u{k % 25}", f"p{k // 7}") for k in range(read)] + [(f"u{(3 * (k // 7) + k % 7 % 6) % 25}", f"x{k // 7}") for k in range(700 - read)]
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *((*row, NOW - (800 - k) * HOUR) for k, row in enumerate(rows))])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert "an item that their customer had bought before; " + says in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("again, soon", [

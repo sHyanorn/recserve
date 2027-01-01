@@ -353,7 +353,7 @@ def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
                                   "no row is new: is this the last export again?",
                                   "left out: 12 purchases came after the last order of the last export and before its file was made, so they count as cancelled",
                                   "left out: 6 purchases without a customer or an item, or with a time over 30 days before the last export's end",
-                                  "note: 90 of the 100 customers of the last 365 days bought no product that 7 customers bought, so their lists are the best sellers. That is most of them",
+                                  "note: 90 of the 100 customers of the last 365 days bought no product that 7 customers bought, so their lists without own are the best sellers. That is most of them",
                                   "note: 3 users are here under two IDs or more that differ in capital letters alone", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)",
                                   "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70",
                                   "606 rows of the last export are gone: 6 of 2026-06-17, 6 of 2026-08-22, 5 of 2025-10-09, 589 of other days",
@@ -365,7 +365,7 @@ def test_other_notes_of_the_split_are_named_again_at_the_end(tmp_path, note):
 
 def test_a_count_that_asks_for_nothing_stays_out_of_the_last_lines(tmp_path):
     """The split counts the customers with best sellers alone each week. The mail has the line only if they are most of them."""
-    note = "9 of the 100 customers of the last 365 days bought no product that 7 customers bought, so their lists are the best sellers"
+    note = "9 of the 100 customers of the last 365 days bought no product that 7 customers bought, so their lists without own are the best sellers"
     r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
     assert r.returncode == 0 and r.stdout.count(note) == 1, r.stderr
 

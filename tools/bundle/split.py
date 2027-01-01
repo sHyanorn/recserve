@@ -55,7 +55,7 @@ import shutil
 import statistics
 import sys
 import time
-from collections import Counter
+from collections import Counter, defaultdict
 from zoneinfo import ZoneInfo
 
 COLUMNS = ["user_id", "parent_asin", "rating", "timestamp"]  # build.py's
@@ -64,9 +64,10 @@ GUESTS = 0.05  # the share of the rows above which one user may stand for every 
 # The least share of the newest file's rows that repeat an item of their customer among the shops where "auto" had 1.10 times the right items of five
 # places or more, down to a whole percent (D188, bench-results/again/repeats.md). One without that gain has 18.9%, so the share says little.
 REPEATS = 0.05
+BUYERS = 7  # recommend.Crowd: the users who must have bought an item, and another one, before /v1/recommend reads it of a history (D420)
+READ = 0.1  # the share of the rows that are of such items below which "auto" finds less than a number (D423)
 SOON = 20  # rows that repeat an item of their customer within an hour, from which on, if they are a tenth of all that repeat one, the split says so (D213)
 RETENTION_DAYS, STREAM_DAYS = 365, 14  # of the commands printed
-CROWD = 7  # recommend.Crowd: the customers who must have bought an item, and another one, for a gateway to read it in a history (D420)
 LEAST = 0.9  # the share of the last export's rows that must be here again, that of a swap's warning (D155)
 CUSTOMERS = 20  # of a day in the last export, or of days together, from which on the loss of half of them ends the split (D174)
 # The share of what sold in the last 30 days from which on a list for sale is taken for a part of one, here and in shopify.py: a whole one lacked 0% and
@@ -295,6 +296,15 @@ def bought_again(rows, newest):
     return sum(first[user, item] < ts for ts, user, item in newest) / len(newest)
 
 
+def read_share(rows):
+    """The share of rows, (time, user, item), that are of items which BUYERS users bought."""
+    buyers = defaultdict(set)
+    for _, user, item in rows:
+        if len(buyers[item]) < BUYERS:  # so that it takes memory by the items and not by the rows
+            buyers[item].add(user)
+    return sum(len(buyers[item]) == BUYERS for _, _, item in rows) / len(rows)
+
+
 def lines_of_one_order(rows):
     """How many of rows, (time, user, item) by time, hold an item that their user had bought before, and how many of these within an hour of it."""
     last, again, soon = {}, 0, 0
@@ -307,7 +317,7 @@ def lines_of_one_order(rows):
 
 
 def best_sellers_alone(rows):
-    """What to say of the customers of whose purchases a gateway reads nothing, since none of these products has CROWD customers behind it, counted as the gateway does:
+    """What to say of the customers of whose purchases a gateway reads nothing, since none of these products has BUYERS customers behind it, counted as the gateway does:
     who bought it within five lines of another one, the later of the two in the last year and the earlier at most a year before (D420). rows are (time, user, item) in order."""
     year, lines, behind = RETENTION_DAYS * DAY, {}, {}
     for ts, user, item in rows:
@@ -318,9 +328,9 @@ def best_sellers_alone(rows):
                 behind.setdefault(other, set()).add(user)
         before.append((ts, item))
     had = [items for user in lines if (items := {item for ts, item in lines[user] if ts > rows[-1][0] - year})]
-    alone = sum(all(len(behind.get(item, ())) < CROWD for item in items) for items in had)
-    said = f"{alone} of the {len(had)} customers of the last {RETENTION_DAYS} days bought no product that {CROWD} customers bought, so their lists are the best sellers"
-    return f"note: {said}. That is most of them: until more buy the same products, a shelf of best sellers does as well" if 2 * alone > len(had) else said
+    alone = sum(all(len(behind.get(item, ())) < BUYERS for item in items) for items in had)
+    said = f"{alone} of the {len(had)} customers of the last {RETENTION_DAYS} days bought no product that {BUYERS} customers bought, so their lists without own are the best sellers"
+    return f"note: {said}. That is most of them: for new products a shelf of best sellers does as well, until more buy the same ones" if 2 * alone > len(had) else said
 
 
 def customers_elsewhere(path, head, at, others):
@@ -1009,10 +1019,12 @@ def main(argv):
     if for_sale is not None and (unsold := for_sale - sold - {""}):
         print(f"note: {len(unsold)} of the {len(for_sale - {''})} items that {a.for_sale} lists have no row here, so they cannot be "
               "recommended: they are new, or never sold, or the two files write their IDs differently")
-    again = bought_again(rows, files[2])
+    again, read = bought_again(rows, files[2]), read_share(rows)
     print(best_sellers_alone(rows))
     print(f"bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "
-          + ('"own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times '
+          + (f'only {read:.1%} of all rows are of items that {BUYERS} users bought, so to show such items send as many own as the shelf has places, as "k":10,"own":10 in a request'
+             if read < READ else
+             '"own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times '
              "as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, "
              "and 1.04 times at an electronics shop with 19%" if again >= REPEATS else
              '"own":"auto" in a request gives places to such items, and was measured only at shops with 5.5% or more'))

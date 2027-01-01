@@ -25,7 +25,7 @@ Do not save the files in a spreadsheet: it rounds long SKUs, and such a file is 
 
 ```bash
 chmod 755 . && chmod 600 orders_export.csv products_export.csv    # others may read what follows, and not the addresses
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 shopify orders_export.csv products_export.csv day1
 ```
 
 It says what it left out, and shows the ten products that most customers bought. For a made-up shop:
@@ -58,8 +58,8 @@ not for sale: 5 rows of 1 names that no product of products_export.csv has, or s
 
 ```bash
 rm day1/orders.csv day1/for-sale.csv
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv day1 --without parcel-protection
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day1/orders.csv day1 --for-sale day1/for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 shopify orders_export.csv products_export.csv day1 --without parcel-protection
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 split day1/orders.csv day1 --for-sale day1/for-sale.csv
 ```
 
 - **What counts as a purchase:** an order whose money is paid or held, also if only in part. Orders that were refunded in full, voided, expired or cancelled do not count, nor do test orders, orders without an e-mail address and lines with a quantity of 0. The export does not say which line of a partly refunded order went back, so all its lines count.
@@ -94,7 +94,7 @@ The first line of the file has the three names, and each other line an ID of 64 
 
 ```bash
 chmod 755 .
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split orders.csv day1 --for-sale wc-product-export.csv --timezone Europe/Berlin
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 split orders.csv day1 --for-sale wc-product-export.csv --timezone Europe/Berlin
 ```
 
 - **The item is the product,** all its variations in one, by the number that your page has as `$product->get_id()`.
@@ -109,7 +109,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split ord
 
 Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, whoever orders them. Your other products can still tell [what a list tells](RUNNING.md#what-a-list-tells-of-another-customer).
 
-**The shelf of a category tells which of its products have sold.** Everybody can see it. It holds only products that somebody bought, those of the most customers first, as `Sort by popularity` in WooCommerce and `Best selling` in Shopify put them. Where few products of a category ever sold, that can be what one customer bought. In small shops cut from the orders of a cosmetics shop 0.47 of the first ten products of a category in which one has a single buyer were there because of this buyer ([record](../bench-results/visits/fills.md)), and at worst all ten (`bench-results/recommend-people/reader/`). The page of a product ends with the same list. If nobody should see it, leave these products out of the list for sale, or put no shelf on that category's page and its products' pages.
+**The shelf of a category tells which of its products have sold.** Everybody can see it. It holds only products that somebody bought, those of the most customers first, as `Sort by popularity` in WooCommerce and `Best selling` in Shopify put them. Where few products of a category ever sold, that can be what one customer bought. In small shops cut from the orders of a cosmetics shop 0.47 of the first ten products of a category in which one has a single buyer were there because of this buyer ([record](../bench-results/visits/fills.md)), and at worst all ten ([record](../bench-results/recommend-people/reader/README.md#the-best-sellers-of-a-category)). The page of a product ends with the same list. If nobody should see it, leave these products out of the list for sale, or put no shelf on that category's page and its products' pages.
 
 - **On Shopify** write their handles behind `--without`, as `--without parcel-protection massage-oil`, in the command above and in [`week.sh`](#each-week).
 - **On WooCommerce** run this line before the split, above and in `week.sh`, and put your products' numbers in place of 108 and 112:
@@ -131,7 +131,7 @@ Leave them out of the list for sale, the first time and each week. Then the shel
 ## Build, serve and ask
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 ```
 
 The last line that it prints is the bundle's `<version>`.
@@ -153,7 +153,7 @@ services:
 Write into `.env` what it serves, and start it:
 
 ```bash
-echo "TAG=0.6.0" > .env
+echo "TAG=0.6.1" > .env
 echo "BUNDLE=day1/bundle/<version>" >> .env
 echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env
 docker compose up -d
@@ -166,9 +166,9 @@ printf %s 'jane2001@example.com' | tr -d ' ' | tr A-Z a-z | sha256sum | cut -c1-
 curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto"}'
 ```
 
-The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the list is of best sellers. Either the gateway does not know the customer, since the ID is another one or they bought nothing in the last year. Or [too few others](RUNNING.md#what-a-list-tells-of-another-customer) bought what they did, and then `own` still shows their purchases.
+The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If the split names a number for `own`, send that on your pages in place of `"auto"` ([why](RUNNING.md#items-to-buy-again)). If it has `"coverage":null`, the list is of best sellers. Either the gateway does not know the customer, since the ID is another one or they bought nothing in the last year. Or [too few others](RUNNING.md#what-a-list-tells-of-another-customer) bought what they did, and then `own` still shows their purchases.
 
-If the build says that fewer than 50 customers of your newest orders bought an item again, your shop is small, and this list with both kinds of products is [no better than a simple one](RUNNING.md#items-to-buy-again). The shelf for Shopify and WooCommerce shows products that are new to the customer, and nothing of what they buy again. Put up that one.
+The shelf for Shopify and WooCommerce shows products that are new to the customer, and nothing of what they buy again. So it sends no `own` and needs no change.
 
 What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase once it is paid, with the order's own time, to the second, in WooCommerce `$order->get_date_created()->getTimestamp() * 1000`: with 11:08:00 for 11:08:36 the next export counts it twice.
 
@@ -201,7 +201,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 Take [`weekly.sh`](../README.md#the-next-export) once, into the same directory:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/weekly.sh
 ```
 
 For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
@@ -210,7 +210,7 @@ For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
 set -e
 cd /srv/shop
 in=in-$(date +%Y%m%d-%H%M%S)
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv "$in" --without parcel-protection
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 shopify orders_export.csv products_export.csv "$in" --without parcel-protection
 bash weekly.sh "$in/orders.csv" --for-sale "$in/for-sale.csv"
 ```
 
@@ -232,7 +232,7 @@ Each week export both files again, put them in the place of the old ones, and ru
 - **If orders are gone on purpose,** or many customers sent theirs back after a sale, add `--last ''` at the end of the line with `weekly.sh` for one run. If they are more than a tenth, that run ends with the old bundle and gives the commands that take the new one.
 - **If the list is right all the same,** as in a shop whose items sell out in days or that has deleted products, add `--whole-list` at the end of that line, and for Shopify to the line before it too.
 - **Install the updates of the machine's system** just before a round, and restart it: the gateway starts again by itself, but with the `compose.yaml` of this page it forgets the purchases that you sent since the last export. For a new version of recserve take [its commands](RUNNING.md#from-061-to-070), which do the round too.
-- **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not those that `.env`, `.env.before` and, after a [move from 0.5.0](RUNNING.md#from-050-to-070), `.env.0.5.0` name.
+- **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not those that `.env`, `.env.before` and, after a [move from 0.5.0](RUNNING.md#from-050), `.env.0.5.0` name.
 
 ## Three weeks of four without an export
 
@@ -242,7 +242,7 @@ It needs a `compose.yaml` with Kafka and Valkey, which keep the purchases. This 
 
 ```bash
 docker compose down
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml
 echo "COMPOSE_PROFILES=app" >> .env
 docker compose up -d
 ```
