@@ -21,6 +21,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/testutil"
 
 	"github.com/sHyanorn/recserve/internal/bundle"
+	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/history"
 	"github.com/sHyanorn/recserve/internal/recommend"
 	"github.com/sHyanorn/recserve/internal/vec"
@@ -167,6 +168,25 @@ func TestShelfAnswersAsFromTheStore(t *testing.T) {
 		var got ShelfResponse
 		if code, out := shelfPost(t, shelf, body); code != http.StatusOK || json.Unmarshal([]byte(out), &got) != nil || !slices.Equal(got.Items, want.Items) {
 			t.Fatalf("%s: %d %s, want %v", truncate(body), code, out, want.Items)
+		}
+	}
+}
+
+// The visitors of a shelf have one name, so an experiment would put them all
+// into one arm. They are in none, and its arms do not count them (D483).
+func TestShelfTakesNoPartInAnExperiment(t *testing.T) {
+	s, _ := testServer(t)
+	e, err := experiment.Parse("ranker-v1", "control=retrieval:50,treatment=retrieval:50")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Experiment = e
+	if code, out := shelfPost(t, s.ShelfHandler(), `{}`); code != http.StatusOK {
+		t.Fatalf("%d %s", code, out)
+	}
+	for arm, want := range map[string]float64{"default": 1, "control": 0, "treatment": 0} {
+		if n := testutil.ToFloat64(s.armRequests.WithLabelValues(arm, recommend.RankedByRetrieval)); n != want {
+			t.Errorf("arm %s counts %v requests, want %v", arm, n, want)
 		}
 	}
 }

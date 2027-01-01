@@ -5673,3 +5673,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Problem, found by reading: a customer who had bought each item that could be shown, as in a small category or with the others out of stock, got at most `k`/2 of them, by how often they were bought, and the other places stayed empty. The ranker is not asked without a candidate, and the gateway took that for a ranker that had failed. `degraded` was empty. Of a category of 4 items, all bought, `k` 4 gave 2 with `"auto"` and 4 with `"own":4`
 - Decision: if the ranker would have been asked and there is no candidate, own items take the places by their scores of D191, up to the bound of the arm. All other answers stay as they are
 - Tests: `TestOwnAutoIsAPlainSort` skipped this case and now holds it to the plain sort too, and fails with the code of before. `TestOwnAutoWithoutAScale` asked for a customer who had bought everything, so its failing ranker was never asked. The customer now has candidates, and the test fails if the ranker is not asked
+
+## D483 The shelf takes no part in an experiment
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D049 and D405
+- Problem, found by a reader: with `-experiment` and `-shelf-addr` together every request to `/v1/shelf` was assigned by one fixed user ID, since it names nobody. So all visitors of the shelf were in one arm. In an arm of mode `retrieval` the whole shelf went without the ranker, nothing said so, and `recserve_arm_requests_total` counted them with that arm's users
+- Decision: a shelf's request is in the arm `default` of a gateway without an experiment, which ranks and bounds no own items. The counter has it under that name. The exposure log leaves a shelf out already
+- Limits: an arm that somebody calls `default` shares the name in the counter. docs/RUNNING.md says to give none that name
+- Alternatives: an arm by the purchases in the request (they change with each order, and a visitor without any has none)
+- Tests: `TestShelfTakesNoPartInAnExperiment`
