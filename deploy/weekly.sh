@@ -246,6 +246,7 @@ else
   echo "The gateway serves $new, and .env names it. A restart must name it and its files too: until then it goes back to those that the command of the gateway names."
 fi
 echo "To go back: $back"
+echo "If the export was wrong, a gateway with Valkey keeps its orders after that too: docs/RUNNING.md, When the last export was wrong"
 now=$(held "$new") last=$(held "$old")
 [ -z "$now" ] || now=" Of what customers bought next, the first ten places hold $now; last week's round said ${last:-nothing}."
 echo "The newest order in $csv is of $(day "$ends").$now"

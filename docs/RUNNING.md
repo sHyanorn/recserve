@@ -159,6 +159,7 @@ If somebody sorts one column of an export by itself, each order gets another cus
 
 - **This export is right:** run the round again with `--last ''` at the end of its line. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after it, and replay what Kafka holds: the orders of the wrong file stay in the histories until the retention ends them. A gateway without Valkey is rid of them after a restart on the new files.
 - **The last one was right:** export again, since this one is wrong. The gateway goes on with the bundle it has.
+- **You have gone back** with the line `To go back:` of a round with a wrong export: with `deploy/compose.yaml`, [begin empty](#begin-empty) then too, or customers keep being shown, as their own, products that others bought.
 
 A shop with fewer than about 8 orders a day gets no such stop ([table](../bench-results/weekly/report.md#the-round-after-an-export-with-its-customers-sorted)).
 
