@@ -157,15 +157,20 @@ def gateway(work, version, files, ports=PORTS, flags=(), binary=HERE / "../../bi
         process.wait()
 
 
-def ask(c, version, path, **body):
-    """The items the gateway answers, which must be in full and from the
+def answer(c, version, path, **body):
+    """What the gateway answers, which must be in full and from the
     bundle."""
     c.request("POST", path, json.dumps(body))
     r = c.getresponse()
     a = json.loads(r.read())
     if r.status != 200 or a["degraded"] or a["model_version"] != version:
         sys.exit(f"{path} {body}: {r.status} {a}")
-    return a["items"]
+    return a
+
+
+def ask(c, version, path, **body):
+    """The items of answer."""
+    return answer(c, version, path, **body)["items"]
 
 
 def preloads(work):
