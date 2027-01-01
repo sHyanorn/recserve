@@ -1,0 +1,19 @@
+Answer times of /v1/recommend, measured once on 2026-12-31 on an idle machine with 4 vCPU, the gateways without time budgets.
+Old is 0.6.0 at 090592d, new this version at e79d1fe, each on a bundle of its own builder, of the customers of X5's remainder 5 before the last 28 days of the file,
+with 29,317 items and a stream window of 14 days. The same 2,000 customers, drawn with the seed 101, were asked without `own`, k 10, one after another over one connection to each.
+Both gateways ran at once and took turns. Round -1 is a warm-up and not counted. The columns are the round, the version, and the median and the 99th percentile in ms.
+
+-1 new 2.31 3.17
+-1 old 2.21 2.98
+0 old 2.07 2.63
+0 new 2.16 2.81
+1 new 2.17 2.86
+1 old 2.07 2.59
+2 old 2.04 2.55
+2 new 2.19 2.93
+3 new 2.25 3.08
+3 old 2.18 3.08
+4 old 2.27 3.16
+4 new 2.56 3.48
+old all five 2.11 2.93
+new all five 2.24 3.2

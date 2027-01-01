@@ -121,23 +121,32 @@ func TestReadmeImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A file for a shop comes from the tag of the images it is used with: main moves on before a release.
-	// The way from one version to the next and back names both.
-	both := regexp.MustCompile(`^From ([0-9.]+) to ([0-9.]+)\n`)
+	// Every way from one version to the next goes to the last version that one of them names, since the older ones show what single customers bought, and a
+	// way back names its own.
+	move := regexp.MustCompile(`(?m)^(?:## )?From [0-9.]+ to ([0-9.]+)$`)
+	back := regexp.MustCompile(`^Back to ([0-9.]+)\n`)
 	links := 0
 	for _, path := range append(docs, "../../README.md", "../../tools/bundle/README.md") {
 		text, err := os.ReadFile(path)
 		if err != nil {
 			t.Fatal(err)
 		}
+		moves := move.FindAllSubmatch(text, -1)
 		for _, section := range bytes.Split(text, []byte("\n## ")) {
-			move := both.FindSubmatch(section)
-			for _, m := range regexp.MustCompile(`raw\.githubusercontent\.com/sHyanorn/recserve/([^/ ]+)/[^\s)`+"`"+`]*`).FindAllSubmatch(section, -1) {
-				links++
-				if move != nil && (string(m[1]) == "v"+string(move[1]) || string(m[1]) == "v"+string(move[2])) {
-					continue
+			title, _, _ := bytes.Cut(section, []byte("\n"))
+			for _, part := range bytes.Split(section, []byte("\n### ")) {
+				want := string(newest[1])
+				if move.Match(title) {
+					want = string(moves[len(moves)-1][1])
+					if b := back.FindSubmatch(part); b != nil {
+						want = string(b[1])
+					}
 				}
-				if string(m[1]) != "v"+string(newest[1]) {
-					t.Errorf("%s links to %s, want v%s", path, m[0], newest[1])
+				for _, m := range regexp.MustCompile(`raw\.githubusercontent\.com/sHyanorn/recserve/([^/ ]+)/[^\s)`+"`"+`]*`).FindAllSubmatch(part, -1) {
+					links++
+					if string(m[1]) != "v"+want {
+						t.Errorf("%s links to %s, want v%s", path, m[0], want)
+					}
 				}
 			}
 		}

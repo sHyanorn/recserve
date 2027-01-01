@@ -14,8 +14,8 @@
 # Then the shop deletes 8 of its 31 products: week.sh stops, and goes through with
 # --whole-list on its two lines, and takes the compose.yaml with Kafka and Valkey,
 # with which it must serve the bundle that it had. Last, both shops start on the
-# public images of 0.5.0 and of 0.6.0 by the page of each, move to these, as 0.7.0,
-# by docs/RUNNING.md, with the week.sh that they had for the round, and go back.
+# public images of 0.5.0, of 0.6.0 and of 0.6.1 by the page of each, move to these, as
+# 0.7.0, by docs/RUNNING.md, with the week.sh that they had for the round, and go back.
 # Nothing else may use compose's ports or 8443.
 # usage: scripts/shops-images.sh TAG
 set -euo pipefail
@@ -84,7 +84,6 @@ for shop in "${shops[@]}"; do
   if [ "$name" = shopify ]; then
     "$root/scripts/readme-check.sh" "$root/docs/SHELF-SHOPIFY.md" 'Open the gateway to browsers'
     page=$root/docs/SHELF-SHOPIFY.md blocks yaml | sed 's/shelf\.example\.com/localhost/; s/"80:80", "443:443"/"8443:443"/' > compose.yaml
-    sudo ss -ltnp 'sport = :443'
     docker compose up -d
     shelf "before a round"
   fi
@@ -109,7 +108,7 @@ done
 
 moves=$dir/RUNNING.md
 sed 's/^bash weekly\.sh new-orders\.csv .*/bash week.sh/' "$root/docs/RUNNING.md" > "$moves"
-for old in 0.5.0 0.6.0; do
+for old in 0.5.0 0.6.0 0.6.1; do
   for name in gateway bundle; do docker pull -q "ghcr.io/shyanorn/recserve-$name:$old"; done # the page's version was these images until here
   rm -f "$VERSIONS/v$old"
   for file in docs/SHOPS.md deploy/weekly.sh tools/bundle/sample_shops.py tools/bundle/sample_orders.py; do
@@ -122,13 +121,13 @@ for old in 0.5.0 0.6.0; do
     start "$dir/$old" "$VERSIONS/v$old/docs/SHOPS.md"
     serves $old "the start"
     first=$bundle
-    if [ $old = 0.5.0 ]; then "$root/scripts/readme-check.sh" "$moves" 'From 0.5.0 to 0.7.0'; fi
+    if [ $old = 0.5.0 ]; then "$root/scripts/readme-check.sh" "$moves" 'From 0.5.0'; fi
     if [ "$name" = shopify ]; then eval "$(grep -oE "sed -i '[^']*recserve-bundle[^']*:0\.7\.0/' week\.sh" "$moves")"; fi
-    if "$root/scripts/readme-check.sh" "$moves" "By the week's round"; then
-      [ $old = 0.6.0 ] || fail "the old gateway takes the new bundle, and docs/RUNNING.md says that it does not"
+    if "$root/scripts/readme-check.sh" "$moves" "By one round"; then
+      [ $old != 0.5.0 ] || fail "the old gateway takes the new bundle, and docs/RUNNING.md says that it does not"
     else
       [ $old = 0.5.0 ] || fail "the round that moves the shop failed"
-      "$root/scripts/readme-check.sh" "$moves" 'From 0.5.0'
+      "$root/scripts/readme-check.sh" "$moves" 'If the round is refused'
     fi
     serves 0.7.0 "the move"
     [ "$bundle" != "$first" ] && ! grep -F ":$old" week.sh || fail "week.sh is still that of $old, or leaves $bundle in .env"
