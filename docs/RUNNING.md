@@ -671,7 +671,7 @@ docker compose up -d
 
 ## From 0.6.0 to 0.6.1
 
-**Go to 0.7.0 at once, and today,** by [one round](#by-one-round). Until then your shop's lists can show what single customers bought ([why](#what-a-list-tells-of-another-customer)). If you have no newer export, make one now.
+**Go to 0.7.0 at once, and today,** by [one round](#from-061-to-070). Until then your shop's lists can show what single customers bought ([why](#what-a-list-tells-of-another-customer)). If you have no newer export, make one now.
 
 **Do not start the new gateway first.** It does not read a customer's purchases by a bundle of 0.6.0, which cannot say how many customers bought a product. Everybody would see the best sellers until a round is through, and the log says `the bundle has no behind.npy` (D422). Nobody's purchases show in that time.
 
@@ -703,7 +703,7 @@ The last column was counted after the others were known.
 
 ## From 0.6.1 to 0.7.0
 
-The same commands are right from 0.6.0, and there you should run them [today](#from-060-to-061).
+The same commands are right from 0.6.0, and there you should run them [today](#from-060-to-061). From 0.5.0 [one command comes before them](#from-050), and 0.4.0 has [its own](#from-040-to-060).
 
 **Run your next round of `weekly.sh` with the new version,** with new exports and your shop's time zone. It builds a new bundle, the gateway that you have takes it, and the new gateway then starts with it. So your customers keep their own lists, and requests fail only while the gateway starts, as in each round.
 
