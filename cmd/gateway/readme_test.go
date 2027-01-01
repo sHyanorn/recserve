@@ -114,7 +114,7 @@ func TestReadmeImages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "tag=${tag:-" + string(newest[1]) + "}"; !strings.Contains(string(weekly), want) {
+	if want := "\nrelease=" + string(newest[1]) + " "; !strings.Contains(string(weekly), want) {
 		t.Errorf("deploy/weekly.sh does not give %s, CHANGELOG.md's newest version", want)
 	}
 	docs, err := filepath.Glob("../../docs/*.md")

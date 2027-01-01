@@ -204,6 +204,7 @@ def test_the_same_export_again(tmp_path):
     assert r.returncode == 0 and steps(calls) == ["split", "build"], r.stderr
     said, note = r.stdout.splitlines()[-2:]
     assert "orders.csv gives the bundle that is served, day1/bundle/old, so there is nothing to swap" in said and note.startswith("note: 3 items")
+    assert "If .env has a new TAG that does not run yet, docker compose up -d starts it." in said
     assert not (tmp_path / ".env.before").exists()
 
 
@@ -223,6 +224,20 @@ def test_a_new_list_that_gives_the_same_bundle(tmp_path):
     log.unlink()
     r = subprocess.run([SCRIPT], **placed_, capture_output=True, text=True)
     assert f" --last {week} --since {T} " in log.read_text(), r.stderr
+
+
+@pytest.mark.parametrize("tag, older", [("0.5.0", True), ("0.100.0", False), (None, False), ("", False), ("dev", False), ("0.5.0-dev", False)])
+@pytest.mark.parametrize("fail", ["-", "build"])
+def test_a_shop_that_stays_on_an_older_release(tmp_path, tag, older, fail):
+    """An .env from before the move, put back a week later, brings the old version back, and each round goes through on it. The last lines name both versions and the
+    page to go by, also if the round fails. None stands for the release of the script itself."""
+    release = re.search(r"^release=([0-9.]+)", SCRIPT.read_text(), re.MULTILINE)[1]
+    p = placed(tmp_path, FAIL=fail, NOTE="note: 36 items that first sold in the last 7 days")
+    (tmp_path / ".env").write_text(ENV.replace("9.9.9", release if tag is None else tag))
+    r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
+    assert r.returncode == (fail != "-"), r.stderr
+    said = [line for line in r.stdout.splitlines()[-1:] if "this weekly.sh is of" in line]
+    assert said == [f"note: your shop runs {tag}, as TAG in .env says, and this weekly.sh is of {release}. To move to {release} go by docs/RUNNING.md, From {tag}"] * older
 
 
 @pytest.mark.parametrize("knows", [False, True])
@@ -509,6 +524,7 @@ def test_what_it_needs(tmp_path):
     (tmp_path / "day1/bundle/old").rmdir()
     r = subprocess.run([SCRIPT, "orders.csv"], cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 1 and ".env gives BUNDLE=day1/bundle/old, which is no directory here" in r.stderr
+    assert "mv .env.before .env && docker compose up -d" in r.stderr and "docs/RUNNING.md, The next export by hand" in r.stderr
 
 
 @pytest.mark.parametrize("then, status, says", [

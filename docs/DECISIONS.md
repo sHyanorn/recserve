@@ -5443,6 +5443,19 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Not tried in a shop of Shopify's, since we have none, nor in the made-up one of D409. The file ran in `scripts/shelf-check.mjs`
 - Tests: `TestShelfNeedsTheShopsSignature` asks each broken signature on a product's page too. Planted once each, and each made it fail: a wrong signature that loses the item, an item before signed purchases, an item before a category, and an unknown item as an error. `scripts/shelf-check.mjs` says what the page of a product sends, and failed with a file that does not send it
 
+## D444 The weekly round names an old release, the items that wait and the way on from a deleted bundle
+- Date: 2027-01-01
+- State: in for 0.7.0
+- Problem, found by somebody who moved three made-up shops to 0.7.0, back and there again by the pages. No purchase was lost or counted twice, and nobody got another customer's list. Four times the round said too little:
+  - **Back on 0.5.0 unawares.** A shop that came from 0.5.0 had an `.env.before` with 0.5.0 in it, since the round of the move was refused. The line of docs/SHOPS.md that goes back a week started that release again, and the rounds after it ended with status 0 on it, without a word
+  - **A move with the last export.** Its bundle is the one served, so there is nothing to swap. The round ended with status 0 and 0.7.0 in `.env`, and 0.6.1 went on running
+  - **The items that wait for a new list** were counted and not named. An owner who keeps three products out sees a count each week, and a new product does not stand out in it (D430)
+  - **The directory of the bundle served was deleted.** The round said that it is no directory. After a restart the gateway ended and began again without end
+- Decision: a round whose `TAG` is a release before that of `weekly.sh` says so at its end, with both and the heading of docs/RUNNING.md to go by, also if it fails. `dev` and the like are left alone. Where nothing is to swap it names `docker compose up -d`. The count of the items that wait names the five bought most. The message on the directory gives the way back by `.env.before`, and docs/RUNNING.md the one without it. The commands of the move delete an `.env.before` that names the old release
+- Why no stop on an old release: whoever stays on one on purpose needs the round
+- Tried on `deploy/compose.yaml` and on the file of docs/SHOPS.md with a made-up shop and the images of 0.5.0, 0.6.1 and this tree: both ways back from a deleted directory ended with a round that went through
+- Test: `test_a_shop_that_stays_on_an_older_release`, `test_the_same_export_again`, `test_what_it_needs`, `test_rounds_from_events` and `test_a_round_from_events_with_a_new_list` failed before the change
+
 ## D450 On Shopify the shelf goes last on the page, as on WooCommerce
 - Date: 2026-12-31
 - State: in for 0.7.0, as documents

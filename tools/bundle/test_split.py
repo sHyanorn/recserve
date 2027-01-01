@@ -1418,7 +1418,9 @@ def test_rounds_from_events(tmp_path, clock, capsys):
         for name in ("train", "valid", "test"):
             assert (tmp_path / f"v{n}/Shop.{name}.csv.gz").read_bytes() == (tmp_path / f"e{n}/Shop.{name}.csv.gz").read_bytes()
         late = [item for _, item, ts in this if item in out and ts >= day(7)]
-        assert f"and {len(late)} more, of {len(set(late))} items that the last list for sale does not have, stay out until a new one: make a new export by" in said
+        some = re.search(f"and {len(late)} more, of {len(set(late))} items that the last list for sale does not have [(](.*) and {len(set(late)) - 5} more[)], stay out until a new one: make a new export by", said)[1]
+        counts = [late.count(item) for item in some.split(", ")]  # the five that sold most
+        assert counts == sorted(map(late.count, set(late)), reverse=True)[:5]
         assert "purchases without a customer" not in said and "categories of the last export" not in said
         assert "every item in the file can be recommended" not in said  # what the last list left out stays out
         for name in ("left-out.json", "exported", "for-sale.sha256", "categories.json", "names.tsv"):
@@ -1453,7 +1455,10 @@ def test_a_round_from_events_with_a_new_list(tmp_path, clock, capsys):
         assert (tmp_path / f"{name}/Shop.categories.json").read_text() == (tmp_path / "e1/Shop.categories.json").read_text()
         assert (tmp_path / f"{name}/Shop.exported").read_text() == (tmp_path / "e0/Shop.exported").read_text()
         assert "\ni79\tThing 79\n" in (tmp_path / f"{name}/Shop.names.tsv").read_text()
-    assert " items that this list for sale does not have, stay out until a new one" in said and "categories of the last export are not in" in said
+    assert " items that this list for sale does not have (" in said and "categories of the last export are not in" in said
+    now.write_text("item_id,name,categories\n" + "".join(f"i{k},Thing {k},Toys\n" for k in range(80) if k not in (5, 78)))
+    from_events(tmp_path, "v4", "v2", late, "--for-sale", str(now))
+    assert " of 2 items that this list for sale does not have (i5, i78), stay out until a new one" in capsys.readouterr().out
     (tmp_path / "v2/Shop.left-out.json").unlink()  # which is the list for a round that has none
     with pytest.raises(SystemExit, match="v2/Shop.left-out.json is gone, so nobody knows which items the last list for sale had. Name a list with --for-sale FILE"):
         from_events(tmp_path, "v3", "v2", late)

@@ -610,7 +610,9 @@ def rows_since(path, d, category, since, now, for_sale):
     print(f"purchases: {came_since} came since the last export, which ended on {iso(since)[:10]}, {7 * came_since / days:.0f} a week. The export has {month / 4:.0f} "
           f"a week in its last 4, and {found} of the {rows} in its last came as events too. Events lack refunds, later changes of an order and what was sold elsewhere, and "
           + (f"{len(new)} items are new since, without a name or a category" if listed is None else
-             f"{unlisted.total()} more, of {len(unlisted)} items that {'the last' if for_sale is None else 'this'} list for sale does not have, stay out until a new one")
+             f"{unlisted.total()} more, of {len(unlisted)} items that {'the last' if for_sale is None else 'this'} list for sale does not have"
+             + (f" ({', '.join(item for item, _ in unlisted.most_common(5))}{f' and {len(unlisted) - 5} more' if len(unlisted) > 5 else ''})" if unlisted else "")
+             + ", stay out until a new one")
           + f": make a new export by {iso(since + 28 * DAY)[:10]}")
     if odd:
         print(f"left out: {odd} purchases without a customer or an item, or with a time over 30 days before the last export's end or over an hour from now")
