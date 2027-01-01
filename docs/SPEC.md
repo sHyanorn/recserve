@@ -227,6 +227,7 @@ The service verifies the checksums and that `model_version` is the one they give
 - Amended 2026-12-28: with fewer than 10 requests that teach the ranker, `build.py` writes the linear score with fixed weights, which small shops taught, and the shop's requests move none, but not with `--vectors-from` (D349). Of own items with one score by `own.npy` the one whose latest event is later comes first (D350)
 - Amended 2026-12-31: `similar.npy` (D415). The other files of a bundle are the same with it, byte for byte. A gateway of before 0.6.0 loads a bundle with it, if it takes the ranker, and goes on answering `/v1/similar` from `cooc_ids.npy` and the vectors. A bundle without it is served as before, but for `/v1/similar`, which then gives best sellers alone (D416)
 - Amended 2026-12-31: `behind.npy`, and `popular.npy` over the whole export (D421, D422). A gateway of 0.6.0 or before loads such a bundle and does not know the file. A bundle without the file, as those versions built it, is served with best sellers alone until a new one is, and the gateway says so in its log. The stream state cannot stand in for the file, since it does not say that an item had one customer when its vector was made and has seven since
+- Noted 2027-01-01: with a retention R two purchases pair in the stream state only if the earlier is at most R before the later (D081)
 
 ## 9. Data
 
