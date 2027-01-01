@@ -4905,6 +4905,28 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **One bundle is asked again from its start.** The system stopped the week before the last, since three bundles together needed more memory than there is; a late week takes 6 GB. It had written no list. The second run has the same seed, the same settings and the same program, and two bundles at most are now asked at a time
 - The lines, the two lists and the one time that they are asked stay as D364 and D366 have them
 
+## D369 The column of likeness does not go in: 5.1% more right items at a large shop, and nothing at the small ones where 0.7.0 is behind
+- Date: 2027-01-01
+- State: refused by the rule of D364. Nothing is built, and D363 stands. The check was read once. The table is `bench-results/new-items/room-check.md`
+- **Four lines hold and the last does not**
+
+  | Line | Found | Holds |
+  |---|---|---|
+  | 2% more right items than 0.7.0 at Synerise, the interval above 0 | +5.1% (+4.2% to +6.1%) | yes |
+  | more than the strongest simple method there | +33.4% (+29.2% to +37.6%) | yes |
+  | nobody loses 1% or more for certain | nowhere | yes |
+  | the small shops together find no fewer | +0.0% (+0.0% to +0.0%) | yes |
+  | where 0.7.0 is behind the simple method for certain, the way is less far behind | the small shops: -12.8% (-18.3% to -7.1%) before, and the same after | no |
+
+- **At the large shop the gain is proved,** on orders that nobody had read: 7,947 right items in place of 7,561, for 239,438 requests. The customers with an even ID alone, who decide nothing (D368), have +4.6% (+3.3% to +5.9%). Names are codes there, and at `uci` codes kept 70% of what words gain (D366)
+- **At the small shops the column does nothing,** which was counted after the table, with `released` of `room.py`. In 725 of their 727 bundles fewer than ten requests teach the ranker. Such a bundle has fixed weights (`OF_SMALL`, D349), and the column has none among them. 82 of the 2,042 lists differ, 50 of them in the order alone, and the right items are 355 with the column and without
+- **So this way could not have held the last line once 0.7.0 was behind at shops of this size.** D364 names the fixed weights as a limit and does not see what follows for its own line. The line stays as it was written. It asks what the smallest shops get, and they get nothing
+- **The check says something of 0.7.0 itself.** At these small shops a simple method finds 14.6% (+7.7% to +22.3%) more right items than 0.7.0: BM25 between items with a half-life of 30 days, times the square root of the sales of 14 days. They are 95 single categories of one store with 500 to 2,000 orders in half a year, asked by about three customers a week who had bought before. At the 24 small shops cut from `uci`, asked by about nine, 0.7.0 is ahead of the simple methods (D367)
+- **The parts** have +3.0% (-0.2% to +6.0%), which can be no gain. 0.7.0 finds three times as many right items there as the strongest simple method
+- **Hardly any new items here either:** 0.008 of 100 requests at Synerise find one that nobody had bought. Where the history holds an item that at most two others had bought, the gain is +5.2% (+3.8% to +6.6%), against +5.5% (+4.2% to +6.9%) where all had more than five other buyers. So likeness does not make up for the rule of seven
+- **What stays open, each with a plan of its own and orders that nobody has read:** better fixed weights where fewer than ten requests teach, and after that the column with a weight there. The orders of this check have been read
+- One cell of the table has no interval, since its group is seven requests
+
 ## D370 A visitor without an order: what a page can ask for today, and what six data sets say was looked at before the first order
 - Date: 2026-12-31
 - State: a finding. Nothing in the product changes
