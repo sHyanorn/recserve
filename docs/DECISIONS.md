@@ -5666,3 +5666,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: `refund`, `return`, `returned`, `declined`, `chargeback` and `credit note` are among the words of D226. A date in `Cancelled at` says the same, and `true`, `yes`, `y` or `1` in a column called `refunded`, `cancelled` or `test`, with `is_` before it or without. The rows are taken, and the line of D226 names the column. An amount in `refunded`, as `19.90`, is none, since it may be a part of the order
 - Limits: the words are English. tools/bundle/README.md says to filter in the shop's admin in another language. A list of each language's words would not end, and what it lacks would stay silent
 - Tests: `test_flags_and_other_words_of_orders_undone`. It fails without the words, the flags or the date
+
+## D482 With nothing new to rank, `"own":"auto"` gives own items every place
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D191
+- Problem, found by reading: a customer who had bought each item that could be shown, as in a small category or with the others out of stock, got at most `k`/2 of them, by how often they were bought, and the other places stayed empty. The ranker is not asked without a candidate, and the gateway took that for a ranker that had failed. `degraded` was empty. Of a category of 4 items, all bought, `k` 4 gave 2 with `"auto"` and 4 with `"own":4`
+- Decision: if the ranker would have been asked and there is no candidate, own items take the places by their scores of D191, up to the bound of the arm. All other answers stay as they are
+- Tests: `TestOwnAutoIsAPlainSort` skipped this case and now holds it to the plain sort too, and fails with the code of before. `TestOwnAutoWithoutAScale` asked for a customer who had bought everything, so its failing ranker was never asked. The customer now has candidates, and the test fails if the ranker is not asked

@@ -473,7 +473,8 @@ components:
             ranker whose export held no item bought again has none, and then
             no item is the user's own; otherwise, when the ranker did not
             order the answer, half of the places go to own items as a number
-            gives them.
+            gives them. If no other item is left to rank, as in a small
+            category of which the user bought all, own items take all places.
 
             A number gives that many to the items with the most events in the
             history the request reads, the latest first among equals. Places
