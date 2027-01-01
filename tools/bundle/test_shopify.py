@@ -216,6 +216,14 @@ echo json_encode($got);
     assert {to: tuple(got) for to, got in json.loads(said).items()} == steps | {"refund": (0, True)}
 
 
+def test_an_id_without_php_is_the_plugin_s(tmp_path):
+    """A shop that may not enter PHP makes the IDs by docs/SHOPS.md's lines, of an export with a byte order mark as the plugin for it writes. A guest without an address has none."""
+    (tmp_path / "orders.csv").write_text("customer_id,item_id\n Jane2001@Example.com ,7\n,8\n", encoding="utf-8-sig")
+    lines = re.search(r"\n  (python3 -c '\n.*?> ids\.csv) && ", PAGE, re.DOTALL)[1]
+    subprocess.run(["bash", "-c", re.sub("(?m)^  ", "", lines)], cwd=tmp_path, check=True)
+    assert (tmp_path / "ids.csv").read_text().split() == ["customer_id,item_id", f"{shopify.customer('jane2001@example.com')},7", ",8"]
+
+
 def test_the_section_knows_the_orders_that_count_in_the_export():
     """Those that are paid are signed, and the one whose money is held alone waits beside those that nobody has paid (D412, D452)."""
     paid, waits = ({*re.search(rf"assign {name} = '(.*?)'", SECTION)[1].split(",")} for name in ("paid", "waits"))

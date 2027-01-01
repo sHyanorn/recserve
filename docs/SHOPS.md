@@ -103,7 +103,19 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 split ord
 - **Whoever orders with another person's address** is shown that person's list as soon as the order is `Completed`, in every shop whose checkout takes any address, as WooCommerce's does. You mark an order so, and one of downloads alone becomes so by itself when it is paid, or at once if it is free. The plugin's shelf then shows products chosen by that person's purchases, and a page of yours that sends `own` shows the purchases too.
 - **An insurance or a fee** that you sell as a product: delete the line with its number from `wc-product-export.csv`.
 - **Your own test orders** look like real ones in the file: delete them before the export.
-- **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv && touch -r orders.csv small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file. If your shop takes cash on delivery, choose `Completed` alone in step 3 then, and go on with an export each week.
+- **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out. The file then has addresses, and [the plugin](SHELF-WOOCOMMERCE.md) does not know a customer by one: whoever bought before it came would see best sellers, and a round without an export would stop. So make the IDs yourself. Run this before the split, and each week in `week.sh` above the line with `weekly.sh`, and write `ids.csv` for `orders.csv` in both. It takes Python 3.9 or later:
+  ```sh
+  python3 -c '
+  import csv, hashlib, sys
+  rows = csv.DictReader(open("orders.csv", newline="", encoding="utf-8-sig"))
+  out = csv.DictWriter(sys.stdout, rows.fieldnames)
+  out.writeheader()
+  for row in rows:
+      address = row["customer_id"].strip().encode().lower()
+      out.writerow(row | {"customer_id": hashlib.sha256(address).hexdigest() if address else ""})
+  ' > ids.csv && touch -r orders.csv ids.csv
+  ```
+  `orders.csv` still has the addresses, so keep it to yourself with `chmod 600 orders.csv`. If your last round had addresses for IDs, as this page said before, add `--last ''` to its line for this once. If your shop takes cash on delivery, choose `Completed` alone in step 3, and go on with an export each week.
 
 ## Products that people keep to themselves
 
