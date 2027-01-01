@@ -149,11 +149,14 @@ groups:
       # README.md's build, and right for an export each week: write in its place
       # the number of days that is too long for yours, about twice the time from
       # one export to the next. A bundle built before 0.2.0 does not say where
-      # its data ends, and this rule says nothing of it.
+      # its data ends, and this rule says nothing of it. A shop that sends no
+      # purchases finds less from the first week on (docs/RUNNING.md, If your shop
+      # sends no purchases): with 8 days it hears of the first round it misses,
+      # with 10 if it sells nothing at weekends.
       - alert: BundleDataOld
         expr: time() - recserve_bundle_newest_event_timestamp_seconds > 14 * 86400
         labels:
           severity: warning
         annotations:
           summary: "Gateway {{ $labels.instance }} serves bundle {{ $labels.model_version }}, whose data ended {{ $value | humanizeDuration }} ago"
-          description: Items that are new since then are not recommended. Look whether the last weekly round made its swap, on every gateway, and whether the start command names that bundle.
+          description: Items that are new since then are not recommended, and the lists of a shop that sends no purchases do not follow what has sold since. Look whether the last weekly round made its swap, on every gateway, and whether the start command names that bundle.

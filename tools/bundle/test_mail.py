@@ -281,6 +281,15 @@ def test_how_old_the_newest_order_is(capsys, hours, days, noted):
     assert ("note: your shop's newest orders are missing, if it had any since" in out) is noted
 
 
+@pytest.mark.parametrize("sent, files, noted", [(1, 200, True), (1, 190, False), (200, 200, False)], ids=["over eight days", "a week's round", "no purchase since"])
+def test_a_bundle_of_more_than_a_week_ago(capsys, sent, files, noted):
+    """Also where the shop sends its purchases a line says to do the round. Where nothing came since, the other note says it."""
+    with gateway(lambda *_: [KNOWN, *THINGS], sent, files):
+        mail.main(["contacts.csv", "products.csv", SHOP, "mail.csv"])
+    out = capsys.readouterr().out
+    assert ("note: the last round is over a week old" in out) is noted and ("note: your shop's newest orders are missing" in out) is (sent > 72)
+
+
 @pytest.mark.parametrize("sent, files", [(337, 337), (1, 337), (337, 1)], ids=["none", "one sent today", "not loaded"])
 def test_a_gateway_without_the_orders_of_two_weeks(monkeypatch, sent, files):
     """Its lists can be worse than best sellers, also once a shop has sent it the first purchase of today."""
@@ -289,6 +298,39 @@ def test_a_gateway_without_the_orders_of_two_weeks(monkeypatch, sent, files):
     with pytest.raises(SystemExit, match="^the gateway lacks the orders of the last 14 days. Export the orders and the products, do the week's round, and run this again"), gateway(lambda *_: [KNOWN, *THINGS], sent, files):
         mail.main(["contacts.csv", "products.csv", SHOP, "mail.csv"])
     assert sorted(os.listdir()) == before
+
+
+@pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")
+@pytest.mark.parametrize("gone", ["for-sale.sha256", "left-out.json", "train.csv.gz"])
+def test_no_product_that_is_not_for_sale(tmp_path, gone):
+    """The shop keeps what everybody buys out of its list for sale, and out of sight. Its export of products has it all the same. In the week after, somebody
+    has deleted a part of the last round's files, and the round names no list. Whatever it does, no e-mail shows the product, new or bought before (D431)."""
+    later = int(time.time() * 1000) - shop_fixture.END
+    rows = [(shopify.customer(f"{u}@example.com"), "secret" if i == "sku-01" else i, t + later) for u, i, t in shop_fixture.rows()]
+    items = {i for _, i, _ in rows}
+    goods([[i, i, "/p", "/i.jpg"] for i in items])
+    write("for-sale.csv", [["item_id"], *([i] for i in items - {"secret"})])
+    write("contacts.csv", [["Email"], *([f"c{n:03d}@example.com"] for n in range(0, 240, 5))])
+
+    def week(name, until, *more):
+        write(f"{name}.csv", [("customer_id", "item_id", "created_at"), *(r for r in rows if r[2] < until)])
+        split.main([f"{name}.csv", name, *more])
+        build.main(name, f"{name}/bundle", "onnx", True, "Shop", stream_days=14, recency=True, retention_days=365)
+    now = shop_fixture.END + later
+    week("day1", now - 7 * 24 * HOUR, "--for-sale", "for-sale.csv")
+    for file in (["for-sale.sha256", "left-out.json", "categories.json"] if gone == "train.csv.gz" else []) + [gone]:
+        pathlib.Path(f"day1/Shop.{file}").unlink(missing_ok=True)
+    served = "day2"
+    try:
+        week("day2", now + 1, "--last", "day1")
+    except SystemExit:  # and weekly.sh leaves the gateway on the bundle that it serves
+        served = "day1"
+    (bundle,) = pathlib.Path(served, "bundle").iterdir()
+    with own.gateway(tmp_path / served, bundle.name, [f for f in own.preloads(tmp_path / served) if f.exists()]) as c:
+        mail.GATEWAY = f"{c.host}:{c.port}"
+        for more in ([], ["--own", "auto"]):
+            mail.main(["contacts.csv", "products.csv", SHOP, f"{len(more)}.csv", *more])
+            assert "secret" not in pathlib.Path(f"{len(more)}.csv").read_text(), (served, more)
 
 
 @pytest.mark.skipif(not (own.HERE / "../../bin/gateway").exists() and not os.environ.get("RECSERVE_REQUIRE_GATEWAY"), reason="needs make build")

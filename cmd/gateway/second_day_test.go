@@ -2,11 +2,9 @@ package main
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"slices"
 	"strings"
@@ -18,6 +16,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/bundle/bundletest"
 	"github.com/sHyanorn/recserve/internal/experiment"
 	"github.com/sHyanorn/recserve/internal/history"
+	"github.com/sHyanorn/recserve/internal/infratest"
 	"github.com/sHyanorn/recserve/internal/npy"
 	"github.com/sHyanorn/recserve/internal/recommend"
 	"github.com/sHyanorn/recserve/internal/shard"
@@ -128,22 +127,16 @@ func TestASecondExport(t *testing.T) {
 
 // runWithAdmin runs the gateway on the bundle dir and the -preload files
 // preload, logging to w, until it is ready, and returns the URLs of its API
-// and its admin API and the function that stops it, after which w is read. A
-// start that finds one of its ports taken since is made again on others.
+// and its admin API and the function that stops it, after which w is read.
 func runWithAdmin(t *testing.T, w *bytes.Buffer, dir, preload string) (url, admin string, stop func()) {
 	t.Helper()
-	logged, addrs := w.Len(), make([]string, 2)
-	for i := range addrs {
-		s := httptest.NewServer(nil)
-		addrs[i] = s.Listener.Addr().String()
-		s.Close()
-	}
+	apiAddr, adminAddr := infratest.FreeAddr(t), infratest.FreeAddr(t)
 	done := make(chan error, 1)
 	go func() {
-		done <- run(slog.New(slog.NewTextHandler(w, nil)), addrs[0], addrs[1], "", dir, "", preload, "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
+		done <- run(slog.New(slog.NewTextHandler(w, nil)), apiAddr, adminAddr, "", dir, "", preload, "", "", "", 2*time.Second, shard.DefaultConfig, "", 0, time.Minute,
 			recommend.Budgets{}, 0, time.Minute, 5*time.Second, 0, experiment.None(), false, false, 0, api.Limits{}, "", "")
 	}()
-	url, admin = "http://"+addrs[0], "http://"+addrs[1]
+	url, admin = "http://"+apiAddr, "http://"+adminAddr
 	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(20 * time.Millisecond) {
 		resp, err := http.Get(url + "/readyz")
 		if err == nil && resp.Body.Close() == nil && resp.StatusCode == http.StatusOK {
@@ -151,10 +144,6 @@ func runWithAdmin(t *testing.T, w *bytes.Buffer, dir, preload string) (url, admi
 		}
 		select {
 		case err := <-done:
-			if errors.Is(err, syscall.EADDRINUSE) {
-				w.Truncate(logged)
-				return runWithAdmin(t, w, dir, preload)
-			}
 			t.Fatalf("the gateway ended before it was ready: %v", err)
 		default:
 		}

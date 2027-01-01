@@ -59,7 +59,7 @@ left out: 9 rows of 3 items that for-sale.csv does not list
 left out: 5 rows that repeat another row's user, item and time
 kept: 602 rows of 41 users and 30 items, {iso(train[0][2])} to {iso(test[-1][2])} UTC
 note: 1 of the 31 items that for-sale.csv lists have no row here, so they cannot be recommended: they are new, or never sold, or the two files write their IDs differently
-0 of the 41 customers of the last 365 days bought no product that 7 customers bought, so their lists are the best sellers
+0 of the 41 customers of the last 365 days bought no product that 7 customers bought, so their lists without own are the best sellers
 bought again: {again:.0%} of the newest file's rows are an item that their customer had bought before; "own":"auto" in a request gives places to such items, and is worth trying: offline, customers with several orders bought 1.2 to 1.5 times as many of ten items with it as with five places for those, at a wholesaler, a supermarket, a grocery and a cosmetics shop with 5.5% to 45%, and 1.04 times at an electronics shop with 19%
 
 data/shop/Shop.train.csv.gz: 482 rows, the oldest 80.1%, to {iso(train[-1][2])}
@@ -421,7 +421,7 @@ def test_refuses_too_few_returning_customers(tmp_path, clock):
     with pytest.raises(SystemExit, match=r"e\.csv: 19 users of the newest 10% have events in the oldest 80% within the 365 days up to "
                                          r"\S+ \S+; the build needs 20\. The export has too few orders: these are 400 from 2025-\S+ on, and with customers who "
                                          r"come back as often it takes about 600\. If there are older ones, export the last two or three years\. If not, show the best sellers until then, and to "
-                                         r"a customer who comes back what they bought most often\. 0 of the 19 customers of the last 365 days bought no product that 7 customers bought, so their lists are the best sellers$"):
+                                         r"a customer who comes back what they bought most often\. 0 of the 19 customers of the last 365 days bought no product that 7 customers bought, so their lists without own are the best sellers$"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert not (tmp_path / "d").exists()
 
@@ -430,11 +430,11 @@ def test_refuses_too_few_returning_customers(tmp_path, clock):
 def test_customers_whose_lists_are_best_sellers_alone(others, apart, alone, of):
     """Seven customers stand behind item a, each by another item too, so a gateway reads it for them and for x, who has it alone, and nothing of z. With fewer
     it reads nothing of anybody, and the note says what to do (D420)."""
-    assert split.CROWD == int(re.search(r"\n\tCrowd +=\s(\d+) ", (ROOT / "internal/recommend/recommend.go").read_text())[1]) == 7
+    assert split.BUYERS == int(re.search(r"\n\tCrowd +=\s(\d+) ", (ROOT / "internal/recommend/recommend.go").read_text())[1]) == 7
     rows = [(day(10) - (apart if n == 0 else 1) * split.DAY, f"c{n}", f"o{n}") for n in range(others)] + [(day(10), f"c{n}", "a") for n in range(others)]
     said = split.best_sellers_alone(sorted([*rows, (day(9), "x", "a"), (day(8), "z", "z")]))
     assert f"{alone} of the {of} customers of the last 365 days bought no product that 7 customers bought" in said
-    assert said.startswith("note: ") == said.endswith("a shelf of best sellers does as well") == (alone == of)
+    assert said.startswith("note: ") == ("That is most of them: for new products a shelf of best sellers does as well" in said) == (alone == of)
 
 
 def test_refuses_an_export_of_too_many_years(tmp_path, clock):
@@ -557,7 +557,7 @@ def test_the_items_for_sale(tmp_path, capsys, clock):
     """Without the file every item stays, and the output says so; a broken line of the file is refused."""
     export(tmp_path / "e.csv")
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "all")])
-    assert "every item in the file can be recommended\n" in capsys.readouterr().out
+    assert "every item in the file can be recommended, " in capsys.readouterr().out
     (tmp_path / "s.csv").write_text("price,sku\n1,i3\n2\n")
     with pytest.raises(SystemExit, match=r"s\.csv line 3: 1 fields; want 2, as in line 1"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
@@ -767,14 +767,27 @@ def test_two_columns_of_quantities(tmp_path, capsys, clock):
 def test_bought_again(tmp_path, capsys, clock, again, says):
     """The share counts an item at an earlier time only, and the shops' record says from where on own is worth trying."""
     # Of the 30 newest of 300 rows 3, or 1, repeat an item of their customer, and 2 one of another customer.
-    rows = [(f"u{k % 25}", f"i{k}", NOW - (400 - k) * HOUR) for k in range(270)]
+    rows = [(f"u{k % 25}", f"i{(k % 25 + k // 25) % 25}", NOW - (400 - k) * HOUR) for k in range(270)]
     rows += [("u1", again[0], NOW - 50 * HOUR), ("u2", again[1], NOW - 49 * HOUR), ("u1", again[2], NOW - 48 * HOUR)]
-    rows += [("u3", "j", NOW - 47 * HOUR), ("u4", "j", NOW - 46 * HOUR)] + [(f"u{k % 25}", f"n{k}", NOW - (40 - k) * HOUR) for k in range(25)]
+    rows += [("u3", "j", NOW - 47 * HOUR), ("u4", "j", NOW - 46 * HOUR)] + [(f"u{k % 25}", "n", NOW - (40 - k) * HOUR) for k in range(25)]
     with open(tmp_path / "e.csv", "w", newline="") as f:
         csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *rows])
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
     assert len(splits(tmp_path / "d")[2]) == 30
     assert "bought again: " + says in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("read, says", [
+    (69, 'only 9.0% of all rows are of items that 7 users bought, so to show such items send as many own as the shelf has places, as "k":10,"own":10 in a request\n'),
+    (70, '"own":"auto" in a request gives places to such items, and is worth trying')])
+def test_own_by_the_share_of_items_that_are_read(tmp_path, capsys, clock, read, says):
+    """Of 700 rows 70 are of ten items with 7 users each, and the rest of items with 7 rows of 6 users. With one row fewer the tenth item has 6 users
+    too, and under a tenth of the rows the split names a number in place of "auto" (D423)."""
+    rows = [(f"u{k % 25}", f"p{k // 7}") for k in range(read)] + [(f"u{(3 * (k // 7) + k % 7 % 6) % 25}", f"x{k // 7}") for k in range(700 - read)]
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([("user_id", "item_id", "timestamp"), *((*row, NOW - (800 - k) * HOUR) for k, row in enumerate(rows))])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d")])
+    assert "an item that their customer had bought before; " + says in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("again, soon", [
@@ -1083,6 +1096,27 @@ def test_a_list_that_somebody_forgot(weeks, capsys):
     split.main([str(d / "two.csv"), str(d / "three"), "--last", str(d / "two")])
 
 
+@pytest.mark.parametrize("gone, says", [
+    ("Shop.*", "there is no .*Shop.train.csv.gz, so nobody knows whether the last export came with a list of the items for sale"), ("Shop.valid.csv.gz", "the last export came with a list"),
+    ("Shop.for-sale.sha256", "the last export came with a list"), ("Shop.left-out.json", "the last export came with a list")])
+def test_a_forgotten_list_after_files_that_are_gone(weeks, capsys, gone, says):
+    """Somebody deletes files of the last round to make room, and the next line forgets the list. Nothing else tells that there was one, so it stops as long as it is not known that there
+    was none (D431). It goes on with the list, and with --last '', which the last lines then say."""
+    d, rows = weeks
+    split.main([written(d, "one", rows), str(d / "one"), "--for-sale", listed(d, range(75))])
+    for path in list((d / "one").glob(gone)):
+        path.unlink()
+    with pytest.raises(SystemExit, match=says + ".*--for-sale FILE.*--last ''"):
+        split.main([written(d, "two", rows), str(d / "two"), "--last", str(d / "one")])
+    assert not (d / "two").exists()
+    capsys.readouterr()
+    split.main([str(d / "two.csv"), str(d / "two"), "--last", str(d / "one"), "--for-sale", str(d / "sale.csv")])
+    with_list = capsys.readouterr().out
+    assert "no list of the items for sale" not in with_list and ("note: not compared with the last export" in with_list) == gone.endswith(("*", ".gz"))
+    split.main([str(d / "two.csv"), str(d / "three"), "--last", ""])
+    assert "note: there is no list of the items for sale, so every item in the file can be recommended" in capsys.readouterr().out
+
+
 def listed(d, items):
     """The path of a list of these items for sale."""
     (d / "sale.csv").write_text("item_id\n" + "".join(f"i{k}\n" for k in items))
@@ -1235,7 +1269,7 @@ def test_a_month_that_is_gone(weeks):
 def test_nothing_to_compare_with(weeks, capsys):
     d, rows = weeks
     csv_ = written(d, "next", rows)
-    split.main([csv_, str(d / "first"), "--last", str(d / "none")])
+    split.main([csv_, str(d / "first"), "--last", str(d / "none"), "--for-sale", listed(d, range(80))])
     assert f"note: not compared with the last export, since there is no {d}/none/Shop.train.csv.gz" in capsys.readouterr().out
     old, late = ([r for r in rows if (r[2] >= NOW - 60 * split.DAY) is new] for new in (False, True))
     split.main([written(d, "old", old), str(d / "old")])
@@ -1385,7 +1419,9 @@ def test_rounds_from_events(tmp_path, clock, capsys):
         for name in ("train", "valid", "test"):
             assert (tmp_path / f"v{n}/Shop.{name}.csv.gz").read_bytes() == (tmp_path / f"e{n}/Shop.{name}.csv.gz").read_bytes()
         late = [item for _, item, ts in this if item in out and ts >= day(7)]
-        assert f"and {len(late)} more, of {len(set(late))} items that the last list for sale does not have, stay out until a new one: make a new export by" in said
+        some = re.search(f"and {len(late)} more, of {len(set(late))} items that the last list for sale does not have [(](.*) and {len(set(late)) - 5} more[)], stay out until a new one: make a new export by", said)[1]
+        counts = [late.count(item) for item in some.split(", ")]  # the five that sold most
+        assert counts == sorted(map(late.count, set(late)), reverse=True)[:5]
         assert "purchases without a customer" not in said and "categories of the last export" not in said
         assert "every item in the file can be recommended" not in said  # what the last list left out stays out
         for name in ("left-out.json", "exported", "for-sale.sha256", "categories.json", "names.tsv"):
@@ -1420,7 +1456,13 @@ def test_a_round_from_events_with_a_new_list(tmp_path, clock, capsys):
         assert (tmp_path / f"{name}/Shop.categories.json").read_text() == (tmp_path / "e1/Shop.categories.json").read_text()
         assert (tmp_path / f"{name}/Shop.exported").read_text() == (tmp_path / "e0/Shop.exported").read_text()
         assert "\ni79\tThing 79\n" in (tmp_path / f"{name}/Shop.names.tsv").read_text()
-    assert " items that this list for sale does not have, stay out until a new one" in said and "categories of the last export are not in" in said
+    assert " items that this list for sale does not have (" in said and "categories of the last export are not in" in said
+    now.write_text("item_id,name,categories\n" + "".join(f"i{k},Thing {k},Toys\n" for k in range(80) if k not in (5, 78)))
+    from_events(tmp_path, "v4", "v2", late, "--for-sale", str(now))
+    assert " of 2 items that this list for sale does not have (i5, i78), stay out until a new one" in capsys.readouterr().out
+    (tmp_path / "v2/Shop.left-out.json").unlink()  # which is the list for a round that has none
+    with pytest.raises(SystemExit, match="v2/Shop.left-out.json is gone, so nobody knows which items the last list for sale had. Name a list with --for-sale FILE"):
+        from_events(tmp_path, "v3", "v2", late)
     before, after = (json.loads((tmp_path / f"{name}/Shop.left-out.json").read_text()) for name in ("e0", "v1"))
     assert after["events"] == before["events"] + len({r for r in rows if r[1] == "i5" and r[2] < day(7)}) and after["items"] == before["items"] + 1 and "i5" not in after["listed"]
     with pytest.raises(SystemExit, match="half.csv lacks .* items that sold in the last 30 days"):
@@ -1474,15 +1516,73 @@ def test_a_file_whose_time_does_not_say_when_the_export_was_made(tmp_path, clock
     assert ({r for part in splits(tmp_path / "next") for r in part} == set(rows)) is there
 
 
+@pytest.mark.parametrize("ahead", [100_000, 50 * 60_000, 3 * HOUR], ids=["100 seconds", "50 minutes", "3 hours"])
+def test_an_order_dated_after_the_export_was_made(live, ahead):
+    """A till whose clock is fast, or an order typed in for later, is the last of the export. The orders that come between the export and its date are new."""
+    d, rows = live
+    before = [r for r in rows if r[2] < day(7)]
+    made = max(ts for _, _, ts in before) + 60_000
+    since = [("c1", "i1", made + 30_000), ("c2", "i2", made + 20 * 60_000), ("c3", "i3", made + 2 * HOUR)]
+    till = ("c4", "i4", made + ahead)
+    split.main([written(d, "till", [*before, till], made), str(d / "till"), "--timezone", "UTC"])
+    from_events(d, "next", "till", [r for r in rows if r[2] >= day(14)] + since)
+    assert {r for part in splits(d / "next") for r in part} == {*rows, till, *since}
+
+
+def test_orders_that_a_file_dated_too_late_leaves_out_are_all_counted(live, capsys):
+    """The clock of the shop is 20 minutes ahead, and so is the time that it gives the file. The orders of the 20 minutes after the export count as cancelled, and
+    the report says how many they are."""
+    d, rows = live
+    before = [r for r in rows if r[2] < day(7)]
+    end = max(ts for _, _, ts in before)
+    split.main([written(d, "fast", before, end + 60_000), str(d / "fast"), "--timezone", "UTC"])
+    capsys.readouterr()
+    lost = [(f"c{n}", f"i{n}", end + n * 60_000) for n in (2, 6, 13)]
+    from_events(d, "next", "fast", [r for r in rows if r[2] >= day(14)] + lost, lag=-20 * 60_000)
+    assert "left out: 3 purchases came" in capsys.readouterr().out
+    assert not set(lost) & {r for part in splits(d / "next") for r in part}
+
+
+MADE_UP = [(f"x{n}", "i1", n + 1) for n in range(6)]
+TILL, BEFORE, SINCE = ("c4", "i4", 50), [("c1", "i1", 10)], [("c2", "i2", 30), ("c3", "i3", 45)]
+
+
+@pytest.mark.parametrize("first, second, sent_, there, says, options", [
+    (([], 10), ([], 4 * 1440), MADE_UP, [], "left out: 6 purchases came", ()),
+    (([], 4 * 1440), ([], 10), SINCE, SINCE, "", ()),
+    (([TILL], 1), ([TILL, *BEFORE], 21), [*BEFORE, *SINCE], [TILL, *BEFORE, *SINCE], "", ()),
+    (([], 0), ([], 20), MADE_UP, MADE_UP, "", ()),
+    ((MADE_UP, 10), ([], 20), MADE_UP, MADE_UP, "", ()),
+    ((MADE_UP, 10), ([], 20), MADE_UP, [], "left out: 6 purchases came", ("--last", "")),
+], ids=["the same file copied anew", "the file itself after its copy", "a last order dated ahead in both", "no order since but cancelled ones", "an older file copied anew, or cancelled ones that the last export has", "the same, and the owner says so"])
+def test_an_export_without_a_later_order(live, capsys, first, second, sent_, there, says, options):
+    """The orders that each export has beside the shop's, and when its file was made, in minutes from the shop's last order. An export without an order later than the last
+    one's may be an old file copied anew, so what came since the last one is new, and what had been cancelled before that stays out. Where nothing but cancelled orders came
+    since, these are back, unless the round has --last '' (D437)."""
+    d, rows = live
+    end = max(ts for _, _, ts in rows if ts < day(7) - HOUR)
+    rows = [r for r in rows if not end < r[2] < day(7)]
+
+    def at(some):
+        return [(u, i, end + minute * 60_000) for u, i, minute in some]
+    for name, (more, made), last in (("first", first, ()), ("second", second, ("--last", str(d / "first"), *options))):
+        path = written(d, name, [r for r in rows if r[2] <= end] + at(more), end + made * 60_000 + 30_000)
+        split.main([path, str(d / name), "--timezone", "UTC", *last])
+    capsys.readouterr()
+    from_events(d, "next", "second", [r for r in rows if r[2] >= day(14)] + at(sent_))
+    assert {r for part in splits(d / "next") for r in part} == {*rows, *at(there)}
+    assert re.findall(r"left out: \d+ purchases came", capsys.readouterr().out) == [says] * bool(says)
+
+
 def test_a_shop_whose_clock_is_ahead(live):
-    """The first orders after the export come before its end by the gateway's clock, and are in the round. Events hours ahead are of another zone. The last orders
-    of the export would then count twice, and the round stops."""
+    """The first orders after the export come before its end by the gateway's clock, and are in the round. One that was cancelled before the export, and is dated after
+    its last order, is not. Events hours ahead are of another zone. The last orders of the export would then count twice, and the round stops."""
     d, rows = live
     end = max(ts for _, _, ts in rows if ts < day(7))
     split.main([written(d, "ahead", [r for r in rows if r[2] < day(7)], end - 4 * 60_000), str(d / "ahead"), "--timezone", "UTC"])
     rows = rows + [("c1", "i1", end + 2 * 60_000), ("c2", "i2", end + 4 * 60_000)]
     week = [r for r in rows if r[2] >= day(14)]
-    from_events(d, "next", "ahead", week, lag=-5 * 60_000)
+    from_events(d, "next", "ahead", [*week, ("x", "i1", end + 30_000)], lag=-5 * 60_000)
     assert {r for part in splits(d / "next") for r in part} == set(rows)
     with pytest.raises(SystemExit, match="the last export gives its orders 3 hours earlier than your shop sent them"):
         from_events(d, "zone", "last", [(u, i, ts + 3 * HOUR) for u, i, ts in week], lag=-3 * HOUR)
@@ -1493,9 +1593,11 @@ def test_a_shop_whose_clock_is_ahead(live):
     ("UTC", lambda rows: [r for r in rows if r[2] >= day(10)], "only 69 came as events, and half is the least. The other 79 may be"),
     ("UTC", lambda rows: [("C-" + u, i, ts) for u, i, ts in rows], "only 0 came as events"),
     ("UTC", lambda rows: [r for r in rows if r[2] < day(7)], "no purchase has come since the last export ended at "),
+    ("UTC", lambda rows: [r for r in rows if r[2] < day(7)] + [("x", f"i{n}", max(ts for _, _, ts in rows if ts < day(7)) + 1000 * n) for n in (1, 2)],
+     "no purchase has come since the last export was made, at .* UTC, but 2 that came before that are not in it, so they count as cancelled"),
     ("Australia/Melbourne", lambda rows: rows, "the last export gives its orders 11 hours earlier than your shop sent them, as with a wrong --timezone"),
     ("America/New_York", lambda rows: rows, "the last export gives its orders 5 hours later than your shop sent them"),
-], ids=["Kafka is new", "sent since three days before", "another ID", "none since", "a zone east of the shop's", "a zone west of it"])
+], ids=["Kafka is new", "sent since three days before", "another ID", "none since", "none since but cancelled ones", "a zone east of the shop's", "a zone west of it"])
 def test_events_that_do_not_follow_the_export(live, zone, change, says):
     """Kafka lost its data, the shop began to send later or stopped, or the two write an order differently: the split stops and writes nothing."""
     d, rows = live

@@ -36,6 +36,7 @@ FIELD = 255  # bytes: Mailchimp cuts what is longer, and half an address leads n
 ASKED = 100  # the most items that an answer holds
 PAUSE = 1 / 50  # seconds before each request: the gateway of docs/SHELF-SHOPIFY.md takes 100 a second, and the shop's pages keep half of them (D457)
 TRIES = 60  # with a second between them, for an answer that the gateway refuses because too many ask, or gives in part
+LATE = 8  # days since the newest order in the bundle's files, from which on a week's round was missed
 CLOSED = "stream_window_empty"  # what an answer says if the gateway has no order of the STREAM_DAYS before the time asked for
 HALF = 1 / 2  # the share of the contacts who are customers under which a note says so (D455)
 ADDRESS = re.compile(r"[^@\s]+@[^@\s]+")
@@ -193,6 +194,8 @@ def main(argv):
         print("the newest order in the gateway's files is of " + ", and that of the purchases sent since of ".join(dates))
         if time.time() - at > split.SHORT * 86_400:
             print("note: your shop's newest orders are missing, if it had any since. Export the orders and the products, do the week's round, and make the file again")
+        elif files and time.time() - files > LATE * 86_400:
+            print("note: the last round is over a week old. The lists are made with its bundle, also if your shop sends its purchases: do the week's round, and make the file again")
     print(f"asking the gateway for each, which takes up to {len(once) * PAUSE // 45 + 1:.0f} min", flush=True)  # the pauses are three quarters of it or more
     known, kinds, first, offered = 0, [], {}, set()
     try:

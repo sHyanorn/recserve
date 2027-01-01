@@ -1,12 +1,39 @@
 package infratest
 
 import (
+	"fmt"
 	"io"
+	"math/rand/v2"
 	"net"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
+
+// FreeAddr tries the ports after firstPort, which is random so that two runs on
+// one machine seldom try the same ones, and has tried so many.
+var (
+	firstPort = 20_000 + rand.Int64N(10_000)
+	tried     atomic.Int64
+)
+
+// FreeAddr returns a loopback address that nothing listens on, another at each
+// call. Its port is below those that the system gives to outgoing connections
+// and to listeners on port 0, so that none of them takes it before the program
+// it is for listens there (D178).
+func FreeAddr(t testing.TB) string {
+	t.Helper()
+	for range 1000 {
+		addr := fmt.Sprint("127.0.0.1:", firstPort+tried.Add(1))
+		if ln, err := net.Listen("tcp", addr); err == nil {
+			ln.Close() //nolint:errcheck // only its address is used
+			return addr
+		}
+	}
+	t.Fatalf("no free port in the 1,000 up to %d", firstPort+tried.Load())
+	return ""
+}
 
 // Proxy is a TCP proxy in front of a server, for tests that take the
 // server away: it passes connections on, refuses them, or accepts them and
@@ -27,9 +54,8 @@ type Proxy struct {
 // target. It is closed when the test ends.
 func NewProxy(t testing.TB, target string) *Proxy {
 	t.Helper()
-	p := &Proxy{t: t, target: target, addr: "127.0.0.1:0", conns: map[net.Conn]bool{}}
+	p := &Proxy{t: t, target: target, addr: FreeAddr(t), conns: map[net.Conn]bool{}}
 	p.Pass()
-	p.addr = p.ln.Addr().String()
 	t.Cleanup(p.Refuse)
 	return p
 }
