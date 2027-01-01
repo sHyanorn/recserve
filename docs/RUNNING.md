@@ -587,6 +587,7 @@ curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/we
 TAG=0.7.0 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
 TAG=0.7.0 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 cp -p .env .env.0.4.0
+rm -f .env.before    # of a round of 0.4.0, whose bundle the new gateway refuses
 grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.0.4.0 > .env
 printf '%s\n' TAG=0.7.0 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
 docker compose up -d
@@ -761,8 +762,11 @@ week=$(ls -d week-* | tail -n 1)
 sed -i -E '/^(BUNDLE|PRELOAD)=/d' .env
 echo "BUNDLE=$(ls -d "$week"/bundle/*)" >> .env
 echo "PRELOAD=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz" >> .env
+rm -f .env.before    # it names 0.5.0
 docker compose up -d    # with docker run: docker rm -f recserve, and start the new image with these
 ```
+
+**In this first week there is no bundle to go back to.** The refused round has left `.env.before` with 0.5.0 in it. The lines of [SHOPS.md](SHOPS.md#each-week) that go back a week would start that version again without a word, so the commands above delete the file. If you have moved already and no round has ended with a new bundle since, delete it now. If this week's export was wrong, run the round again with a right one.
 
 ### Back to 0.6.1
 
