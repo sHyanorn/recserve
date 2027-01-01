@@ -182,7 +182,7 @@ long splits "$@" > "$out" || {
 }
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
-list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|count as cancelled|over 30 days before the last export|That is most of them|in capital letters alone|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|no row is new|not compared with the last export|no list of the items for sale|Are these your customers' "$out" || true)
+list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|taken as products for sale|came since the last export|count as cancelled|over 30 days before the last export|That is most of them|in capital letters alone|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|no row is new|not compared with the last export|no list of the items for sale|Are these your customers' "$out" || true)
 list+=${behind:+${list:+$'\n'}$behind}
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts) made=0 older=

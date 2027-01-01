@@ -2651,6 +2651,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D226 The split names a column that says refunded, and takes the rows
 - Date: 2026-12-25
+- Amended by D481: more words, and flags
 - State: in for 0.5.0
 - Rows of refunded orders counted as purchases in silence, also where a column of the file said so
 - Decision: if the whole cell of a column that the split does not read is refunded, voided, expired, cancelled, failed or test, in any case, alone or after `wc-`, `order` or `fully`, the output names the column, how many rows kept say so, and that they were taken. The first four are what `shopify.py` leaves out, and it counts an order refunded in part as bought, so that is not among them
@@ -3896,6 +3897,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D308 The categories come from the list for sale
 - Date: 2026-12-26
+- Amended by D480: `Published` is read by whatever column the item is known
 - The file of the items for sale is exported each week already. A column `categories` in it names those of each item, written as WooCommerce writes them: `Clothing > Hoodies, Sale`, with a comma in a name behind a backslash. An item is in each of them and in those above. No other column is read, so no list of before changes what is built
 - **`split` takes WooCommerce's export of products as it is,** with `ID`, `Name`, `Published` and `Categories`, and the two lines of awk are gone from SHOPS.md: they cut at every comma, and a cell of categories has some. The export names its columns in the shop's language, `Veröffentlicht` in a German one, so in a file of these four alone they are known by their places. What stands in `Published` must be one of WooCommerce's four numbers, so that another file is not taken for one
 - Held to WooCommerce's own code, `WC_CSV_Exporter` of its main branch on this day: `implode_values` puts `, ` between two names and a backslash before a comma in one, and turns `&amp;` into `&`; `format_term_ids` puts ` > ` between levels; `escape_data` puts `'` before a cell that starts with `=`, `+`, `-` or `@`. These functions and WordPress's `get_term_parents_list` were run on made-up names with a comma, `&`, `'`, ` > ` and `-` in front: the line of PHP in SHOPS.md gives for each the name that the split reads
@@ -5619,7 +5621,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Problem: under a name such as `Menge`, `Qty Ordered` or `Quantity (- Refund)` the quantity was not read. Rows with -1 counted as purchases and nothing said so, though docs/RUNNING.md promises that they are left out
 - Decision:
   1. `Quantity (- Refund)` is a usual name now. WooCommerce's plugin Advanced Order Export gives it to the quantity less what went back. A file that has `Quantity` too is asked which one is meant, as with any two
-  2. Without a column of a usual name the output has one line that begins with `warning:`. It names each column not read that may be the quantity, the number of its rows with 0 or less, and `--quantity-column`. Such a column holds whole numbers alone, at least one of them below 0, and more than half of them above 0. `weekly.sh` shows the line at its end, by the words `taken as purchases`, which it looks for already
+  2. Without a column of a usual name the output has a line that begins with `warning:` for each column not read that may be the quantity, as a rule one. It gives the column, the number of its rows with 0 or less, and `--quantity-column`. Such a column holds whole numbers alone, at least one of them below 0, and more than half of them above 0. `weekly.sh` shows the line at its end, by the words `taken as purchases`, which it looks for already
 - Rationale: 0 alone tells nothing. In the made-up exports of the test a tax, a discount, a parent's number, a stock count and a free order's total have it, and a line on any of them would teach the owner to read past the warning. A return has -1, and most rows of a quantity have 1 or more. A discount written as -5 is 0 or less in all its rows, and a latitude is no whole number
 - **What it misses:** returns that the column has as 0 and not below, as under another name for `Quantity (- Refund)`; returns in a column of their own, as Magento's `qty_refunded`; a column with an empty cell, a word or a part of a piece in any row, as `0.5`, or with a mark for thousands, as `1,250`; and a file of which half the rows or more are returns. Shopify's export does not say which line went back
 - **Where it speaks without need:** at a stock count below 0, as of items sold before they are there, and at points or a balance in whole numbers that are seldom 0 or less. A total in whole money with refunds below 0 is named beside the quantity. Its rows are returns too, but it leaves out a free order with them
@@ -5644,3 +5646,23 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: the new lines go into `.env.new`, a copy of `.env` with its owner and mode. `sync` writes it, `.env.before` and the bundle to the disk, `mv` puts it in the place of `.env`, and `sync .` writes that down. A full disk now leaves the old `.env` as well
 - Tests: `test_a_power_cut_costs_no_bundle_that_env_names` keeps a second link to the old file, which must still have its lines after the round, and looks at the mode and at what each `sync` finds. It fails if `.env` is written in place, without the first `sync` and without the copy. No power was cut for it
 - Limits: somebody who may write `.env` and does not own it becomes its owner, as `cp -p` cannot give a file away. An `.env` that is a link becomes a file, as it did with the `mv` of the way back
+
+## D480 A product that is not published is not for sale, by whatever column the list names it
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D308
+- Problem: `Published` was read only in a list whose first column is `ID`, and without `--item-column`. A WooCommerce shop that writes the SKU into its orders had to add `--item-column SKU`, and then every draft and private product in its list was for sale, and the output said `left out: 0 rows`
+- Decision:
+  1. A list with a column `Published` has it read, whatever column names the item. A value that is none of WooCommerce's four numbers stops the split as before, and the message says to give a column of another meaning another name
+  2. If a column not read holds `draft`, `archived`, `private`, `unpublished`, `inactive`, `disabled`, `hidden` or `trash`, a warning names it, the number of rows, and what to do. So it does for WooCommerce's `Published` in another language, which is known by its values: without a column `Published`, the first column with nothing but 1, 0, -1 and 2, if it has 0 or -1. `weekly.sh` shows the line at its end
+  3. `shopify.py` warns if the export of products has no column `Published on online store`. It is a warning and no stop, since nothing in this repository shows that Shopify always writes the column
+  4. Where the list gives no category, a note says what a request for one gets. `weekly.sh` does not repeat it at its end
+- Rationale: the sentence is that of D226 for the orders, one function writes both. To leave the products out by such a column would take a guess for the owner's word, and a stock flag has the same numbers
+- Limits: a list with a 0 in a column of 0 and 1 that stands first, as `featured`, gets the warning without need, each week. A status in another language, and a status as a number of another shop system, as Magento's 2 for a product that is switched off, get none. A list that `weekly.sh` has carried on from a round before stays as it is until the next one is given
+- Tests: `test_products_that_are_not_on_sale` with WooCommerce's full export, one that begins with the SKU, a Spanish one and a list with `Status`. The first two fail if `Published` is read with `ID` alone, the others if nothing is said. `test_an_export_that_does_not_say_what_the_online_store_shows`
+
+## D481 More words and flags of orders that the customer did not keep
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D226
+- Decision: `refund`, `return`, `returned`, `declined`, `chargeback` and `credit note` are among the words of D226. A date in `Cancelled at` says the same, and `true`, `yes`, `y` or `1` in a column called `refunded`, `cancelled` or `test`, with `is_` before it or without. The rows are taken, and the line of D226 names the column. An amount in `refunded`, as `19.90`, is none, since it may be a part of the order
+- Limits: the words are English. tools/bundle/README.md says to filter in the shop's admin in another language. A list of each language's words would not end, and what it lacks would stay silent
+- Tests: `test_flags_and_other_words_of_orders_undone`. It fails without the words, the flags or the date

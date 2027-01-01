@@ -56,6 +56,7 @@ note: --timezone, TIMEZONE of make split, names the shop's zone if it is another
 left out: 12 rows without a user
 left out: 4 rows with a quantity of 0 or below in 'Quantity', as cancellations and returns have
 left out: 9 rows of 3 items that for-sale.csv does not list
+note: no category was read in for-sale.csv, so a request for one gets a 404, and an item page goes on with the best sellers of the whole shop. A column called categories names those of each item
 left out: 5 rows that repeat another row's user, item and time
 kept: 602 rows of 41 users and 30 items, {iso(train[0][2])} to {iso(test[-1][2])} UTC
 note: 1 of the 31 items that for-sale.csv lists have no row here, so they cannot be recommended: they are new, or never sold, or the two files write their IDs differently
@@ -541,6 +542,26 @@ def test_most_categories_are_gone(tmp_path, capsys, clock, head, names, gone):
         assert re.search(re.search(r"^list=\$\(grep -E '([^']*)'", (ROOT / "deploy/weekly.sh").read_text(), re.M)[1], lines[0])
 
 
+# Lists of 30 items of which 27 to 29 are not on sale, by the SKU.
+@pytest.mark.parametrize("head, row, kept, says", [
+    ("ID,Type,SKU,Name,Published,Is featured?", "{n},simple,{item},Thing,{on},0", 27, None),
+    ("SKU,Name,Published,Categories", "{item},Thing,{on},Toys", 27, None),
+    ("ID,Tipo,SKU,Nombre,Publicado,¿Está destacado?", "9{n},simple,{item},Cosa,{on},0", 30, "3 rows were taken as products for sale, though 'Publicado', a column that the split does not read, has '0' (2), '-1' (1)"),
+    ("SKU,Name,Status", "{item},Draft,{word}", 30, "3 rows were taken as products for sale, though 'Status', a column that the split does not read, has 'Archived' (2), 'draft' (1)"),
+    ("SKU,Name,Stock,Position", "{item},Private,{n},1", 30, None),
+], ids=["all columns", "SKU first", "Spanish", "a status", "neither"])
+def test_products_that_are_not_on_sale(tmp_path, capsys, clock, head, row, kept, says):
+    """Published is read by whatever column the items are known, and a draft or a private product is not for sale. Where another column says so, a warning names it (D480)."""
+    export(tmp_path / "e.csv", ("user_id", "SKU", "timestamp"))
+    (tmp_path / "s.csv").write_text("\n".join([head, *(row.format(n=k, item=f"i{k}", on=1 if k < 27 else -1 if k == 27 else 0, word="active" if k < 27 else "draft" if k == 27 else "Archived")
+                                                       for k in range(30))]) + "\n")
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--item-column", "SKU", "--for-sale", str(tmp_path / "s.csv")])
+    out = capsys.readouterr().out
+    assert {i for part in splits(tmp_path / "d") for _, i, _ in part} == {f"i{k}" for k in range(kept)}
+    assert [line.startswith(f"warning: {says}: take out of {tmp_path}/s.csv what customers must not see") for line in shown_at_the_end(out)] == [True] * bool(says)
+    assert ("note: no category was read in " in out) == ("Categories" not in head)
+
+
 @pytest.mark.parametrize("text, says", [
     ("id,name,color,price\ni1,Shirt,red,3\n", "line 2: 'color' is 'red'; want 1, 0, -1 or 2, as WooCommerce's export of products has"),
     ("ID,Name,Categories\n1,Thing,Toys\n", "line 1: 'ID,Name,Categories' lacks the column 'Published'. In WooCommerce open Products, Export and choose the columns ID, Name, Published"),
@@ -861,6 +882,14 @@ def test_a_list_that_lacks_what_sells(tmp_path, capsys, clock):
     assert "s.csv lacks 4 of the 9 items that sold" in capsys.readouterr().out.splitlines()[-1]
 
 
+def shown_at_the_end(out):
+    """The lines on rows taken, which weekly.sh shows again at its end."""
+    words = re.search("^list=.*grep -E '([^']*)'", (ROOT / "deploy/weekly.sh").read_text(), re.MULTILINE)[1]
+    lines = [line for line in out.splitlines() if " were taken as " in line]
+    assert all(re.search(words, line) for line in lines)
+    return lines
+
+
 def order(value):
     """What Shopify writes on the first line of an order alone."""
     return lambda k, back: "" if k % 2 else value
@@ -878,14 +907,14 @@ PLAIN = {"discount": lambda k, back: 0 if k % 4 else -5, "tax": "0.00", "total":
 
 
 @pytest.mark.parametrize("item, columns, more, named", [
-    ("Lineitem sku", SHOPIFY, {}, None),
-    ("SKU", WOOCOMMERCE, {"Quantity (- Refund)": lambda k, back: 1 - back}, None),
-    ("SKU", WOOCOMMERCE, {"Quantity less returns": lambda k, back: 1 - 2 * back}, "'Quantity less returns' (11 rows)"),
-    ("sku", MAGENTO, {"qty_ordered": "1.0000", "qty_refunded": lambda k, back: f"{back:.4f}"}, None),
-    ("sku", MAGENTO, {"qty_ordered": lambda k, back: "-1.0000" if back else "2.0000"}, "'qty_ordered' (11 rows)"),
-    ("sku", PLAIN, {"Menge": 1}, None),
-    ("sku", PLAIN, {"Menge": lambda k, back: "1-" if back else 1}, "'Menge' (11 rows)"),
-    ("sku", PLAIN, {"Menge": lambda k, back: 0 if k == 7 else 1 - 2 * back, "Yen": lambda k, back: 1200 - 2400 * back}, "'Menge' (12 rows), 'Yen' (11 rows)"),
+    ("Lineitem sku", SHOPIFY, {}, {}),
+    ("SKU", WOOCOMMERCE, {"Quantity (- Refund)": lambda k, back: 1 - back}, {}),
+    ("SKU", WOOCOMMERCE, {"Quantity less returns": lambda k, back: 1 - 2 * back}, {"Quantity less returns": 11}),
+    ("sku", MAGENTO, {"qty_ordered": "1.0000", "qty_refunded": lambda k, back: f"{back:.4f}"}, {}),
+    ("sku", MAGENTO, {"qty_ordered": lambda k, back: "-1.0000" if back else "2.0000"}, {"qty_ordered": 11}),
+    ("sku", PLAIN, {"Menge": 1}, {}),
+    ("sku", PLAIN, {"Menge": lambda k, back: "1-" if back else 1}, {"Menge": 11}),
+    ("sku", PLAIN, {"Menge": lambda k, back: 0 if k == 7 else 1 - 2 * back, "Yen": lambda k, back: 1200 - 2400 * back}, {"Menge": 12, "Yen": 11}),
 ], ids=["Shopify", "WooCommerce", "WooCommerce, renamed", "Magento", "Magento with returns", "plain", "plain with returns", "plain in whole money"])
 def test_returns_in_a_column_that_is_not_read(tmp_path, capsys, clock, item, columns, more, named):
     """Rows with -1 in a column of another name count as purchases, and a warning names it, which weekly.sh shows at its end. A discount, a tax, a free order, a stock count,
@@ -897,9 +926,9 @@ def test_returns_in_a_column_that_is_not_read(tmp_path, capsys, clock, item, col
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--item-column", item])
     out = capsys.readouterr().out
     assert ("left out: 11 rows with a quantity of 0 or below" in out) == ("Quantity (- Refund)" in columns)
-    shown = re.search("^list=.*grep -E '([^']*)'", (pathlib.Path(__file__).parents[2] / "deploy/weekly.sh").read_text(), re.MULTILINE)[1]
-    warnings = [line for line in out.splitlines() if line.startswith("warning:")]
-    assert len(warnings) == bool(named) and all(f"see {named}. If that is the quantity, name it with --quantity-column" in w and re.search(shown, w) for w in warnings)
+    warnings = shown_at_the_end(out)
+    assert len(warnings) == len(named) and all(line.startswith(f"warning: {rows} rows were taken as purchases, though {name!r}, a column that the split does not read, has 0 or less "
+                                               f"({rows}): if it is the quantity, name it with --quantity-column") for line, (name, rows) in zip(warnings, named.items()))
 
 
 def test_orders_that_the_customer_did_not_keep(tmp_path, capsys, clock):
@@ -914,6 +943,20 @@ def test_orders_that_the_customer_did_not_keep(tmp_path, capsys, clock):
     assert ("note: 150 rows were taken as purchases, though 'Financial Status', a column that the split does not read, has 'Refunded' (38), 'wc-cancelled' (38), "
             "'refunded' (37): leave out orders not paid yet, refunded, voided, expired, cancelled or failed and test orders in the shop's admin") in out
     assert "note: 1 rows were taken as purchases, though 'note', a column that the split does not read, has 'Voided' (1): " in out
+
+
+@pytest.mark.parametrize("column, cell, has", [
+    ("Cancelled at", "2026-12-01 08:00:00 -0500", "a date"), ("Canceled At", "0000-00-00", None), ("Paid at", "2026-12-01", None), ("is_refunded", "1", "'1'"), ("Refunded", "True", "'True'"),
+    ("refunded", "0", None), ("refunded", "19.90", None), ("is_test", "yes", "'yes'"), ("test", "false", None), ("gift", "1", None),
+    ("Type", "Return", "'Return'"), ("Type", "refund", "'refund'"), ("Type", "Credit note", "'Credit note'"), ("Status", "chargeback", "'chargeback'"), ("Status", "wc-returned", "'wc-returned'"),
+    ("Status", "Declined", "'Declined'")])
+def test_flags_and_other_words_of_orders_undone(tmp_path, capsys, clock, column, cell, has):
+    export(tmp_path / "e.csv")
+    head, *rows = csv.reader(open(tmp_path / "e.csv", newline=""))
+    with open(tmp_path / "s.csv", "w", newline="") as f:
+        csv.writer(f).writerows([[*head, column], *([*r, cell if k == 9 else ""] for k, r in enumerate(rows))])
+    split.main([str(tmp_path / "s.csv"), str(tmp_path / "d")])
+    assert [f"though {column!r}, a column that the split does not read, has {has} (1): leave out orders" in line for line in shown_at_the_end(capsys.readouterr().out)] == [True] * bool(has)
 
 
 @pytest.mark.parametrize("word, noted", [("Pending payment", True), ("wc-pending", True), ("On hold", True), ("wc-on-hold", True), ("on-hold", True), ("unpaid", True),

@@ -281,6 +281,14 @@ def test_an_older_products_export(run):
     assert [i for _, i, _ in rows] == ["bed", "bed"] and "sample" not in for_sale and "bed" in for_sale
 
 
+def test_an_export_that_does_not_say_what_the_online_store_shows(run):
+    """Then a product that it does not show is for sale, and a line says so."""
+    for head, products in ((HEAD, PRODUCTS), (HEAD[:-1], [r[:-1] for r in PRODUCTS])):
+        _, for_sale, out = run([line()], head=head, products=products)
+        assert ("sample" in for_sale) == ("warning: products_export.csv has no column 'Published on online store', so each active product counts as for sale" in out) == (len(head) < len(HEAD))
+        shutil.rmtree("out")
+
+
 def test_a_product_with_three_options(run):
     products = [("Coat", "coat", "Active", "", "S", "Red", "Wool"), ("Coat", "other-coat", "Active", "", "S", "Red", "Silk")]
     rows, *_ = run([line(sku="", item="Coat - S / Red / Silk")], products=products,

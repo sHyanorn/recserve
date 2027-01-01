@@ -48,10 +48,10 @@ def write_shopify(d, now=None, new=()):
                           f"{when} +0000", 1, name, sku, ""])
     write(d / "orders_export.csv", ["Name", "Email", "Financial Status", "Payment Method", "Created at", "Lineitem quantity", "Lineitem name",
                                     "Lineitem sku", "Cancelled at"], lines)
-    products = [row for t in range(31) for row in ([f"Thing {t:02d}", f"thing-{t:02d}", "Active", f"T{t:02d}S", "S", ["Toys", "Books"][t % 2], "sale" * (t % 5 == 0)],
-                                                   ["", f"thing-{t:02d}", "", f"T{t:02d}L", "L", "", ""])]
-    write(d / "products_export.csv", ["Title", "URL handle", "Status", "SKU", "Option1 value", "Type", "Tags"],
-          [*products, ["Parcel Protection", "parcel-protection", "Active", "PARCEL", "1.95", "", ""]])
+    products = [row for t in range(31) for row in ([f"Thing {t:02d}", f"thing-{t:02d}", "Active", f"T{t:02d}S", "S", ["Toys", "Books"][t % 2], "sale" * (t % 5 == 0), "true"],
+                                                   ["", f"thing-{t:02d}", "", f"T{t:02d}L", "L", "", "", ""])]
+    write(d / "products_export.csv", ["Title", "URL handle", "Status", "SKU", "Option1 value", "Type", "Tags", "Published on online store"],
+          [*products, ["Parcel Protection", "parcel-protection", "Active", "PARCEL", "1.95", "", "", "true"]])
 
 
 def write_woocommerce(d, now=None, new=()):

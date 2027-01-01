@@ -96,8 +96,12 @@ NAMES = {
 # What a cell says of an order that its customer did not keep, in shopify.py's words and those of other shops: refunded in part is not among them (D226).
 # Or that nobody has paid: pending alone is not among them, as a paid order's delivery is pending too (D452).
 UNDONE = {pre + word for pre in ("", "wc-", "order ", "fully ", "fully_")
-          for word in ("refunded", "voided", "expired", "cancelled", "canceled", "failed", "test",
+          for word in ("refunded", "refund", "returned", "return", "credit note", "chargeback", "declined", "voided", "expired", "cancelled", "canceled", "failed", "test",
                        "pending payment", "on hold", "on-hold", "unpaid")} | {"test order", "wc-pending"}
+# The columns, by plain, in which one of YES says the same, and those in which a date does.
+FLAGS, YES, CANCELLED = {"isrefunded", "refunded", "iscancelled", "iscanceled", "cancelled", "canceled", "istest", "test"}, {"true", "1", "yes", "y"}, {"cancelledat", "canceledat"}
+# What a cell of a list for sale says of a product that customers do not see (D480).
+UNSOLD = {"draft", "archived", "private", "unpublished", "inactive", "disabled", "hidden", "trash"}
 # The columns that hold an item's name; one called name alone may hold a customer's or an order's in the export, and only the list's is taken (D302).
 TITLES = {"description", "title", "itemname", "itemtitle", "itemdescription", "productname", "producttitle", "productdescription"}
 # A column with fewer customers than FEW, each with OFTEN orders on the mean or more, or one with over half of the rows, may be a country's or a till's (D303).
@@ -187,6 +191,12 @@ def several(item, alone):
     return most.get(len(ends), 0) > 1
 
 
+def taken_as(what, column, words):
+    """That rows were taken as what, though column, which is not read, says otherwise in words, a count of each."""
+    return (f"{words.total()} rows were taken as {what}, though {column!r}, a column that the split does not read, has "
+            f"{', '.join(f'{word} ({n})' for word, n in words.most_common(3))}:")
+
+
 def find_columns(path, head, named):
     """The index in head of each column of named, a dict from a key of NAMES to the name given or None: that of the
     quantity only if head has one."""
@@ -215,7 +225,7 @@ def find_columns(path, head, named):
 
 
 def list_columns(path, head, item):
-    """The places in head, that of a list for sale, of the item, its name, WooCommerce's Published and the categories, None for what it lacks. WooCommerce
+    """The places in head, that of a list for sale, of the item, its name, WooCommerce's Published, by whatever column the item is known (D480), and the categories, None for what it lacks. WooCommerce
     names the columns of its export of products in the shop's language, so in one of ID, Name, Published and Categories alone they are known by their places."""
     names = [plain(name) for name in head]
     places = {name: i for i, name in enumerate(names)}
@@ -227,7 +237,7 @@ def list_columns(path, head, item):
                  "Categories, as docs/SHOPS.md says")
     at = 0 if woocommerce else find_columns(path, head, {"item": item})["item"]
     title = next((i for i, name in enumerate(names) if name in TITLES | {"name"} and i != at), None)
-    return at, title, places["published"] if woocommerce else None, places.get("categories")
+    return at, title, places.get("published"), places.get("categories")
 
 
 def categories_of(cell):
@@ -794,7 +804,8 @@ def main(argv):
         rows = rows_of(a.for_sale)
         _, head = next(rows)
         at, title, published, categories = list_columns(a.for_sale, head, a.item_column if a.item_column in head else None)
-        for_sale, shown = set(), None if categories is None else {}
+        for_sale, shown, unsold = set(), None if categories is None else {}, {}
+        states = {i: Counter() for i in range(len(head)) if published is None}  # the columns that hold WooCommerce's numbers of Published alone: how many of each but 1
         for n, row in rows:
             if len(row) != len(head):
                 sys.exit(f"{a.for_sale} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
@@ -803,14 +814,25 @@ def main(argv):
             if published is not None and (state := row[published].strip()) != "1":  # but 0 of a private product, -1 of a draft or 2 of one that waits
                 if state not in ("0", "-1", "2"):
                     sys.exit(f"{a.for_sale} line {n}: {head[published]!r} is {state!r}; want 1, 0, -1 or 2, as WooCommerce's export of products has in "
-                             "the third of its columns ID, Name, Published and Categories")
+                             "Published, the third of its columns ID, Name, Published and Categories. If the column says something else, give it another name")
                 continue
+            for i in set(range(len(head))) - {at, title, categories}:
+                if (cell := row[i].strip()).lower() in UNSOLD:
+                    unsold.setdefault(i, Counter())[repr(cell)] += 1
+            for i in list(states):
+                if (cell := row[i].strip()) not in ("1", "0", "-1", "2"):
+                    del states[i]
+                elif cell != "1":
+                    states[i][repr(cell)] += 1
             for_sale.add(row[at].strip())
             for name in () if categories is None else categories_of(row[categories]):
                 shown.setdefault(name, set()).add(row[at].strip())
             for_sale_blanks += row[at] != row[at].strip()
             if title is not None and (name := " ".join(row[title].split())):
                 listed_names[row[at].strip()] = name
+        if (i := min(states, default=None)) is not None and states[i].keys() & {"'0'", "'-1'"}:  # the first, as Published stands before the other flags
+            unsold[i] = states[i]
+        unsold = [taken_as("products for sale", head[i], words) for i, words in unsold.items()]
         with open(a.for_sale, "rb") as f:
             listed = hashlib.file_digest(f, "sha256").hexdigest()
 
@@ -823,6 +845,7 @@ def main(argv):
     col = find_columns(a.csv, head, {"user": a.user_column, "item": a.item_column, "time": a.time_column, "quantity": a.quantity_column})
     quantity, numbers = col.get("quantity"), False
     others, undone = [i for i in range(len(head)) if i not in col.values()], {}  # the columns not read, and what they say of orders undone
+    flags, dates = ({i for i in others if plain(head[i]) in called} for called in (FLAGS, CANCELLED))
     title = next((i for i in others if plain(head[i]) in TITLES), None)
     pieces = {i: (0, False) for i in others} if quantity is None else {}  # the columns not read that hold whole numbers alone: the rows of 0 or less, and whether one is less
     total = no_user = returned = repeats = blanks = last_day = 0
@@ -888,8 +911,10 @@ def main(argv):
         if title is not None and (name := " ".join(row[title].split())):
             names[item] = name
         for i in others:
-            if (cell := row[i].strip()).lower() in UNDONE:
-                undone.setdefault(i, Counter())[cell] += 1
+            if (word := (cell := row[i].strip()).lower()) in UNDONE or i in flags and word in YES:
+                undone.setdefault(i, Counter())[repr(cell)] += 1
+            elif i in dates and re.search("[1-9]", cell):
+                undone.setdefault(i, Counter())["a date"] += 1
         for i, (under, below) in list(pieces.items()):
             minus = MINUS.fullmatch(cell := row[i].strip())
             if not (minus or re.fullmatch(NUMBER, cell)) or re.search("[.,]0*[1-9]", cell):
@@ -975,17 +1000,23 @@ def main(argv):
                   "each counts as a purchase, since the customer of one left out would be offered it again; if they are returns, write them as -1 and "
                   f"split again; if {head[quantity]!r} is not the quantity, name its column with --quantity-column, QUANTITY_COLUMN of make split")
     for i, words in undone.items():
-        print(f"note: {words.total()} rows were taken as purchases, though {head[i]!r}, a column that the split does not read, has "
-              f"{', '.join(f'{word!r} ({n})' for word, n in words.most_common(3))}: leave out orders not paid yet, refunded, voided, expired, cancelled or "
-              "failed and test orders in the shop's admin, with all their lines, and export and split again")
+        print("note: " + taken_as("purchases", head[i], words), "leave out orders not paid yet, refunded, voided, expired, cancelled or failed and test orders in the "
+              "shop's admin, with all their lines, and export and split again")
     # A quantity has -1 for a return and 1 or more in most rows. A discount or a tax has 0 or less in most, and a stock count none below 0 (D477).
-    if back := [f"{head[i]!r} ({under} rows)" for i, (under, below) in pieces.items() if below and 2 * under < len(kept) + repeats]:
-        print(f"warning: rows that hold 0 or less, as returns do, were taken as purchases, and no column has a usual name of the quantity: see {', '.join(back)}. "
-              "If that is the quantity, name it with --quantity-column, QUANTITY_COLUMN of make split, and split again. If not, all is well")
+    for i, (under, below) in pieces.items():
+        if below and 2 * under < len(kept) + repeats:
+            print("warning: " + taken_as("purchases", head[i], Counter({"0 or less": under})), "if it is the quantity, name it with --quantity-column, "
+                  "QUANTITY_COLUMN of make split, and split again. If not, all is well")
     if for_sale is None and a.since is None:
         print("note: there is no list of the items for sale, so every item in the file can be recommended, also one that you no longer sell. --for-sale, FOR_SALE of make split, names one")
     elif for_sale is not None:
         print(f"left out: {len(gone)} rows of {len(set(gone))} items that {a.for_sale} does not list")
+        for told in unsold:
+            print(f"warning: {told} take out of {a.for_sale} what customers must not see, and repeat this. A column called Published is read, if it has WooCommerce's "
+                  "numbers: 1 for a product on sale, and 0 or -1 for another")
+        if not shown:
+            print(f"note: no category was read in {a.for_sale}, so a request for one gets a 404, and an item page goes on with the best sellers of the whole shop. "
+                  "A column called categories names those of each item")
     if shown is not None:
         have = {name: len(its & sold) for name, its in shown.items()}
         largest = sorted(have, key=lambda name: (-have[name], name))[:3]
