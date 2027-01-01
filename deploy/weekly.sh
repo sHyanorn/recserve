@@ -46,14 +46,15 @@ exec 9< .
 flock -n 9 || [ $? != 1 ] || fail "another round runs in this directory. Wait until it has ended, and run this again if you still need it"
 [[ ${1-csv} != -* || $1 = --for-sale ]] && [ -f .env ] || fail 'usage: weekly.sh [CSV] [--for-sale FILE] [OPTION of split...], beside a .env with BUNDLE=<the directory of the bundle served>'
 old=$(setting BUNDLE)
-[ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>"
+[ -d "$old" ] || fail ".env gives BUNDLE=$old, which is no directory here; want that of the bundle served, as day1/bundle/<version>. If it was deleted, the gateway cannot start again. Go back to the bundle before it, mv .env.before .env && docker compose up -d, and run this again. If there is no .env.before, or its bundle is gone too, build one anew (docs/RUNNING.md, The next export by hand, To delete old bundles)"
 held=$(setting PRELOAD)
 [ "$(served 2> /dev/null)" ] || fail "no gateway answers at localhost:8080. Start it with docker compose up -d, or docker start and the name of your container, wait until its log says serving, and run this again"
 serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which .env names. A container started again begins with the bundle and the files that it was made with. Bring back those of .env, and run this again:${held:+
   curl -s localhost:8081/v1/admin/preload -d '$(these "$held")'}
   $(swap_to "$old")"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
-prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.6.1} retention=${retention:-8760h}
+release=0.6.1 # of this script, and of its images if .env has no TAG
+prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-$release} retention=${retention:-8760h}
 hours=${retention%h}
 [[ $hours =~ ^[0-9]{1,6}$ ]] && [ $((10#$hours % 24)) = 0 ] ||
   fail "RETENTION=$retention in .env is no whole number of days in hours, as 8760h is. A bundle is built for whole days, so a gateway with $retention refuses each. Give the gateway, ingest and a new bundle a multiple of 24 hours at once (docs/RUNNING.md, Another retention)"
@@ -64,6 +65,11 @@ last=${held:-${old%/bundle/*}/} # the files of the last export, beside its bundl
 last=${last%%,*} last=${last%/*}
 files=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz
 new= loaded= child= list= out=$(mktemp) err=$(mktemp)
+# An .env from before a move that is put back brings the old release back, and the rounds go through on it.
+if [[ $tag =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $tag != "$release" ]] && printf '%s\n' "$tag" "$release" | sort -CV; then
+  list="note: your shop runs $tag, as TAG in .env says, and this weekly.sh is of $release. To move to $release go by docs/RUNNING.md, From $tag"
+fi
+behind=$list
 
 # A signal ends a step of long at once, and waits for one of whole, which must
 # not stop half way. long runs its step in a process of its own.
@@ -174,6 +180,7 @@ long splits "$@" > "$out" || {
 cat "$err" >&2
 sed '/^Build the bundle/,$d' "$out" # what follows are the commands of the steps below
 list=$(grep -E 'first sold in the last 7 days|had no rows in the last export|is the file of the last export|taken as purchases|came since the last export|count as cancelled|over 30 days before the last export|That is most of them|in capital letters alone|your shop usually has|has no order|categories of the last export|later than now|of the last export are gone|no row is new|not compared with the last export|no list of the items for sale|Are these your customers' "$out" || true)
+list+=${behind:+${list:+$'\n'}$behind}
 
 ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newest_event_ts) made=0 older=
 [ ! -e "$week/Shop.exported" ] || read -r _ _ made < "$week/Shop.exported"
@@ -196,7 +203,7 @@ if [ "${new##*/}" = "${old##*/}" ]; then
   sync # as below
   cat "$out" > .env
   sync .env
-  echo "$csv gives the bundle that is served, $old, so there is nothing to swap, as after the same export twice. The next round goes by the files of $week, which .env names now."
+  echo "$csv gives the bundle that is served, $old, so there is nothing to swap, as after the same export twice. The next round goes by the files of $week, which .env names now. If .env has a new TAG that does not run yet, docker compose up -d starts it."
   exit
 fi
 

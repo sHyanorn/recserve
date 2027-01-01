@@ -123,7 +123,7 @@ export VERSIONS=$dir/versions
 mkdir -p versions/v0.7.0
 ln -s v0.4.0 versions/main # from which the page of 0.4.0 takes its compose.yaml
 cp -r "$root/deploy" versions/v0.7.0/
-sed -i -E "s/:-0\.[0-9]+\.[0-9]+\}/:-0.7.0}/" versions/v0.7.0/deploy/compose.yaml versions/v0.7.0/deploy/weekly.sh
+sed -i -E "s/:-0\.[0-9]+\.[0-9]+\}/:-0.7.0}/; s/^release=[0-9.]+/release=0.7.0/" versions/v0.7.0/deploy/compose.yaml versions/v0.7.0/deploy/weekly.sh
 for name in gateway ingest bundle; do docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:0.7.0"; done
 runs() { # VERSION WHAT: the gateway's image is VERSION's, serves what .env names and knows what customer 1042 bought in start, after WHAT
   local image

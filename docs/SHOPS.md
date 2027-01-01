@@ -251,7 +251,7 @@ Each week export both files again, put them in the place of the old ones, and ru
 
 If your shop sends its purchases, as [the plugin](#on-the-page) does, and most of your orders go through it, `bash weekly.sh` with nothing after it is enough. If you take many by telephone or in a store and keep them elsewhere, go on with an export each week.
 
-It needs a `compose.yaml` with Kafka and Valkey, which keep the purchases. This one takes the place of yours, and `.env` stays and gets one more line:
+It needs a `compose.yaml` with Kafka and Valkey, which keep the purchases. This one takes the place of yours, and `.env` stays and gets one more line. Do it right after a round, since the gateway forgets here what the shop has sent since the last export, until the next one brings it:
 
 ```bash
 docker compose down
