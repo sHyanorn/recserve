@@ -1627,6 +1627,10 @@ def test_a_round_from_events_with_a_new_list(tmp_path, clock, capsys):
     assert after["events"] == before["events"] + len({r for r in rows if r[1] == "i5" and r[2] < day(7)}) and after["items"] == before["items"] + 1 and "i5" not in after["listed"]
     with pytest.raises(SystemExit, match="half.csv lacks .* items that sold in the last 30 days"):
         from_events(tmp_path, "v3", "e0", late, "--for-sale", str(half))
+    for part in ("test", "valid", "train"):  # somebody has deleted the orders of the last round, in part or whole
+        (tmp_path / f"v1/Shop.{part}.csv.gz").unlink()
+        with pytest.raises(SystemExit, match=f"v1/Shop.{part}.csv.gz is gone, and a round without an export needs .* Run one round with a new export, as weekly.sh new-orders.csv with --for-sale"):
+            from_events(tmp_path, "v3", "v1", late)
     assert not (tmp_path / "v3").exists()
 
 

@@ -5875,3 +5875,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **No line for a name that stays unknown.** The thought was a warning on a column not read that is never more than the quantity, and less in some row. It was tried on columns of exports in which nothing is wrong, those of `test_split.py` with the quantity read and a few that the real exports have besides. It spoke at each: at a discount of 0 and `Lineitem fulfillable quantity` in Shopify's, at `Parent Order ID` and the refunds of 0 in WooCommerce's, at `is_virtual`, `qty_invoiced` and `qty_shipped` in Magento's, and at a tax of 0 and a flag in a plain one. With more than half of the rows the same it still spoke at `qty_invoiced` and `qty_shipped`, and at Shopify's column where most orders are not sent yet. An owner would learn to read past it
 - Limits: a name in another language, of another plugin or given by the owner stays unknown, and its returns count if they are 0. D477's warning speaks if some are below 0
 - Tests: `test_the_number_of_pieces_that_went_back`. It fails without the form, the dashes, `qty`, the plural, the languages or the minus
+
+## D492 A round without an export says which orders of the last one are gone
+- Date: 2027-01-01
+- State: in for 0.8.0
+- Problem: if the three files of the orders were deleted and `Shop.exported` was not, `bash weekly.sh` ended in a Python error
+- Decision: the split names the first file that is gone and says to run one round with a new export. It looks before it reads the list for sale, since a new list alone would not help
+- Test: `test_a_round_from_events_with_a_new_list` takes the files away one after the other

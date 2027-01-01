@@ -19,6 +19,7 @@ Nothing to do [from 0.7.0](https://github.com/sHyanorn/recserve/blob/main/docs/R
 ### Fixed
 
 - **Returns under more names of the quantity** counted as purchases without a word. The split now reads `Qty (- Refund)`, `Quantity (- Refunds)`, the name with a long dash or full-width signs, and the names that the plugin Advanced Order Export has in German, French, Spanish and Dutch, as `Menge (- Rückerstattungen)`. If your file has one of these, its returns are rows gone in the first round. If that stops the round, it says so: run the same line again with `--last ''` at its end (D491).
+- **A round without an export** ended in an error of Python if the order files of the last export were gone. It now says which file is missing, and to run a round with a new export (D492).
 
 ## [0.7.0] - 2027-01-07
 

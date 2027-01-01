@@ -563,6 +563,9 @@ def rows_since(path, d, category, since, now, for_sale):
     before the file of that export was made and is no row was cancelled before. One of an item
     that the list for sale does not have, for_sale or without one the last, is left out, since the shop may keep it out of its lists, and nothing tells it from
     a new one (D430). It ends the split if events do not hold what the export has in that week, or if none has come since (D321)."""
+    if gone := [path for path in split_files(d, category) if not os.path.exists(path)]:
+        sys.exit(f"{gone[0]} is gone, and a round without an export needs the orders of the last one that it holds. Run one round with a new export, as weekly.sh new-orders.csv "
+                 "with --for-sale and your other options")
     listed = for_sale
     if listed is None and os.path.exists(left := left_out(d, category)):
         with open(left) as f:
