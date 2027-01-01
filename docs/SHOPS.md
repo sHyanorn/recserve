@@ -186,7 +186,7 @@ What the split and the build do, and how to send purchases as they happen, is in
 
 ### The customer's ID
 
-It is the SHA-256 of the e-mail address, in small letters and without blanks around it. The files and the gateway's logs then hold no address. The ID is not anonymous: whoever knows an address can work out its ID. Keep the files and logs as you keep personal data. Send the ID from your server and not from the customer's browser, since the gateway answers whoever asks. On Shopify [nothing sends it](SHELF-SHOPIFY.md).
+It is the SHA-256 of the e-mail address, in small letters and without blanks around it. The files and the gateway's logs then hold no address, with one exception: `mail` also asks by the address itself until it finds the first customer, and a gateway with `-exposure-log` writes these addresses into its log. The ID is not anonymous: whoever knows an address can work out its ID. Keep the files and logs as you keep personal data. Send the ID from your server and not from the customer's browser, since the gateway answers whoever asks. On Shopify [nothing sends it](SHELF-SHOPIFY.md).
 
 ## On the page
 
@@ -267,6 +267,8 @@ chmod 600 contacts.csv
 docker run --rm --network "container:$(docker compose ps -q gateway)" -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.7.0 mail contacts.csv products_export.csv https://example.com mail.csv
 ```
 
+If an [A/B experiment](RUNNING.md#encoder-ranker-swaps-ab-arms-and-tracing) runs on the gateway, end it before you make the file, or `--own` works for a part of the subscribers alone and the experiment counts these requests.
+
 `docker compose stop` ends a gateway that nothing else needs. Started again it has the old orders, so do the round first. The command gives the date of the newest order, and makes no file if the last round had none of the last 14 days.
 
 The file of a made-up shop begins so, with three more products in each row:
@@ -277,7 +279,7 @@ Jane2001@Example.com,own,thing-19,Thing 19,https://example.com/products/thing-19
 newsletter2000@example.com,bestsellers,thing-06,Thing 06,https://example.com/products/thing-06,https://cdn.example.net/thing-06.jpg
 ```
 
-- **`REC_LIST`** is `own` for a list made from what this customer bought. It is `bestsellers` for the four that everybody gets who has not ordered in the last year, or bought what [too few others](RUNNING.md#what-a-list-tells-of-another-customer) did: give these a headline of their own. A row full of `none` is of somebody who has nearly all of your products: leave them out.
+- **`REC_LIST`** is `own` for a list made from what this customer bought. It is `bestsellers` for the four that everybody gets who has not ordered in the last year, or bought what [too few others](RUNNING.md#what-a-list-tells-of-another-customer) did: give these a headline of their own. A row full of `none` is of somebody for whom an e-mail can show under four of the first 100 products in their list, as a customer who has nearly all of yours: leave them out. A product's name is cut after 80 characters.
 - **The command says** how many subscribers are customers, and how many products without a picture it passed over. It stops if the file of products lacks a fifth of what the gateway offers, and names three if it lacks fewer. Old names it does not see. If your shop does not sell the four best sellers in the last line, you gave it another shop's file. It took 36 minutes for 92,652 subscribers ([record](../bench-results/mail-age/speed.md)).
 - **Do not open it in a spreadsheet:** that can run a name beginning with `=` as a formula, and rounds long numbers.
 

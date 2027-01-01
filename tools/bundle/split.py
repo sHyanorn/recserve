@@ -146,6 +146,8 @@ def rows_of(path):
             start = f.read(4096)
     except OSError as e:
         sys.exit(f"{path}: {e.strerror.lower()}")
+    if start.startswith((b"PK\x03\x04", b"\xd0\xcf\x11\xe0")):  # as .xlsx and .ods begin, and .xls
+        sys.exit(f"{path} is a spreadsheet's own file, as .xlsx, and no CSV; open it and save it as CSV in UTF-8")
     if start[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE) or b"\0" in start:
         sys.exit(f"{path} is in UTF-16; want UTF-8, as iconv -f utf-16 -t utf-8 makes")
     with open(path, encoding="utf-8-sig", newline="") as f:
@@ -208,9 +210,9 @@ def net(name):
     return bool(LESS.search(name)) and re.sub("^qty", "quantity", plain(name)).removesuffix("s") in {plain(n).removesuffix("s") for n in NET}
 
 
-def find_columns(path, head, named):
+def find_columns(path, head, named, option=True):
     """The index in head of each column of named, a dict from a key of NAMES to the name given or None: that of the
-    quantity only if head has one."""
+    quantity only if head has one. Without option the program has none to name a column with, as mail.py."""
     found, missing = {}, []
     for what, name in named.items():
         if name is not None:
@@ -224,7 +226,7 @@ def find_columns(path, head, named):
             at = [i for i, n in enumerate(head) if net(n) and i not in found.values()] or at
         if len(at) > 1:
             sys.exit(f"{path} line 1: {' and '.join(repr(head[i]) for i in at)} could {'both' if len(at) == 2 else 'all'} "
-                     f"be the {what}; name one with --{what}-column, {what.upper()}_COLUMN of make split")
+                     f"be the {what}; " + (f"name one with --{what}-column, {what.upper()}_COLUMN of make split" if option else "give all but one of them another name"))
         if at:
             found[what] = at[0]
         elif what != "quantity":
@@ -232,24 +234,27 @@ def find_columns(path, head, named):
     if missing:
         what = [f"the {w}" for w in missing]
         sys.exit(f"{path} line 1: no column for {' and '.join([', '.join(what[:-1]), what[-1]] if what[1:] else what)} in "
-                 f"{','.join(head)!r}; want one such as {', '.join(n for w in missing for n in NAMES[w])}, or name it with "
-                 f"{' and '.join(f'--{w}-column' for w in missing)}, {' and '.join(f'{w.upper()}_COLUMN' for w in missing)} of make split")
+                 f"{','.join(head)!r}; {'want one' if option else 'give the column a name'} such as {', '.join(n for w in missing for n in NAMES[w])}"
+                 + (f", or name it with {' and '.join(f'--{w}-column' for w in missing)}, {' and '.join(f'{w.upper()}_COLUMN' for w in missing)} of make split" if option else ""))
     return found
 
 
-def list_columns(path, head, item):
+def list_columns(path, head, item, option=True):
     """The places in head, that of a list for sale, of the item, its name, WooCommerce's Published, by whatever column the item is known (D480), and the categories,
     None for what it lacks. WooCommerce names the columns of its export of products in the shop's language, so in one of ID, Name, Published and Categories alone,
     or with Images behind them, they are known by their places."""
     names = [plain(name) for name in head]
     places = {name: i for i, name in enumerate(names)}
     if item is None and names[:1] == ["id"] and "published" not in places and len(head) in (4, 5):
+        pictures = [row[4] for _, row in itertools.islice(rows_of(path), 1, None) if row[4:] and row[4].strip()]
+        if 2 * sum("://" in cell for cell in pictures) < len(pictures):
+            sys.exit(f"{path}: {head[4]!r}, the fifth column, holds no addresses of pictures. In WooCommerce choose ID, Name, Published, Categories and Images")
         return 0, 1, 2, 3
     woocommerce = item is None and names[:1] == ["id"] and "published" in places
     if item is None and names[:1] == ["id"] and not woocommerce and not {plain(name) for name in NAMES["item"]} & places.keys():
         sys.exit(f"{path} line 1: {','.join(head)!r} lacks the column 'Published'. In WooCommerce open Products, Export and choose the columns ID, Name, Published and "
                  "Categories, as docs/SHOPS.md says")
-    at = 0 if woocommerce else find_columns(path, head, {"item": item})["item"]
+    at = 0 if woocommerce else find_columns(path, head, {"item": item}, option)["item"]
     title = next((i for i, name in enumerate(names) if name in TITLES | {"name"} and i != at), None)
     return at, title, places.get("published"), places.get("categories")
 
@@ -890,7 +895,7 @@ def main(argv):
     title = next((i for i in others if plain(head[i]) in TITLES), None)
     pieces = {i: (0, False) for i in others} if quantity is None else {}  # the columns not read that hold whole numbers alone: the rows of 0 or less, and whether one is less
     total = no_user = returned = repeats = blanks = last_day = 0
-    hours = False  # whether a time has more than its day
+    days = 0  # the rows whose time is a day alone
     returns = set()  # the rows returned, as those of kept
     unread = []  # the lines kept whose quantity is no number, each with what it holds
     gone, form, kept, unlisted = [], None, set(), set()  # unlisted: the rows of items not for sale
@@ -942,7 +947,7 @@ def main(argv):
             refuse(f"{found}; want ISO 8601, as 2025-03-02T08:26:00Z, epoch seconds or milliseconds, or a format named with "
                    "--time-format, TIME_FORMAT of make split, between 1990 and a day from now")
         ts, this, written = got
-        last_day, hours = max(last_day, written.day), hours or written.time() != datetime.time()
+        last_day, days = max(last_day, written.day), days + (written.time() == datetime.time())
         if a.timezone is not None and a.since is None and TAKEN not in this:
             refuse(f"the time {when!r} is {this}, which gives its own zone; leave out --timezone")
         if form not in (None, this):
@@ -1068,8 +1073,8 @@ def main(argv):
         largest = sorted(have, key=lambda name: (-have[name], name))[:3]
         print(f"categories: {len(have)} in {a.for_sale}" + (f", as {', '.join(f'{name!r} ({have[name]} items)' for name in largest)}" if have else ""))
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
-    if not hours:
-        print(f"note: no time in {a.csv} has an hour, so two orders of one customer for the same item on one day count as one. Export the orders with the time of day, as {iso(times[0])[:10]} 14:30:00")
+    if 2 * days > (read := len(kept) + repeats):
+        print(f"note: {days / read:.0%} of the times in {a.csv} have no hour, so two orders of one customer for the same item on one day count as one. Export the orders with the time of day, as {iso(times[0])[:10]} 14:30:00")
     users = {u for _, u, _ in rows}
     print(f"kept: {len(rows)} rows of {len(users)} users and {items} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")

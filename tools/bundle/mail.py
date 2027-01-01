@@ -10,7 +10,7 @@ makes a customer's ID, or by the address itself if no customer has such an ID (D
 places to what the customer has bought (D461).
 
 No cell of a row is empty, since some e-mail tools keep last week's value then. A product without a name or a picture, or with an address too long
-for a field, is passed over, and a contact with fewer than PLACES products left has NONE in every cell (D456). What it cannot read ends it, as
+for a field, is passed over, and a contact for whom fewer than PLACES of the products given can be shown has NONE in every cell (D456). What it cannot read ends it, as
 an answer does that stays in part, and then there is no OUT. It never overwrites a file.
 """
 
@@ -39,7 +39,9 @@ TRIES = 60  # with a second between them, for an answer that the gateway refuses
 LATE = 8  # days since the newest order in the bundle's files, from which on a week's round was missed
 CLOSED = "stream_window_empty"  # what an answer says if the gateway has no order of the STREAM_DAYS before the time asked for
 HALF = 1 / 2  # the share of the contacts who are customers under which a note says so (D455)
-ADDRESS = re.compile(r"[^@\s]+@[^@\s]+")
+ODD = r'@\s<>,;:"\u200b-\u200f\u2060\ufeff'  # what stands in no address, the signs without a width among it
+ADDRESS = re.compile(rf"""(?:"[^"@\s]+"|[^{ODD}]+)@[^{ODD}']+""")
+LEFT = {"unsubscribed", "bounced", "cleaned"}  # what the tools' exports say of contacts who get no e-mails
 OWN, BEST, NONE = "own", "bestsellers", "none"  # whose list a row holds
 LINKS, IMAGES = ({"link", "url", "producturl", "productlink", "permalink"}, {"image", "images", "imageurl", "imagelink", "picture", "productimageurl"})
 
@@ -47,22 +49,28 @@ LINKS, IMAGES = ({"link", "url", "producturl", "productlink", "permalink"}, {"im
 def contacts(path):
     """The name of the one column of addresses in the export at path, and each address in it once, as it is first written, by its small letters."""
     (_, head), *rows = split.rows_of(path)
+    if any(map(ADDRESS.search, head)):
+        sys.exit(f"{path} line 1: there is an e-mail address where the names of the columns should be. Export the subscribers again with that line, or write one above the others")
     for n, row in rows:
         if len(row) != len(head):
             sys.exit(f"{path} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
     found = []
     for i, name in enumerate(head):
-        cells = [cell for _, row in rows if (cell := row[i].strip())]
-        if 2 * sum(bool(ADDRESS.fullmatch(cell)) for cell in cells) > len(cells):
+        cells = [(n, cell) for n, row in rows if (cell := row[i].strip())]
+        if 2 * sum(bool(ADDRESS.fullmatch(cell)) for _, cell in cells) > len(cells):
             found.append((name, cells))
     if len(found) != 1:
         sys.exit(f"{path}: want one column of e-mail addresses, and {' and '.join(repr(name) for name, _ in found) or 'none'} of {', '.join(map(repr, head))} "
                  f"{'are such columns; delete all but that of the contacts' if found else 'is such a column; want the export of subscribers from your e-mail tool'}")
     (name, cells), = found
     once = {}
-    for cell in filter(ADDRESS.fullmatch, cells):
+    for cell in filter(ADDRESS.fullmatch, (cell for _, cell in cells)):
         once.setdefault(cell.lower(), cell)
     print(f"{path}: {len(once)} contacts by the column {name!r}, from {len(rows)} rows")
+    if odd := [n for n, cell in cells if not ADDRESS.fullmatch(cell)]:
+        print(f"note: {len(odd)} cells of {name!r} hold something else than one address, the first in line {odd[0]}, and get no row. Write one address alone into each, as jo@example.com")
+    if left := sum(any(cell.strip().lower() in LEFT for cell in row) for _, row in rows):
+        print(f"note: {left} rows of {path} say unsubscribed, bounced or cleaned. This command leaves nobody out, so see that these people may get your e-mails")
     return name, once
 
 
@@ -75,7 +83,7 @@ def rows_of(path):
         for _, r in shopify.table(path, "Products", ["URL handle", "Title", "Status", "SKU"], [shopify.ONLINE, "Product image URL"]):
             yield r["URL handle"], r["Title"], "products/" + quote(r["URL handle"]), r["Product image URL"], shopify.active(r)
         return
-    at, title, published, _ = split.list_columns(path, head, None)
+    at, title, published, _ = split.list_columns(path, head, None, option=False)
     link, image = (next((i for i, name in enumerate(names) if name in of), None) for of in (LINKS, IMAGES))
     woocommerce = published is not None and names[0] == "id" and link is None  # whose link is made of the number
     if woocommerce and "published" not in names and len(head) == 5:  # whose Images are behind the others and have a name in the shop's language
@@ -95,7 +103,7 @@ def products(path, shop):
     """The cells of each product for sale that a row can hold, by its ID, and the IDs of all that the export at path has."""
     cells, sold = {}, set()
     for item, name, link, images, active in rows_of(path):
-        image = re.split(r"(?<!\\),", images)[0].replace("\\,", ",").strip()
+        image = re.split(r",(?=\s*https?://)" if "://" in images else r"(?<!\\),", images)[0].replace("\\,", ",").strip()  # an address may have commas of its own
         if item not in cells:
             if active:
                 sold.add(item)
@@ -209,7 +217,7 @@ def main(argv):
                 w.writerow([address, *cells])
                 known += knows
                 kinds.append(cells[0])
-                first.setdefault(cells[0], cells[2::4])
+                first.setdefault(cells[0], cells[1:])
             if not known:
                 sys.exit(f"the gateway knows no contact of {a.contacts} as a customer. Is it the file of your subscribers, and does the gateway serve this shop's orders?")
             if lacking := sorted(offered - listed):  # its bundle was built from products that this export does not have
@@ -225,14 +233,15 @@ def main(argv):
     print(f"{a.out}: {n} rows. {known} of the contacts are customers that the gateway knows, {n - known} are not\n"
           f"{kinds.count(OWN)} rows hold a list of the contact's own, {kinds.count(BEST)} the best sellers, marked {BEST}")
     if short := kinds.count(NONE):
-        print(f"{short} hold no list, marked {NONE}: under {PLACES} products are left that these contacts have not bought. Leave them out of the mailing")
+        print(f"{short} hold no list, marked {NONE}: under {PLACES} of the {'' if a.own else f'first {ASKED} '}products that the gateway has for these contacts can be shown. Leave them out of the mailing")
     if known < HALF * n:
         print("note: most of the contacts are no customers that the gateway knows, so most e-mails show the same best sellers. If most of your subscribers have ordered in the last "
               "year, the orders hold other addresses than this file")
     if lacking:
         print(f"note: {lacks}. If you still sell these, export the products again")
     if best := first.get(BEST, first.get(OWN)):  # numbers that two shops have would put the names of one into the e-mails of the other
-        print(f"{'the best sellers in it' if BEST in first else 'the first list in it'}: {'; '.join(best)}. If your shop does not sell these, {a.products} is another shop's")
+        print(f"a product in {a.out} has the link {best[2]} and the picture {best[3]}. Open both in a browser before you send: if one is wrong, most likely all are")
+        print(f"{'the best sellers in it' if BEST in first else 'the first list in it'}: {'; '.join(best[1::4])}. If your shop does not sell these, {a.products} is another shop's")
 
 
 if __name__ == "__main__":

@@ -285,6 +285,7 @@ def test_refuses_a_file(tmp_path, clock, text, args, msg):
     (None, r"e\.csv: no such file or directory$"),
     ("user_id,item_id,timestamp\nu,i,1\n".encode("utf-16"), r"e\.csv is in UTF-16; want UTF-8, as iconv -f utf-16 -t utf-8 makes$"),
     ("user_id,item_id,timestamp\nu,i,1\n".encode("utf-16-le"), r"e\.csv is in UTF-16; want UTF-8"),
+    *((start + b"\0" * 9, r"e\.csv is a spreadsheet's own file, as \.xlsx, and no CSV; open it and save it as CSV in UTF-8") for start in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0")),
     (b"user_id;item_id;timestamp\nu;i;1767000000\n", r"e\.csv separates its columns with ';'; want commas$"),
     (b"user_id\titem_id\ttimestamp\nu\ti\t1767000000\n", r"e\.csv separates its columns with '\\t'; want commas$"),
 ])
@@ -739,16 +740,19 @@ def test_blanks_around_ids(tmp_path, capsys, clock):
     assert "blanks around" not in capsys.readouterr().out
 
 
-@pytest.mark.parametrize("form, said", [("%Y-%m-%d", True), ("%Y-%m-%d 00:00:00", True), ("%d.%m.%Y", True), ("%Y-%m-%d %H:00", False)])
+@pytest.mark.parametrize("form, said", [("%Y-%m-%d", True), ("%Y-%m-%d 00:00:00", True), ("old", True), ("older", False), ("%d.%m.%Y", True), ("%Y-%m-%d %H:00", False)])
 def test_times_of_a_day_alone(tmp_path, capsys, clock, form, said):
-    """Customer u0 buys i0 in the morning and in the evening of a day. Without the hours the two are one row, and a line says so."""
-    when = lambda ts: time.strftime(form, time.gmtime(ts / 1000))
-    noon = NOW - 60 * HOUR  # NOW is midnight
+    """Customer u0 buys i0 in the morning and in the evening of a day. Without the hours the two are one row, and a line says so, also if an old file
+    without them has a newer one with them behind it and is the larger part."""
+    since = NOW - {"old": 100, "older": 200}.get(form, 0) * HOUR  # from when on the joined file has hours
+    day_alone = {"old": "%Y-%m-%d 00:00", "older": "%Y-%m-%d 00:00"}.get(form, form)
+    when = lambda ts: time.strftime("%Y-%m-%d %H:30" if ts >= since else day_alone, time.gmtime(ts / 1000))
+    noon = NOW - 252 * HOUR  # NOW is midnight
     export(tmp_path / "e.csv", when=when, extra=[("u0", "i0", when(noon + h * HOUR)) for h in (-4, 7)])
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), *(["--time-format", form] if "." in form else [])])
     out = capsys.readouterr().out
-    assert (f"note: no time in {tmp_path / 'e.csv'} has an hour, so two orders of one customer for the same item on one day count as one. Export the orders with the time of day, as " in out) is said
-    assert sum(map(len, splits(tmp_path / "d"))) == 302 - said
+    assert (f" of the times in {tmp_path / 'e.csv'} have no hour, so two orders of one customer for the same item on one day count as one. Export the orders with the time of day, as " in out) is said
+    assert sum(map(len, splits(tmp_path / "d"))) == 302 - ("%H" not in form)
 
 
 @pytest.mark.parametrize("user", ["", " ", "NULL", "null", "NaN", "None", "NA", r"\N"])

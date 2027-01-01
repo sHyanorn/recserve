@@ -5887,6 +5887,25 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Date: 2027-01-01
 - State: in for 0.8.0
 - An event is its customer, item and time (D094). So two orders of one customer for the same item on a day are one row if the file has no hours, and the output counted one of them among the repeated rows alone
-- Decision: a note if no row that is kept has a time other than midnight, as written. It says what happens and to export the time of day. docs/SHOPS.md says the same at the setting of the time
-- It is silent in all 554 splits that the tests of split.py, shopify.py, build.py, mail.py and retention.py made before this had one of its own, whose times have hours
-- Test: `test_times_of_a_day_alone`, with a date, a date at 00:00:00, a date in another format and one with hours
+- Decision: a note if over half of the rows kept have midnight for their time, as written. It gives their share, what happens, and says to export the time of day. docs/SHOPS.md says the same at the setting of the time
+- Amended on the same day: it spoke only if no row had an hour. An old file with a newer one behind it that has the hours stayed without a word
+- It is silent in the 554 other splits that the tests of split.py, shopify.py, build.py, mail.py and retention.py make, whose times have hours
+- Test: `test_times_of_a_day_alone`, with a date, a date at 00:00:00, a date in another format and one with hours, and with an old file that is the larger part and one that is the smaller. It fails if all rows are asked for, and if a sixth is enough
+
+## D494 What `mail` says of files that are given wrongly
+- Date: 2027-01-01
+- State: in for 0.8.0. Amends D455 and D456
+- An independent reader gave each input of `mail` wrongly once. In these places it wrote a file that was wrong, or said something wrong, without a word on the cause
+- Decision:
+  1. **The address of the shop.** One with a typing error, of the admin or of a product's page breaks every link, and no program sees it without a network. So before its last line `mail` shows the link and the picture of one product in the file and says to open both
+  2. **A picture's address with a comma,** as `w_400,c_fill`, was cut there. In a cell with `://` a comma ends an address only if `http://` or `https://` follows it
+  3. **The fifth column of WooCommerce's export** is known by its place alone. If over half of its cells that are not empty have no `://`, as with tags, `mail` and the split stop and name the five columns
+  4. **A cell with more than an address,** as `Jane <jane@example.com>`, two addresses, `mailto:`, a comma at the end or a sign without a width, gets no row. Some of them counted as an address that nobody has, and others were left out in silence. A note gives their number and the first line, and shows no address
+  5. **Contacts who have left.** If a cell of a row is `unsubscribed`, `bounced` or `cleaned`, a note gives the number of such rows. Nobody is left out for it, since the owner decides whom to write to
+  6. **A file without its line of names** stops `mail`. It took the first contact for the name of the column and left them out
+  7. **A spreadsheet's own file** under the name of a CSV is known by its first bytes, `.xlsx`, `.ods` and `.xls`, in every file that the split or `mail` reads
+  8. **The column of the item:** `mail` has no `--item-column`, so it says to give the column another name
+  9. **`none`** is said of whoever has under four products that can be shown among the 100 that `mail` asks for. They may have bought few
+- docs/SHOPS.md also says to end an A/B experiment first, that a name is cut after 80 characters, and when an address gets into the exposure log
+- Left as it is: an address in capital letters as the ID in the orders, since README.md asks for small ones there, and the German name of D491 in the singular and the Dutch in the plural, since the plugin writes neither
+- Tests: `test_the_products_of_another_shop`, `test_the_first_four_with_all_that_an_email_shows`, `test_a_fifth_column_that_is_not_of_the_pictures`, `test_a_cell_with_more_than_an_address`, `test_contacts_who_have_left`, `test_a_file_without_one_column_of_addresses`, `test_names_a_file_of_another_kind`, `test_products_without_one_column_of_the_item` and `test_a_contact_who_has_all_but_three_products`. Each fails without its part
