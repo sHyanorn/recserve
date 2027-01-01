@@ -1,6 +1,6 @@
 # Which way gives a small shop what the simple list gives: both parts of the choice
 
-`small_lists.py choose` at bf128ec, by the rule of docs/DECISIONS.md, D346, on small shops of `uci`, `electronics`, `cosmetics` and X5, and on the judged shops of `marketplace` and `megamarket`. All had been read before. Every change is of right items of ten, with a 95% interval over 10,000 draws of a cell's shops. A group's is the mean over its cells, for each part by itself. Beside the simple lists a cell has the shops in which the way acts, beside today's all of them. Today's is 0.6.0. The weights of small shops are those of [choice.md](choice.md); the marketplaces taught none of them.
+`small_lists.py choose` at 91eb7eb, by the rule of docs/DECISIONS.md, D346, on small shops of `uci`, `electronics`, `cosmetics` and X5, and on the judged shops of `marketplace` and `megamarket`. All had been read before. Every change is of right items of ten, with a 95% interval over 10,000 draws of a cell's shops. A group's is the mean over its cells, for each part by itself. Beside the simple lists a cell has the shops in which the way acts, beside today's all of them. Today's is 0.6.0. The weights of small shops are those of [choice.md](choice.md); the marketplaces taught none of them.
 
 ## Own items, with `own` "auto"
 

@@ -1,6 +1,6 @@
 # What a visitor without an order is shown: the last period
 
-`visits.py last` at 0baa8e53, by the rule of docs/DECISIONS.md, D371, with the settings of [the choice](choice.md), on the last 28 days, at `otto` the last week. 95% intervals over 10,000 draws of the visitors, each draw over its own base. A category is the product's latest before the period. `otto` names none, so its best sellers of a category are those of the shop.
+`visits.py last` at 21085d57, by the rule of docs/DECISIONS.md, D371, with the settings of [the choice](choice.md), on the last 28 days, at `otto` the last week. 95% intervals over 10,000 draws of the visitors, each draw over its own base. A category is the product's latest before the period. `otto` names none, so its best sellers of a category are those of the shop.
 
 ## Products not looked at before
 

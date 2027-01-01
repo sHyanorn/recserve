@@ -1,6 +1,6 @@
 # Rows from views at a shop that nobody here had read
 
-`yoochoose.py` at 3bff5c2c, by the rule of docs/DECISIONS.md, D375. The data are those of the RecSys Challenge 2015 by YOOCHOOSE GmbH, CC BY-NC-ND 4.0. sha256: `yoochoose-clicks.dat` 0deaf041a4f60955928fe8430e525a1dbf38e9013c7482420973e4aa492fa762, `yoochoose-buys.dat` 0c5c0f5084da2ff703c15d7d72298136e4243806adc3e29eccfa920ce3e24e23.
+`yoochoose.py` at 6b12c28a, by the rule of docs/DECISIONS.md, D375. The data are those of the RecSys Challenge 2015 by YOOCHOOSE GmbH, CC BY-NC-ND 4.0. sha256: `yoochoose-clicks.dat` 0deaf041a4f60955928fe8430e525a1dbf38e9013c7482420973e4aa492fa762, `yoochoose-buys.dat` 0c5c0f5084da2ff703c15d7d72298136e4243806adc3e29eccfa920ce3e24e23.
 
 **Passed.** Against the mix the rows find +22.6% (+20.3% to +25.0%), against the best of today's requests +31.8% (+29.4% to +34.3%). The line is 10% more than both, with both whole intervals above 0.
 

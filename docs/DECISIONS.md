@@ -4175,18 +4175,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D330 Days without an order in a young shop
 - Date: 2026-12-27
-- State: in, after 0.6.0. Registered before it was counted (9a5185e), and stands as it was
+- State: in, after 0.6.0. Registered before it was counted (22e77ea), and stands as it was
 - Problem, found by a second reader: `gaps` says nothing if the orders begin under 8 weeks before the days that it looks at (D300). So in a shop of 50 orders a day with 46 days of history a plugin that had stopped for 12 days was neither named nor stopped, and 1,203 of 1,422 rows were missing (D322)
 - Rule: the median of a weekday is that of as many whole weeks as there are between the first order and the days looked at, 8 at most. Under M weeks nothing is said. All else of D300 and D322 stays
 - How M is chosen: the least of 1, 2, 3 and 4 with which, and with every larger number of weeks up to 8, the rule speaks without cause in 1% of the weeks or fewer. Without cause means that it names a day on which the whole shop had an order (D300). If none of the four does, M is 5 to 8 by the same rule
 - What is counted: an export at the end of each week of UCI, the electronics shop, the cosmetics shop and X5's remainders 0 to 4, whole and with customers drawn until 100 and 1,000 orders a week are left. Of each only the M weeks before the last export's end are kept. The share is the mean of the four shops' shares, each over all of its sizes, so that the shop with the most weeks does not decide
 - **M is 1.** Counted ([table](../bench-results/weekly/quiet.md#days-without-an-order-in-a-young-shop)): with one week of orders a day is named without cause in 0.09% of the weeks, and with 2 to 8 in 0.07% to 0.10%. The rule is as quiet in a young shop, since a gap needs 10 usual orders all the same
 - UCI has 349 orders a week, so no 1,000 could be drawn from it
-- D330 to D333 together on [made-up shops](../bench-results/weekly/quiet.md#made-up-shops-by-the-split-of-f03cef2-and-by-this-one): the 2,600 that lose nothing have the same files as before in all of their 12,779 rounds, and none is warned. Of the four kinds that the reader found, 50 shops each, all of the young ones and all of those with an offset and a city now stop, and all of the others are warned. Before, 30 of the 200 were named and none stopped
+- D330 to D333 together on [made-up shops](../bench-results/weekly/quiet.md#made-up-shops-by-the-split-of-78f30d2-and-by-this-one): the 2,600 that lose nothing have the same files as before in all of their 12,779 rounds, and none is warned. Of the four kinds that the reader found, 50 shops each, all of the young ones and all of those with an offset and a city now stop, and all of the others are warned. Before, 30 of the 200 were named and none stopped
 
 ## D331 A round from events warns if far fewer purchases come than usual
 - Date: 2026-12-27
-- State: in, after 0.6.0, as a warning. The rule below was registered before it was counted (9a5185e). It was to stop the round if one of three shares passed, and none did
+- State: in, after 0.6.0, as a warning. The rule below was registered before it was counted (22e77ea). It was to stop the round if one of three shares passed, and none did
 - Problem, found by the same reader: that half of the export's last week must have come as events (D321) says nothing of the time after it. If one order in ten comes since, 1,269 of 1,422 rows are missing, and the round takes the new bundle
 - Rule:
   1. What came is the purchases of the last 7 days, by when they came, that the export does not have. If the export ended D days ago and D is under 7, it is those since then, times 7 / D
@@ -4198,7 +4198,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What is counted: for each week of the shops and sizes of D330 an export at its end, and rounds 7, 14, 21 and 28 days after it, all orders sent. A round that D322 stops already counts as none of this rule's. The share is the mean of the four shops' shares, as in D330
 - For fewer than 7 days the rounds 1 to 6 days after the export are counted by themselves. The rule begins with the least number of days from which on R stops 1% or fewer
 - **None of the three passes, so nothing is stopped.** With every order sent ([table](../bench-results/weekly/quiet.md#fewer-purchases-than-usual)), UCI has 2.07%, 1.26% and 1.26% of its rounds under 1/2, 1/3 and 1/4, and the electronics shop 4.41%, 1.16% and 0.40%. Those of UCI under 1/3 are the rounds of two weeks, after Christmas 2009 and 2010. There is no exception for holidays, and no share under 1/4
-- **Each shop counts by itself.** The registration above has the mean of the four shops, by which 1/3 would have passed with 0.62%. That was a wrong reading of the task, which asks for each shop, as a shop that is stopped after each Christmas is not helped by three others that are not. The first push had it so (b576067), with a stop at 1/3
+- **Each shop counts by itself.** The registration above has the mean of the four shops, by which 1/3 would have passed with 0.62%. That was a wrong reading of the task, which asks for each shop, as a shop that is stopped after each Christmas is not helped by three others that are not. The first push had it so (ce4536f), with a stop at 1/3
 - **The warning** comes under 1/2, the highest of the three, since it costs a look and no export. It gives what came, what is usual, the two reasons and the way on, and says that missing orders come with a new export alone. It begins on the third day after the export. Until then the share swings too much: on the first day 6% to 16% of the rounds would be warned
 - It looks at each week since the export and names the least, so a week that lacked orders is named in every round until a new export, also if all comes again since. The more weeks, the more often it speaks without cause: after 28 days in 4% of UCI's rounds, 11% of the electronics shop's, 9% of the cosmetics shop's and none of X5's
 - What it finds in the last 7 days alone, with the stops of D322: all rounds in which one order in ten comes, 88% with three in ten and 32% with half of them. Below that the numbers a week in the report are all that shows it
@@ -4207,13 +4207,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D332 A round from events takes a day to be the shop's
 - Date: 2026-12-27
-- State: in, after 0.6.0. Registered before it was tried (9a5185e)
+- State: in, after 0.6.0. Registered before it was tried (22e77ea)
 - Problem, found by the same reader: the export's round counts days in the zone of `--timezone`, and a round from events counted them in UTC. A shop in New York, Los Angeles, Tokyo or Melbourne that lacked a whole day of its own lacked parts of two days of UTC, and nothing was said
 - Rule: `Shop.exported` holds the zone after the time at which the export ends. `weekly.sh` gives it to the split as `--timezone`, and the split hands both on. An export whose times carry a zone, or are epoch times, has no `--timezone`, and its days are those of UTC in both rounds
 
 ## D333 The newest rows of the export are held against the events by themselves
 - Date: 2026-12-27
-- State: in, after 0.6.0. Registered before it was tried (9a5185e)
+- State: in, after 0.6.0. Registered before it was tried (22e77ea)
 - Problem, found by the same reader: WordPress is set to `UTC+2` and the owner writes `--timezone Europe/Berlin`. The two agree until the clocks change, and then the export's times are an hour off. D321 judges its last 7 days as one, so an export up to three days after the change passed: in autumn the orders of an hour were lost, and in spring those of about an hour counted twice
 - Rule: from the newest row of the export's last 7 days back, as soon as 10 rows or more are looked at, or all if there are fewer, and over half of them stand among the events at another time, all by the same quarters of an hour, the round stops with D321's message. A row that stands there at its own time does not count for it
 - It takes the place of D321's test for a wrong zone, which looked at all the rows of the week alone and is the last step of this one
@@ -4828,7 +4828,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D390 `compare-bundles` judges by Student's t in place of customers drawn again
 - Date: 2026-12-31
-- State: in for 0.7.0. Changes D123, D156 and D187. The line and [the program](../bench-results/compare-bundles/verdicts.py) were pushed before the first run (9011791), and the line stands as it was
+- State: in for 0.7.0. Changes D123, D156 and D187. The line and [the program](../bench-results/compare-bundles/verdicts.py) were pushed before the first run (91e379e), and the line stands as it was
 - Problem: a reader ran `compare-bundles` on a shop with 21 customers in the newest file. It said that the bundle beats the best sellers, with 8 right items to 2, and the reader did not believe it. The verdict comes from draws of the customers and their percentiles, and from D187's six customers who differ. Such percentiles are known to be too narrow for few customers, and D187 weighed one shop of 42 alone
 - What is simulated: files of 8, 12, 20, 40, 80, 200 and 1,000 customers, 10,000 of each. Each customer has two numbers of right items, drawn from [the counts](../bench-results/compare-bundles/pairs.json) that a bundle, the best sellers, a second bundle and the simple list of README.md had for the customers of real shops, whole and cut to 100 orders a week. Two lists are made equally good in three ways:
   1. Each customer's two numbers change places with a chance of a half
@@ -4855,7 +4855,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D391 The split says when an export ends days before its file was made
 - Date: 2026-12-31
-- State: in for 0.7.0. The rules and the line were pushed before the count (c653c11), and stand as they were
+- State: in for 0.7.0. The rules and the line were pushed before the count (355994f), and stand as they were
 - Problem: an export broke off at a line's end, and the orders of its last four days were missing. The split said nothing, `weekly.sh` ended with 0, and one line of the report named the newest order. D300 looks at the days between two orders alone
 - What tells a cut export from an old one is the time of the file: an export is as new as its file, whenever the round is run. So the days are counted between the newest order and the file's own time, the full days alone. A file that was copied without its time looks as if it were made then
 - A rule speaks if the shop usually has 10 orders or more on these days together, by the medians of `gaps` (D300), and besides
@@ -5590,4 +5590,4 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **Which shelf sends purchases.** Shopify's asks `/v1/shelf`, which stores nothing, with the orders of the customer who is logged in. So best sellers and what the ranker reads of sales come with the export alone. How much less than the counted shops it loses has not been counted: there the customer's own purchases are 36% of the loss at the electronics shop two weeks after the export, 7% to 20% at the other three whole shops, and nothing at two of the three kinds of small ones (bench-results/between/lose.md). The plugin for WooCommerce sends each purchase, and its page stays as it is
 - **The alert.** Its rule keeps the 14 days, about twice the time between two exports. The page and the rule's comment give 8 for a shop that sends no purchases: between two rounds a week apart the newest order gets 7 days old and some hours. A shop without orders at weekends that makes its round early on a Monday has one of 9 and a half days then, so for it they give 10. The line was put into a copy of the rules as the page says it: the alert is silent at 8 days and fires an hour later, and with the 14 days left as they are it does not
 - **Tied to the records:** `TestDocsWithoutPurchases` takes the page's shares and days from bench-results/between/lose.md and days.md. It was seen to fail with a wrong share and a wrong day in docs/RUNNING.md, a wrong share in docs/SHELF-SHOPIFY.md, and one changed row of each record
-- **The same for the 0.7.0 that has 0.6.1 in it,** checked at 1e38f729 with bundles and a gateway built anew at the same seven shops: 10,076 of 10,076 lists as the replay gives them, every file of the seven bundles the same to the byte, and every sum of `lose` and `days` there as before (bench-results/between/gateway.txt). So no figure was counted again
+- **The same for the 0.7.0 that has 0.6.1 in it,** checked at 69a706ed with bundles and a gateway built anew at the same seven shops: 10,076 of 10,076 lists as the replay gives them, every file of the seven bundles the same to the byte, and every sum of `lose` and `days` there as before (bench-results/between/gateway.txt). So no figure was counted again

@@ -1,6 +1,6 @@
 # What a visitor without an order looks at before the first one
 
-`visits.py ceiling` at 55466dce. Counted are the orders of the period that chooses, the 28 days before the last 28 of the file, at `otto` the week before the last. The last period is not read. An order is all that a visitor buys on one UTC day, and the first one is the first in the file: a customer from before the file begins counts as new here, so the shares of first orders are too high. A visit ends after 30 minutes without an event. Of `marketplace`, `megamarket` and `otto` one visitor in eight is taken, with all that they did.
+`visits.py ceiling` at 02dd95f3. Counted are the orders of the period that chooses, the 28 days before the last 28 of the file, at `otto` the week before the last. The last period is not read. An order is all that a visitor buys on one UTC day, and the first one is the first in the file: a customer from before the file begins counts as new here, so the shares of first orders are too high. A visit ends after 30 minutes without an event. Of `marketplace`, `megamarket` and `otto` one visitor in eight is taken, with all that they did.
 
 ## How many orders are first orders
 

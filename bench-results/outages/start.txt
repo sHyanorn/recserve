@@ -1,5 +1,5 @@
 # How long the gateway of deploy/compose.yaml does not answer after it is killed, and where the time goes, in seconds, by start.py beside this file, 2026-12-27.
-# One 4-vCPU cloud VM. before: the gateway of 10229d5. after: with D324. Three kills of the one, then three of the other, and once more.
+# One 4-vCPU cloud VM. before: the gateway of 0a44dac. after: with D324. Three kills of the one, then three of the other, and once more.
 # A third turn is left out, since the tests ran beside it.
 # UCI Online Retail II with its dates moved to today: 752,174 order lines in -preload, 5,831 customers, and 42,016 events in Kafka.
 before docker: 0.3, files: 2.32, topic: 0.13, bundle: 1.47, all: 4.22

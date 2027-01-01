@@ -1,6 +1,6 @@
 # Rows from views without the products that nobody has bought, and by how many visitors a pair has
 
-`bought.py` beside `visits.py` at 7c2bd4f4. **Counted after [the last period](last.md) had been looked at, so it changes nothing in D371.** Of 100 products shown, those that a visitor without an order buys within seven days and had not looked at before. The rows are those of the setting chosen there: products of one visit, joined for the last three looked at, by place, and what they leave empty goes to the best sellers. `marketplace` and `otto` are one visitor in eight, so fewer visitors stand behind each of their pairs than in the whole shop.
+`bought.py` beside `visits.py` at 984457a1. **Counted after [the last period](last.md) had been looked at, so it changes nothing in D371.** Of 100 products shown, those that a visitor without an order buys within seven days and had not looked at before. The rows are those of the setting chosen there: products of one visit, joined for the last three looked at, by place, and what they leave empty goes to the best sellers. `marketplace` and `otto` are one visitor in eight, so fewer visitors stand behind each of their pairs than in the whole shop.
 
 ## Without the products that nobody has bought
 
