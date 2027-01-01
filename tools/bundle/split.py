@@ -209,6 +209,7 @@ def find_columns(path, head, named):
             continue
         usual = {plain(n) for n in NAMES[what]}
         at = [i for i, n in enumerate(head) if plain(n) in usual and i not in found.values()]
+        at = [i for i in at if plain(head[i]) == "quantityrefund"] or at  # which has the returns taken off already, where another beside it has not
         if len(at) > 1:
             sys.exit(f"{path} line 1: {' and '.join(repr(head[i]) for i in at)} could {'both' if len(at) == 2 else 'all'} "
                      f"be the {what}; name one with --{what}-column, {what.upper()}_COLUMN of make split")
@@ -629,7 +630,7 @@ def rows_since(path, d, category, since, now, for_sale):
         print(f"left out: {odd} purchases without a customer or an item, or with a time over 30 days before the last export's end or over an hour from now")
 
 
-def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None):
+def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None, returns=()):
     """Ends the split if it has no list for sale and the last export had one, or may have had, since a file of it is gone (D431).
     Prints how many rows of the three files in d, from the time since on, are among this export's rows (time, user, item), those kept
     and those of items not for sale, which are gone and which new. Under LEAST it ends the split, and says which of the three is written
@@ -638,7 +639,8 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
     have as many together. The row of an item no longer for sale is here if its order has such an item: an export may write a deleted one
     another way. Last it names the items for sale by the list, the file listed, that are back: those of rows from before the last export's end that its
     files do not have, as with an old list or after an export without their orders (D225). Rounds without one leave new items out (D430). A row that came as an event has its seconds, and is here if this
-    export has it within a minute, since one without seconds is common (D334). It returns the time of the last export's newest row, or None if there was
+    export has it within a minute, since one without seconds is common (D334). returns are
+    the rows that this export has with a quantity of 0 or below, which the last one may have counted. It returns the time of the last export's newest row, or None if there was
     nothing to compare."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
     missing = [p for p in paths if not os.path.exists(p)]
@@ -749,8 +751,12 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
     elif both:
         why = f"this one writes {('the time', 'the customer', 'the item')[k]} another way. {both}. Loaded, each such order would count twice or its customer be a stranger"
     else:
-        why = f"this one lacks orders, as {told(lost[-1])}. {gone}"
-    sys.exit(f"{found}{want}{why}. {look}If you left orders out or changed them on purpose, add --last '' to this one run ({d})")
+        rest = [row for row in lost if row not in returns]
+        why = (f"this one lacks orders, as {told(rest[-1])}. " if 2 * len(rest) > len(lost) else "") + gone
+    if n := sum(row in returns for row in lost):
+        look += (f"{n} of the rows gone are in this one with a quantity of 0 or below, so they are purchases no more. If you have just named the column of the quantity "
+                 "or moved to this release, that is right: add --last '' to this one run. If not, look at the quantities in the export. ")
+    sys.exit(f"{found}{want}{why}. {look}{'Or if' if n else 'If'} you left orders out or changed them on purpose, add --last '' to this one run ({d})")
 
 
 def main(argv):
@@ -796,7 +802,7 @@ def main(argv):
         if os.path.lexists(path):
             sys.exit(f"{path} exists; want a DATA without it, as nothing is overwritten")
 
-    for_sale, for_sale_blanks, listed, shown = None, 0, None, None
+    for_sale, for_sale_blanks, listed, shown, hidden = None, 0, None, None, set()  # hidden: the items that Published takes off the list
     names, listed_names = {}, {}  # by item, those of the export and of the list
     if a.for_sale == "":
         sys.exit("--for-sale names no file; leave it out if every item is still for sale")
@@ -805,17 +811,24 @@ def main(argv):
         _, head = next(rows)
         at, title, published, categories = list_columns(a.for_sale, head, a.item_column if a.item_column in head else None)
         for_sale, shown, unsold = set(), None if categories is None else {}, {}
+        product, first = next((i for i, name in enumerate(head) if plain(name) in ("handle", "urlhandle")), at), {}  # and Published of its first line, which stands for the blank ones of Shopify's later lines
         states = {i: Counter() for i in range(len(head)) if published is None}  # the columns that hold WooCommerce's numbers of Published alone: how many of each but 1
         for n, row in rows:
             if len(row) != len(head):
                 sys.exit(f"{a.for_sale} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
             if wrong := rounded("item", head[at], row[at]):
                 sys.exit(f"{a.for_sale} line {n}: {wrong}")
-            if published is not None and (state := row[published].strip()) != "1":  # but 0 of a private product, -1 of a draft or 2 of one that waits
-                if state not in ("0", "-1", "2"):
-                    sys.exit(f"{a.for_sale} line {n}: {head[published]!r} is {state!r}; want 1, 0, -1 or 2, as WooCommerce's export of products has in "
-                             "Published, the third of its columns ID, Name, Published and Categories. If the column says something else, give it another name")
-                continue
+            if published is not None:
+                said = row[published].strip()
+                state = {"true": "1", "false": "0", "": first.get(row[product], "")}.get(said.lower(), said)
+                first.setdefault(row[product], state)
+                if state not in ("1", "0", "-1", "2"):
+                    sys.exit(f"{a.for_sale} line {n}: {head[published]!r} is {said!r}; want 1, 0, -1 or 2, as WooCommerce's export of products has in "
+                             "Published, the third of its columns ID, Name, Published and Categories, or TRUE or FALSE. If the column says it another way, write 1 for a "
+                             "product on sale and 0 for another")
+                if state != "1":  # but 0 of a private product, -1 of a draft or 2 of one that waits
+                    hidden.add(row[at].strip())
+                    continue
             for i in set(range(len(head))) - {at, title, categories}:
                 if (cell := row[i].strip()).lower() in UNSOLD:
                     unsold.setdefault(i, Counter())[repr(cell)] += 1
@@ -830,7 +843,9 @@ def main(argv):
             for_sale_blanks += row[at] != row[at].strip()
             if title is not None and (name := " ".join(row[title].split())):
                 listed_names[row[at].strip()] = name
-        if (i := min(states, default=None)) is not None and states[i].keys() & {"'0'", "'-1'"}:  # the first, as Published stands before the other flags
+        # In WooCommerce's export, which begins with ID, Published stands before the other flags. Elsewhere 0 may say that none is in stock, and -1 alone is a draft's.
+        i = min(states, default=None) if plain(head[0]) == "id" else next((i for i in states if "'-1'" in states[i]), None)
+        if i is not None and states[i].keys() & {"'0'", "'-1'"}:
             unsold[i] = states[i]
         unsold = [taken_as("products for sale", head[i], words) for i, words in unsold.items()]
         with open(a.for_sale, "rb") as f:
@@ -849,6 +864,7 @@ def main(argv):
     title = next((i for i in others if plain(head[i]) in TITLES), None)
     pieces = {i: (0, False) for i in others} if quantity is None else {}  # the columns not read that hold whole numbers alone: the rows of 0 or less, and whether one is less
     total = no_user = returned = repeats = blanks = last_day = 0
+    returns = set()  # the rows returned, as those of kept
     unread = []  # the lines kept whose quantity is no number, each with what it holds
     gone, form, kept, unlisted = [], None, set(), set()  # unlisted: the rows of items not for sale
     sold_first, end = {}, 0  # of the items not for sale, and the time of the newest row
@@ -870,6 +886,8 @@ def main(argv):
             numbers = numbers or number
             if number and (minus or not re.search("[1-9]", count)):
                 returned += 1
+                if a.last and (got := read_time(when, now + DAY, a.time_format, zone)):
+                    returns.add((got[0], user.strip(), item.strip()))
                 continue
         if item.strip().lower() in NO_ID:
             refuse(f"the item, {head[col['item']]!r}, is {item!r}; want an item ID, under another name if this is one")
@@ -941,7 +959,8 @@ def main(argv):
     lacks = Counter(item for ts, _, item in unlisted if ts > end - 30 * DAY)
     sells = len(lacks) + len({item for ts, _, item in rows if ts > end - 30 * DAY})
     short = (f"{a.for_sale} lacks {len(lacks)} of the {sells} items that sold in the last 30 days of {a.csv}, as "
-             f"{', '.join(map(repr, sorted(lacks, key=lambda item: (-lacks[item], item))[:3]))}, {len(lacks) / sells:.0%}, and ")
+             f"{', '.join(map(repr, sorted(lacks, key=lambda item: (-lacks[item], item))[:3]))}, {len(lacks) / sells:.0%}"
+             + (f" ({drafts} of them are in it and not published)" if (drafts := len(hidden & lacks.keys())) else "") + ", and ")
     if sells >= SOLD and len(lacks) / sells >= LACKS and not a.whole_list:
         sys.exit(short + "the bundle would not hold them. The list may be only a part, as one page of an export, or write its IDs another way. If it is "
                  "whole, as in a shop whose items sell out in days, add --whole-list, WHOLE_LIST=1 of make split")
@@ -1013,7 +1032,7 @@ def main(argv):
         print(f"left out: {len(gone)} rows of {len(set(gone))} items that {a.for_sale} does not list")
         for told in unsold:
             print(f"warning: {told} take out of {a.for_sale} what customers must not see, and repeat this. A column called Published is read, if it has WooCommerce's "
-                  "numbers: 1 for a product on sale, and 0 or -1 for another")
+                  "numbers, 1 for a product on sale and 0 or -1 for another, or TRUE and FALSE")
         if not shown:
             print(f"note: no category was read in {a.for_sale}, so a request for one gets a 404, and an item page goes on with the best sellers of the whole shop. "
                   "A column called categories names those of each item")
@@ -1043,7 +1062,7 @@ def main(argv):
                   ".0 in each request too. If your shop writes its IDs so, all is well")
     before = a.since
     if a.last and a.since is None:
-        before = compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0], a.for_sale)
+        before = compare_with_last(a.last, a.category, kept, unlisted, for_sale or (), times[0], a.for_sale, returns)
     if a.last and (a.since is None or a.for_sale):
         if listed and os.path.exists(path := list_sum(a.last, a.category)) and open(path).read().strip() == listed:
             print(f"note: {a.for_sale} is the file of the last export, letter for letter. If you have added or taken off items since, export the list again and "
