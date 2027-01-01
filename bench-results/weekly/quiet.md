@@ -1,6 +1,6 @@
 # How often a round warns though no order is missing
 
-Counted on 2026-12-27 for D330, D331, D336 and D337 by [quiet.py](quiet.py), whose head says how to run it. How the numbers would be chosen was committed before (9a5185e). The shops are UCI Online Retail II, a wholesaler, the electronics and the cosmetics shop of [shops.py](../../tools/bundle/shops.py), and five parts of X5, a supermarket. All of these orders have been read before, for other questions. A smaller shop is one of these with customers drawn, each with all of their orders, until it has so many orders a week: 5 draws of 1,000 and 20 of 100 for each shop, and for X5 as many over its five parts. UCI has 349 orders a week, so there is no draw of 1,000.
+Counted on 2026-12-27 for D330, D331, D336 and D337 by [quiet.py](quiet.py), whose head says how to run it. How the numbers would be chosen was committed before (22e77ea). The shops are UCI Online Retail II, a wholesaler, the electronics and the cosmetics shop of [shops.py](../../tools/bundle/shops.py), and five parts of X5, a supermarket. All of these orders have been read before, for other questions. A smaller shop is one of these with customers drawn, each with all of their orders, until it has so many orders a week: 5 draws of 1,000 and 20 of 100 for each shop, and for X5 as many over its five parts. UCI has 349 orders a week, so there is no draw of 1,000.
 
 ## Days without an order in a young shop
 
@@ -147,7 +147,7 @@ The same on the images, with `deploy/compose.yaml` and a made-up shop of 20 orde
 3. [Begin empty](../../docs/RUNNING.md#begin-empty) and replay: none of 400.
 4. Ten more purchases and an export with them and their seconds: no warning, and none of 400.
 
-## Made-up shops, by the split of f03cef2 and by this one
+## Made-up shops, by the split of 78f30d2 and by this one
 
 `quiet.py made`: 2,600 shops of 8 to 60 orders a day, 50 to 250 days old, in eight time zones, some closed at weekends. Each order comes. One in ten is paid one to three days after it was placed, and in some shops up to 30% are typed in by hand, up to 5% refunded, or the export has no seconds. Besides, 50 shops of each of the four kinds that the second reader found. Each has a round from an export and then one from events after each of four weeks, up to the first that stops.
 

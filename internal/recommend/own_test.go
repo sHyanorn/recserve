@@ -42,7 +42,7 @@ func againRow(b *bundle.Bundle, r *rand.Rand) {
 func TestOwnAutoIsAPlainSort(t *testing.T) {
 	r := rand.New(rand.NewPCG(11, 0))
 	ctx := context.Background()
-	shown, filled := 0, 0
+	shown, filled, alone := 0, 0, 0
 	for c := range 300 {
 		p, err := randomPipeline(r, 2+r.IntN(40), 3)
 		if err != nil {
@@ -110,8 +110,8 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 		})
 		req.K, req.OwnAuto = 1+r.IntN(20), true
 		req.Own = r.IntN(req.K + 1)
-		if without.Ranking != RankedByRanker { // no candidate was left to rank
-			continue
+		if without.Ranking != RankedByRanker { // no candidate was left to rank, and own items take every place (D482)
+			alone++
 		}
 		resp, err := p.Recommend(ctx, req)
 		if err != nil {
@@ -135,8 +135,8 @@ func TestOwnAutoIsAPlainSort(t *testing.T) {
 		}
 		filled += len(rest)
 	}
-	if shown < 100 || filled < 100 {
-		t.Errorf("%d own items and %d others shown: the cases say little", shown, filled)
+	if shown < 100 || filled < 100 || alone < 10 {
+		t.Errorf("%d own items and %d others shown, %d cases with own items alone: the cases say little", shown, filled, alone)
 	}
 }
 
@@ -217,7 +217,7 @@ func TestOwnAutoAcrossSwaps(t *testing.T) {
 // a ranker lacks it where nobody bought an item again, and shows no own item.
 func TestOwnAutoWithoutAScale(t *testing.T) {
 	r := rand.New(rand.NewPCG(12, 0))
-	p, err := randomPipeline(r, 40, 3)
+	p, err := randomPipeline(r, 400, 3) // so many items that u0 has not bought all of them
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,9 @@ func TestOwnAutoWithoutAScale(t *testing.T) {
 		}
 		return resp.Items
 	}
-	for what, rk := range map[string]Ranker{"no ranker": nil, "a failing ranker": failingRanker(errors.New("down"))} {
+	asked := 0
+	failing := rankFunc(func(context.Context, []float32) ([]float32, error) { asked++; return nil, errors.New("down") })
+	for what, rk := range map[string]Ranker{"no ranker": nil, "a failing ranker": failing} {
 		p.rankWith = rk
 		ownRow(p, 1, 0)
 		if got, want := ask(9, true), ask(4, false); !slices.Equal(got, want) {
@@ -246,6 +248,9 @@ func TestOwnAutoWithoutAScale(t *testing.T) {
 		if got, want := ask(9, true), ask(places, false); !slices.Equal(got, want) {
 			t.Errorf("%s and no own.npy: %v, want %v", what, got, want)
 		}
+	}
+	if asked == 0 {
+		t.Error("the failing ranker was not asked")
 	}
 	p.rankWith = linearRanker
 	if got, want := ask(9, true), ask(0, false); !slices.Equal(got, want) {

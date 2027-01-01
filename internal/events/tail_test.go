@@ -234,6 +234,25 @@ func TestTailWaitsForTheTopic(t *testing.T) {
 	}
 }
 
+// Records that a poll returns just as its time runs out are applied, and the
+// partition counts as read: the client does not give them again, and without
+// them CatchUp would wait for ever and say nothing (D484).
+func TestRecordsThatComeAsThePollEnds(t *testing.T) {
+	tail := &Tail{topic: "t", log: slog.New(slog.DiscardHandler), behind: map[int32]int64{0: 2}, until: map[int32]int64{0: 2}, next: map[int32]int64{0: 0}}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	n, poison := 0, 0
+	apply := func(evs []Event, p int) { n, poison = n+len(evs), poison+p }
+	if err := tail.take(ctx, kgo.NewErrFetch(ctx.Err()), apply); !errors.Is(err, context.Canceled) || n+poison != 0 || len(tail.until) != 1 {
+		t.Fatalf("nothing came: %v after %d events, %d partitions left; want the context's end, 0 and 1", err, n, len(tail.until))
+	}
+	records := []*kgo.Record{{Offset: 0, Value: []byte(`{"user_id":"u","item_id":"i","ts":1700000000000}`)}, {Offset: 1, Value: []byte("none")}}
+	fetches := kgo.Fetches{{Topics: []kgo.FetchTopic{{Topic: "t", Partitions: []kgo.FetchPartition{{Partition: 0, HighWatermark: 2, Records: records}}}}}}
+	if err := tail.take(ctx, fetches, apply); err != nil || n != 1 || poison != 1 || len(tail.until) != 0 || tail.Lag() != 0 {
+		t.Fatalf("two records: %v after %d events and %d without one, %d partitions left, lag %d; want 1, 1, 0 and 0", err, n, poison, len(tail.until), tail.Lag())
+	}
+}
+
 // catchUpWithin runs CatchUp on tail for at most limit and returns the
 // events and records without one it read, and its error.
 func catchUpWithin(tail *Tail, limit time.Duration) (n, poison int, err error) {

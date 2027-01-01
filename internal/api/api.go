@@ -478,6 +478,9 @@ func (s *Server) answer(w http.ResponseWriter, r *http.Request, parse func(io.Re
 	}
 	defer s.gate.leave()
 	req.Arm = s.Experiment.Assign(req.User)
+	if req.Bought != nil { // a shelf's visitors have one name, and would all be in one arm
+		req.Arm = experiment.None().Arms[0]
+	}
 	req.Own = min(req.Own, req.Arm.Own)
 	resp, err := s.Live.Recommend(r.Context(), req)
 	s.historyItems.WithLabelValues(historyKnown).Add(float64(resp.HistoryItems - resp.HistoryUnknown))

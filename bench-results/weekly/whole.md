@@ -1,6 +1,6 @@
 # The whole way of 0.7.0, on made-up shops
 
-Run on 2026-12-30 and 2026-12-31 for D357 to D359, with images built from the branch of 0.7.0, on one machine with 4 vCPUs and 16 GB: [seven weeks in three shops](#seven-weeks-in-three-shops), and [ten hours with kills](#ten-hours-of-requests-purchases-rounds-and-kills). The [shop with few buyers of each product](#a-shop-with-few-buyers-of-each-product) came after them, with images of a32d0b9. No real order is in it. The programs that made the shops and walked them are not in the repository.
+Run on 2026-12-30 and 2026-12-31 for D357 to D359, with images built from the branch of 0.7.0, on one machine with 4 vCPUs and 16 GB: [seven weeks in three shops](#seven-weeks-in-three-shops), and [ten hours with kills](#ten-hours-of-requests-purchases-rounds-and-kills). The [shop with few buyers of each product](#a-shop-with-few-buyers-of-each-product) came after them, with images of 82375d6. No real order is in it. The programs that made the shops and walked them are not in the repository.
 
 ## Seven weeks in three shops
 
@@ -68,7 +68,7 @@ At the middle shop 8.3 to 8.6 stayed each week. In the small shop all items sell
 
 ## Ten hours of requests, purchases, rounds and kills
 
-On 2026-12-31, from 00:15 to 10:14 UTC. A fourth made-up shop, with 12,000 customers, 1,500 items and 217,732 order lines at its start, ran by `deploy/compose.yaml` with Kafka and Valkey. The images were built from f7a77566, with Go 1.27.5; what came after it, up to 15517a0d, changes messages and the plugin alone. A client asked for 20 lists a second. Another sent an order about every 1.6 seconds, a third of them again until they were taken, the others once with a second's patience, as the plugin does. Every ten minutes `weekly.sh` ran a round, each eighth with a new export and the others without. Every 7 to 25 minutes one of the three processes was killed with SIGKILL, 31 times: the gateway 15 times, Kafka 10 and Valkey 6.
+On 2026-12-31, from 00:15 to 10:14 UTC. A fourth made-up shop, with 12,000 customers, 1,500 items and 217,732 order lines at its start, ran by `deploy/compose.yaml` with Kafka and Valkey. The images were built from d2cbc32a, with Go 1.27.5; what came after it, up to 20076301, changes messages and the plugin alone. A client asked for 20 lists a second. Another sent an order about every 1.6 seconds, a third of them again until they were taken, the others once with a second's patience, as the plugin does. Every ten minutes `weekly.sh` ran a round, each eighth with a new export and the others without. Every 7 to 25 minutes one of the three processes was killed with SIGKILL, 31 times: the gateway 15 times, Kafka 10 and Valkey 6.
 
 **No purchase was lost, and none counted twice.**
 

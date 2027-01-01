@@ -194,7 +194,9 @@ def test_places_for_what_the_customer_has_bought():
      [["a", "One", "1", "Toys", "http://i/a.jpg, http://i/2.jpg"], ["b", "Two", "-1", "", "http://i/b.jpg"], *([n, n, "1", "", f"http://i/{n}.jpg"] for n in "cde")], SHOP + "/?p={}"),
     (["ID", "Type", "Name", "Published", "Images", "Categories"],
      [["a", "simple", "One", "1", "http://i/a.jpg", ""], ["b", "simple", "Two", "0", "http://i/b.jpg", ""], *([n, "simple", n, "1", f"http://i/{n}.jpg", ""] for n in "cde")], SHOP + "/?p={}"),
-], ids=["Shopify", "Shopify, as it was", "WooCommerce in German", "WooCommerce"])
+    (["item_id", "name", "link", "image", "Published"],
+     [["a", "One", "/a", "http://i/a.jpg", "TRUE"], ["b", "Two", "/b", "http://i/b.jpg", "FALSE"], ["a", "", "", "", ""], *([n, n, f"/{n}", f"http://i/{n}.jpg", "1"] for n in "cde")], SHOP + "/{}"),
+], ids=["Shopify", "Shopify, as it was", "WooCommerce in German", "WooCommerce", "another with Published"])
 def test_the_exports_of_the_shop_systems(head, rows, link):
     """b is a draft, private or not in the online store."""
     goods(rows, head)
@@ -202,7 +204,13 @@ def test_the_exports_of_the_shop_systems(head, rows, link):
     assert cells == [x for i in "acde" for x in (i, "One" if i == "a" else i, link.format(i), f"http://i/{i}.jpg")]
 
 
-@pytest.mark.parametrize("head", [("ID", "Name", "Published", "Categories"), ("item_id", "name", "image"), ("item_id", "link", "image"), ("item_id", "name", "link")])
+def test_published_in_words_that_it_does_not_know():
+    """The split stops at them too. Without a word every product would be one that is not for sale."""
+    goods([[t, t, f"/{t}", f"/{t}.jpg", "yes"] for t in THINGS], ("item_id", "name", "link", "image", "published"))
+    stopped("^products.csv line 2: 'published' is 'yes'; want 1, 0, -1 or 2, ")
+
+
+@pytest.mark.parametrize("head", [("ID", "Name", "Published", "Categories"), ("SKU", "Name", "Published", "Images"), ("item_id", "name", "image"), ("item_id", "link", "image"), ("item_id", "name", "link")])
 def test_products_that_an_email_cannot_show(head):
     goods([["1"] * len(head)], head)
     stopped("^products.csv line 1: no column with a (picture|link|name|picture) in ")

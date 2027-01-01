@@ -1,6 +1,6 @@
 # What a shop that sends no purchases loses, by the days since its export
 
-`between.py lose` at e9907f5, then `table --of lose` (docs/DECISIONS.md, D463 and D464). The gateway of 0.7.0 with a bundle of the export and no purchase since, beside the same with every purchase sent. Right of 100 shown, ten products a list, in the week from that day on. Online Retail II before 15 days, the electronics shop before 10, the cosmetics shop and Ta-Feng before 4, and 20 small shops cut from each of the first three. 95% intervals over 10,000 draws of the customers.
+`between.py lose` at b310af5, then `table --of lose` (docs/DECISIONS.md, D463 and D464). The gateway of 0.7.0 with a bundle of the export and no purchase since, beside the same with every purchase sent. Right of 100 shown, ten products a list, in the week from that day on. Online Retail II before 15 days, the electronics shop before 10, the cosmetics shop and Ta-Feng before 4, and 20 small shops cut from each of the first three. 95% intervals over 10,000 draws of the customers.
 
 ## New ones, without `own`
 

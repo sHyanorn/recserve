@@ -1,6 +1,6 @@
 # How often luck alone refuses a way, by the rule of both parts
 
-`small_lists.py luck` at e5e1c26, for D346. A way that is exactly as good as the best simple list and as today's, in 1,000 draws of as many shops as the choice and the check have, from the judged shops of 0.6.0's run. It is refused where the interval of its change lies wholly below 0 and the change is -1% or less with `own` "auto", -2% or less for new items: for own customers over each simple list, in the shops in which the way acts, and over today's in all of them, for others over today's, in each cell of 30 shops or more and at the mean of each group, and for the new items with "auto" over list a's at the means.
+`small_lists.py luck` at 064e566, for D346. A way that is exactly as good as the best simple list and as today's, in 1,000 draws of as many shops as the choice and the check have, from the judged shops of 0.6.0's run. It is refused where the interval of its change lies wholly below 0 and the change is -1% or less with `own` "auto", -2% or less for new items: for own customers over each simple list, in the shops in which the way acts, and over today's in all of them, for others over today's, in each cell of 30 shops or more and at the mean of each group, and for the new items with "auto" over list a's at the means.
 
 For the sources that were read before each marketplace's judged shops stand in turn, `marketplace`'s figure first. [luck.md](luck.md) has the rule of D344.
 

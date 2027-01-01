@@ -47,7 +47,7 @@ CURL = r"""#!/bin/bash
 echo "curl $*" >> "$LOG"
 case "$*" in
 */metrics) [ "$FAIL" != metrics ] || exit 7; echo "recserve_bundle_info{model_version=\"$(cat served)\"} 1"; [ ! -e stock ] || echo "recserve_out_of_stock_items $(cat stock)" ;;
-*/readyz) ;;
+*/readyz) [ -z "$LOADING" ] || { touch loading; exec sleep 20; } ;;
 */v1/recommend*) [ -z "$TOOK" ] || python3 -c "$TOOK" "$*" ;;
 */preload*) [ "$FAIL" != preload ] || exit 22; echo '{"events":9}' ;;
 */swap*)
@@ -59,7 +59,7 @@ case "$*" in
 esac
 """
 SYNC = r"""#!/bin/bash
-echo "sync $* with $(grep ^BUNDLE= .env)" >> "$LOG"
+echo "sync $* with" $(cat .env .env.new 2> /dev/null | grep ^BUNDLE=) >> "$LOG"
 """
 ENV = "COMPOSE_PROFILES=app\nBUNDLE=day1/bundle/old\nPRELOAD=day1/a,day1/b\nTAG=9.9.9\n"
 LOADED = "New orders that it has loaded are right to stay. "
@@ -78,7 +78,7 @@ def placed(d, **settings):
         (d / "bin" / name).parent.mkdir(exist_ok=True)
         (d / "bin" / name).write_text(text)
         (d / "bin" / name).chmod(0o755)
-    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "KEPT": "", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "ENDS": str(T + 7 * DAY), "MADE": "", "STARTING": "", "ROWS": "", "TOOK": "",
+    env = {**os.environ, "PATH": f"{d / 'bin'}:{os.environ['PATH']}", "LOG": str(d / "log"), "FAIL": "-", "SLOW": "-", "THEN": "new", "KEPT": "", "NOTE": "", "HELP": "[--last DIR]", "BUILT": "new", "SWAPPING": "", "LOADING": "", "ENDS": str(T + 7 * DAY), "MADE": "", "STARTING": "", "ROWS": "", "TOOK": "",
            "ANSWER": '{"model_version":"new"}', "TMPDIR": str(d), **settings}
     return {"cwd": d, "env": env}
 
@@ -133,7 +133,7 @@ def test_a_round(tmp_path):
     assert swap.endswith('{"bundle":"%s/bundle/new"}' % week)
     assert (tmp_path / ".env").read_text() == f"COMPOSE_PROFILES=app\nTAG=9.9.9\nBUNDLE={week}/bundle/new\nPRELOAD={','.join(files)}\n"
     assert (tmp_path / ".env.before").read_text() == ENV
-    assert """To go back: mv .env.before .env && curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day1/bundle/old"}'""" in r.stdout
+    assert """To go back: mv .env.before .env && curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day1/bundle/old"}'\nIf the export was wrong, a gateway with Valkey keeps its orders after that too: docs/RUNNING.md, When the last export was wrong\n""" in r.stdout
 
 
 @pytest.mark.parametrize("env, last", [("PRELOAD=weeks/3/a,day1/b\n", "weeks/3"), ("", "day1")])
@@ -147,13 +147,26 @@ def test_the_files_of_the_last_export(tmp_path, env, last):
 
 
 def test_a_power_cut_costs_no_bundle_that_env_names(tmp_path):
-    """Everything is on the disk before .env names the new bundle, and then .env is."""
-    r, calls = weekly(tmp_path, "orders.csv")
-    assert r.returncode == 0, r.stderr
+    """Everything, the new .env too, is on the disk before it takes the place of the old one, which is never emptied (D479). Its mode stays."""
+    at = placed(tmp_path)
+    (tmp_path / ".env").chmod(0o640)
+    os.link(tmp_path / ".env", tmp_path / "the old one")
+    r = subprocess.run([SCRIPT, "orders.csv"], **at, capture_output=True, text=True)
+    calls = (tmp_path / "log").read_text().splitlines()
+    assert r.returncode == 0 and (tmp_path / "the old one").read_text() == ENV and (tmp_path / ".env").stat().st_mode & 0o777 == 0o640, r.stderr
     named = next(line for line in (tmp_path / ".env").read_text().splitlines() if line.startswith("BUNDLE="))
     synced = [c for c in calls if c.startswith("sync")]
-    assert synced == ["sync  with BUNDLE=day1/bundle/old", f"sync .env with {named}"] and "/bundle/new" in named
+    assert synced == [f"sync  with BUNDLE=day1/bundle/old {named}", f"sync . with {named}"] and "/bundle/new" in named
     assert calls.index(synced[0]) > max(i for i, c in enumerate(calls) if "/swap" in c)
+
+
+def test_an_env_with_quotes(tmp_path):
+    """docker compose takes a value in quotes, and a file that Windows wrote."""
+    at = placed(tmp_path)
+    (tmp_path / ".env").write_text("BUNDLE=\"day1/bundle/old\"\r\nTAG=9.9.9\r\nPRELOAD='weeks/3/a,day1/b'\n")
+    r = subprocess.run([SCRIPT, "orders.csv"], **at, capture_output=True, text=True)
+    split = next(c for c in (tmp_path / "log").read_text().splitlines() if " split " in c)
+    assert r.returncode == 0 and "recserve-bundle:9.9.9 split" in split and split.endswith(" --last weeks/3"), r.stderr
 
 
 def test_an_export_without_seconds_that_ends_as_the_bundle_does(tmp_path):
@@ -219,7 +232,7 @@ def test_a_new_list_that_gives_the_same_bundle(tmp_path):
     week = next(p for p in next(c for c in calls if " split " in c).split() if p.startswith("week-") and not p.endswith(".csv"))
     env = (tmp_path / ".env").read_text()
     assert env == f"COMPOSE_PROFILES=app\nBUNDLE=day1/bundle/old\nTAG=9.9.9\nPRELOAD={week}/Shop.train.csv.gz,{week}/Shop.valid.csv.gz,{week}/Shop.test.csv.gz\n"
-    assert [c for c in calls if c.startswith("sync")] == ["sync  with BUNDLE=day1/bundle/old", "sync .env with BUNDLE=day1/bundle/old"]
+    assert [c for c in calls if c.startswith("sync")] == ["sync  with BUNDLE=day1/bundle/old BUNDLE=day1/bundle/old", "sync . with BUNDLE=day1/bundle/old"]
     (tmp_path / week / "Shop.exported").write_text(f"{T} Australia/Melbourne\n")  # as the split hands it on
     log.unlink()
     r = subprocess.run([SCRIPT], **placed_, capture_output=True, text=True)
@@ -273,7 +286,7 @@ def test_an_export_without_the_newest_orders(tmp_path, made, warning, takes):
     from before them is an old export. A warning of anything else is answered by a swap back, as ever."""
     r, _ = weekly(tmp_path, "orders.csv", ENDS=str(T - DAY), MADE=str(T + made * 60_000), ANSWER=json.dumps({"model_version": "new", "warning": warning}))
     assert (r.returncode == 0) == takes == ("BUNDLE=week-" in (tmp_path / ".env").read_text()), r.stderr
-    assert not takes or "so they count as cancelled" in r.stdout.splitlines()[-1]
+    assert not takes or "so they count as cancelled, or the list for sale no longer has their items" in r.stdout.splitlines()[-1]
     assert ("older than the bundle served" in r.stderr) == (made < 0) and (tmp_path / "served").read_text().strip() == ("new" if takes else "old")
 
 
@@ -550,6 +563,15 @@ def test_a_signal_while_compose_starts_the_gateway(tmp_path):
     os.killpg(p.pid, signal.SIGINT)
     r, _ = end(tmp_path, p)
     assert r.returncode == 130 and (tmp_path / "stock").exists() and "stopped by a signal" in r.stderr, r.stderr  # which the gateway writes once it has started
+
+
+def test_a_signal_while_the_new_gateway_loads(tmp_path):
+    (tmp_path / "compose.yaml").write_text("")
+    p = start(tmp_path, "orders.csv", LOADING="1")
+    once(p, (tmp_path / "loading").exists)
+    os.kill(p.pid, signal.SIGTERM)
+    r, _ = end(tmp_path, p)
+    assert r.returncode == 128 + signal.SIGTERM and "stopped by a signal" in r.stderr and "/bundle/new, the new bundle, and .env names week-" in r.stderr
 
 
 @pytest.mark.parametrize("killed", [False, True])

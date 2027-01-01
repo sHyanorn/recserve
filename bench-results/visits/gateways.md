@@ -1,6 +1,6 @@
 # Item pages before and after the category fills them
 
-`gateways.py` at 03c00551, by the line of docs/DECISIONS.md, D441: a gateway without the change and one with it, on the same bundle of the orders before the period. The period of the wholesaler, Online Retail II's first year, is its last 28 days, and that of the others the 28 days before the last 28. The wholesaler names no categories. `marketplace` is one visitor in eight.
+`gateways.py` at 7e46058b, by the line of docs/DECISIONS.md, D441: a gateway without the change and one with it, on the same bundle of the orders before the period. The period of the wholesaler, Online Retail II's first year, is its last 28 days, and that of the others the 28 days before the last 28. The wholesaler names no categories. `marketplace` is one visitor in eight.
 
 p@10: of up to 5,000 customers the first day in the period on which they buy several products, each asked, the others right. The interval is over the customers.
 

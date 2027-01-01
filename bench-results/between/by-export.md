@@ -1,6 +1,6 @@
 # Each export of the whole shops by itself
 
-`by-export.py`, from the sums of `between.py rules` at e9907f5 (docs/DECISIONS.md, D464). New ones, without `own`, right of 100 shown, ten products a list. "Still among the 50 best" says how many of the 50 items that the most customers bought in the export's last 14 days are among the 50 of the week that is asked for. It was asked for after the result, so it judges nothing. The lunar New Year of 2001 was on 24 January.
+`by-export.py`, from the sums of `between.py rules` at b310af5 (docs/DECISIONS.md, D464). New ones, without `own`, right of 100 shown, ten products a list. "Still among the 50 best" says how many of the 50 items that the most customers bought in the export's last 14 days are among the 50 of the week that is asked for. It was asked for after the result, so it judges nothing. The lunar New Year of 2001 was on 24 January.
 
 | shop | export | 1 to 7 days, nothing sent | `window` | all sent | `window` over nothing sent | still among the 50 best | 14 days, nothing sent | `window` | all sent | `window` over nothing sent | still among the 50 best |
 |---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|

@@ -61,9 +61,10 @@ def write_shopify(d, now=None, new=()):
     write(d / "orders_export.csv", ["Name", "Email", "Financial Status", "Payment Method", "Created at", "Lineitem quantity", "Lineitem name",
                                     "Lineitem sku", "Cancelled at"], lines)
     products = [row for t in range(31) for front, side in [pictures(t) or ["", ""]] for row in (
-        [f"Thing {t:02d}", f"thing-{t:02d}", "Active", f"T{t:02d}S", "S", ["Toys", "Books"][t % 2], "sale" * (t % 5 == 0), front], ["", f"thing-{t:02d}", "", f"T{t:02d}L", "L", "", "", side])]
-    write(d / "products_export.csv", ["Title", "URL handle", "Status", "SKU", "Option1 value", "Type", "Tags", "Product image URL"],
-          [*products, ["Parcel Protection", "parcel-protection", "Active", "PARCEL", "1.95", "", "", "https://cdn.example.net/parcel.jpg"]])
+        [f"Thing {t:02d}", f"thing-{t:02d}", "Active", f"T{t:02d}S", "S", ["Toys", "Books"][t % 2], "sale" * (t % 5 == 0), "true", front],
+        ["", f"thing-{t:02d}", "", f"T{t:02d}L", "L", "", "", "", side])]
+    write(d / "products_export.csv", ["Title", "URL handle", "Status", "SKU", "Option1 value", "Type", "Tags", "Published on online store", "Product image URL"],
+          [*products, ["Parcel Protection", "parcel-protection", "Active", "PARCEL", "1.95", "", "", "true", "https://cdn.example.net/parcel.jpg"]])
 
 
 def write_woocommerce(d, now=None, new=()):

@@ -294,11 +294,16 @@ func (t *Tail) CatchUp(ctx context.Context, apply func(events []Event, poison in
 	return nil
 }
 
-// poll reads one fetch, gives apply what Run says, and returns ctx's error
-// if it has ended.
+// poll reads one fetch and takes it.
 func (t *Tail) poll(ctx context.Context, apply func(events []Event, poison int)) error {
-	fetches := t.cl.PollFetches(ctx)
-	if err := ctx.Err(); err != nil {
+	return t.take(ctx, t.cl.PollFetches(ctx), apply)
+}
+
+// take gives apply what Run says of fetches, and returns ctx's error if it
+// has ended. Records that came just as it ended are taken all the same: the
+// client has moved past them and gives them no second time.
+func (t *Tail) take(ctx context.Context, fetches kgo.Fetches, apply func(events []Event, poison int)) error {
+	if err := ctx.Err(); err != nil && fetches.NumRecords() == 0 {
 		return err
 	}
 	failed := false

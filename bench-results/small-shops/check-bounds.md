@@ -1,6 +1,6 @@
 # Which way gives a small shop what the simple list gives: the check
 
-`small_lists.py recount` at aa6ae08, by the rule of docs/DECISIONS.md, D344 and D346, with both ways fixed: for own items the simple list's order, below 50, for new ones the weights of small shops, below 10. The shops are new ones of `marketplace` and `megamarket`, of customers who stood in no judged shop of 0.6.0's run. Most of those who come back had been asked there as others all the same ([counts](check-bounds.md)). **It is no check on unread orders:** both marketplaces were judged for 0.6.0, D343 found the cause on them, the second part of the choice was made on them, and these shops share their weeks and their best sellers with the judged ones.
+`small_lists.py recount` at 8cc21e6, by the rule of docs/DECISIONS.md, D344 and D346, with both ways fixed: for own items the simple list's order, below 50, for new ones the weights of small shops, below 10. The shops are new ones of `marketplace` and `megamarket`, of customers who stood in no judged shop of 0.6.0's run. Most of those who come back had been asked there as others all the same ([counts](check-bounds.md)). **It is no check on unread orders:** both marketplaces were judged for 0.6.0, D343 found the cause on them, the second part of the choice was made on them, and these shops share their weeks and their best sellers with the judged ones.
 
 **With the bounds of the row for own items.**
 

@@ -1,6 +1,6 @@
 # What a visitor without an order is shown: the choice
 
-`visits.py choose` at 81d2c43f, by the rule of docs/DECISIONS.md, D371, on the 28 days before the last 28, at `otto` the week before the last. Of 100 products shown, those that the visitor buys within seven days and had not looked at before; the last column is the geometric mean. In bold what is chosen. The mixed ways were added after the first look at the last period (D372), and one is chosen here by the same rule.
+`visits.py choose` at 56144e62, by the rule of docs/DECISIONS.md, D371, on the 28 days before the last 28, at `otto` the week before the last. Of 100 products shown, those that the visitor buys within seven days and had not looked at before; the last column is the geometric mean. In bold what is chosen. The mixed ways were added after the first look at the last period (D372), and one is chosen here by the same rule.
 
 | way | cosmetics | events | retailrocket | marketplace | otto | mean |
 |---|---:|---:|---:|---:|---:|---:|

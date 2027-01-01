@@ -33,7 +33,8 @@ import split
 
 # The columns read, the SKU last, and what an older form of the products export calls four of them.
 ORDER = ["Name", "Email", "Financial Status", "Cancelled at", "Payment Method", "Created at", "Lineitem quantity", "Lineitem name", "Lineitem sku"]
-PRODUCT, OPTIONAL = ["URL handle", "Title", "Status", "Option1 value", "SKU"], ["Option2 value", "Option3 value", "Published on online store", "Type", "Tags"]
+ONLINE = "Published on online store"
+PRODUCT, OPTIONAL = ["URL handle", "Title", "Status", "Option1 value", "SKU"], ["Option2 value", "Option3 value", ONLINE, "Type", "Tags"]
 OLDER = {"handle": "urlhandle", "variantsku": "sku", "published": "publishedononlinestore", "imagesrc": "productimageurl"}
 # Each Financial Status of Shopify's API: those of an order whose money is held or taken, that of one not paid yet, and the others.
 BOUGHT, UNPAID, UNDONE = {"paid", "partially_paid", "partially_refunded", "authorized"}, "pending", {"refunded", "voided", "expired"}
@@ -49,6 +50,9 @@ def table(path, page, wanted, optional=()):
     _, head = next(rows)
     at = {OLDER.get(split.plain(name), split.plain(name)): i for i, name in enumerate(head)}
     col = {name: at.get(split.plain(name)) for name in [*wanted, *optional]}
+    if ONLINE in optional and col[ONLINE] is None:
+        print(f"warning: {path} has no column {ONLINE!r}, so each active product counts as for sale, also one that your online store does not show. "
+              "Export the products again as Shopify makes the file, or take these out with shopify's --without HANDLE")
     if missing := [name for name in wanted if col[name] is None]:
         sys.exit(f"{path} is not what the page {page} of Shopify's admin exports: it has no column {', '.join(map(repr, missing))}. "
                  "Give the orders first, then the products, each as Shopify made it")
@@ -63,7 +67,7 @@ def table(path, page, wanted, optional=()):
 
 def active(r):
     """Whether the shop sells the product whose first line in the products export is r."""
-    return r["Status"].lower() == "active" and r["Published on online store"].lower() != "false"
+    return r["Status"].lower() == "active" and r[ONLINE].lower() != "false"
 
 
 def key(*parts):

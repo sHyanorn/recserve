@@ -6,7 +6,7 @@ The README has the commands from your own orders to an answer and for each week 
 
 What [README.md](../README.md#your-own-data)'s commands do:
 
-- **The split** leaves out rows without a customer or with a quantity of 0 or below, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. Its line `kept:` gives the rows and the items. It takes a shop with some 1,000 orders ([what a small one does](#items-to-buy-again)). A row it cannot read stops it with the file and the line. [Its options](../tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26. Every row left counts as a customer's purchase, and the bundle recommends any item in its files.
+- **The split** leaves out rows without a customer or with a quantity of 0 or below, repeated rows and rows of items not for sale, and counts each. It cuts the rest by time into the oldest 80%, the next 10% and the newest 10%, and prints the commands that follow. Its line `kept:` gives the rows and the items. It takes a shop with some 1,000 orders ([what a small one does](#items-to-buy-again)). A row it cannot read stops it with the file and the line. [Its options](../tools/bundle/README.md#your-own-data) name columns it does not find, your time zone, and the format of times such as 12/1/2010 8:26. If it finds no column of the quantity, and another one looks like it, with -1 in some rows, a `warning` names that column: give it with `--quantity-column`, or returns count as purchases. Every row left counts as a customer's purchase, and the bundle recommends any item in its files.
 - **The bundle** is made of all three files. Its ranker learns from the newest one, and it follows what sold in the last 14 days, events that arrive while it serves included. That costs speed: one 4-vCPU machine answers 550 requests a second with p99 within 50 ms and at most 1% of the answers lacking a part, an event after each, and 1,100 with a bundle without `--stream` ([record](BENCHMARKS.md#the-faster-ranker-and-shards-in-serving-2026-12-25)). It can also hold a sequence model that you train on your own orders ([how](../tools/bundle/README.md#a-model-trained-on-your-own-orders)), whose item vectors end with the oldest file.
 - **The build** took 33 and 39 seconds and 1.0 GB of memory for 380,000 rows of two made-up shops, and 46 seconds and 1.3 GB for 950,000 of a third, on a 4-vCPU cloud VM of which it mostly uses one ([record](../bench-results/als/tried-time.md), the columns before, [larger shops](#large-catalogs)). Before the `<version>` it says how much of what customers bought next the first ten places hold with the ranker and without it, each customer's by a ranker that learned from others alone. In a small shop, where fewer than 10 of these customers can teach it, the ranker has weights that other small shops taught and learns nothing from yours, and the build says so (D349). If the ranker does worse there, [compare the bundle with it and without it](../tools/bundle/README.md#which-bundle-to-serve) before you leave it out: in a small shop these customers are few.
 - **The build's options:** `--encoder onnx --ranker` add the two models that read a customer's history and put the items in order. `--stream 14 --recency` follow what sold in the last 14 days and how new each item is, and with `--ranker` they let the ranker read what goes with every item of a customer's history, up to 500 lines (D283). Without `--recency` it reads the last ten alone. `--retention 365` reads a year of each history, the same span as the gateway's 8760 hours.
@@ -40,8 +40,8 @@ This smallest bundle has no ranker. The test file stays out of `-preload` becaus
 What `deploy/weekly.sh` does with a new export, without its checks but the split's. `--last` names the directory of the last export's files: if under 90% of their rows since the new export's first are here again, the split stops and says whether the new export lacks orders or writes the customer, the item or the time another way, with a row of each (D154). It stops too if a day lost half of its customers (D174). Loaded, such orders would count twice. The split takes the new list of the items for sale: with the old one it leaves out every item that is new since. The gateway goes on serving:
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.7.0 split new-orders.csv day2 --for-sale new-for-sale.csv --timezone UTC --last day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.7.0 build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 curl -s localhost:8081/v1/admin/preload -d '{"files":["day2/Shop.train.csv.gz","day2/Shop.valid.csv.gz","day2/Shop.test.csv.gz"]}'
 curl -s localhost:8081/v1/admin/swap -d '{"bundle":"day2/bundle/<version>"}'
 ```
@@ -159,6 +159,7 @@ If somebody sorts one column of an export by itself, each order gets another cus
 
 - **This export is right:** run the round again with `--last ''` at the end of its line. With `deploy/compose.yaml`, [begin empty](#begin-empty) once after it, and replay what Kafka holds: the orders of the wrong file stay in the histories until the retention ends them. A gateway without Valkey is rid of them after a restart on the new files.
 - **The last one was right:** export again, since this one is wrong. The gateway goes on with the bundle it has.
+- **You have gone back** with the line `To go back:` of a round with a wrong export: with `deploy/compose.yaml`, [begin empty](#begin-empty) then too, or customers keep being shown, as their own, products that others bought.
 
 A shop with fewer than about 8 orders a day gets no such stop ([table](../bench-results/weekly/report.md#the-round-after-an-export-with-its-customers-sorted)).
 
@@ -168,7 +169,7 @@ Each [release](https://github.com/sHyanorn/recserve/releases) lists the digests 
 
 - The gateway and the bundle tools read relative paths from `/data`, where [README.md](../README.md#your-own-data) mounts the directory with your files. The gateway runs as user 65532, so that directory must be readable for other users. The bundle tools run as its owner, to whom their files then belong, and use no network.
 - The gateway's image sets `-ort-lib` itself, and it needs `-admin-addr :8081` for a swap from outside the container. Publish that port on 127.0.0.1 alone, as README.md does: it has no authentication.
-- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
+- `docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.7.0 verify day1/bundle/<version>` checks a bundle, and `split -h` and `build -h` give the options ([tools/bundle/README.md](../tools/bundle/README.md)).
 - ONNX Runtime's official builds send telemetry to Microsoft by default. The gateway and the bundle tools turn it off by setting `ORT_DISABLE_TELEMETRY=1` before they load it, unless you have set that variable. In the image of 0.1.0 it is on, and `-e ORT_DISABLE_TELEMETRY=1` turns it off.
 
 ### From source
@@ -258,7 +259,7 @@ A swap ends with the process: a gateway started again, by hand, by a supervisor 
 
 In kind `make kind-swap` changes the Deployment itself, so a restarted pod serves the version swapped to.
 
-An A/B experiment splits users between arms by a hash of the experiment's name and the user ID; an arm ranks with the bundle's ranker or keeps retrieval order, and the response names the arm and what ordered its items. A user without a history gets the best sellers in plain order in every arm (D101). `-exposure-log` writes one JSON line per answered request to stdout. `-max-rate` and `-max-inflight` turn requests beyond them away with 503, those of `/v1/recommend` and `/v1/similar` counted together; both are off by default. Tracing is on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the gateway and the replicas:
+An A/B experiment splits users between arms by a hash of the experiment's name and the user ID; an arm ranks with the bundle's ranker or keeps retrieval order, and the response names the arm and what ordered its items. A user without a history gets the best sellers in plain order in every arm (D101). The shelf of `-shelf-addr` takes no part in an experiment, since nobody can tell its visitors apart: it ranks, and `recserve_arm_requests_total` counts it under `default`, so give no arm that name (D483). `-exposure-log` writes one JSON line per answered request to stdout. `-max-rate` and `-max-inflight` turn requests beyond them away with 503, those of `/v1/recommend` and `/v1/similar` counted together; both are off by default. Tracing is on when `OTEL_EXPORTER_OTLP_ENDPOINT` is set, in the gateway and the replicas:
 
 ```bash
 OTEL_EXPORTER_OTLP_ENDPOINT=http://localhost:4317 bin/gateway -bundle data/bundle/<version> \
@@ -550,7 +551,7 @@ A wrong address looks like a broker that is down, so it shows in the same places
 Without a `.env`, in the directory of [README.md](../README.md#your-own-data), with the `day1` that `split` and `build` made there and no other container on ports 8080 and 8081 (`docker rm -f recserve`):
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.7.0/deploy/compose.yaml
 echo "COMPOSE_PROFILES=app" > .env
 echo "BUNDLE=day1/bundle/<version>" >> .env
 echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env

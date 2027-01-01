@@ -1,6 +1,6 @@
 # The weights of small shops where a list reads only what seven customers bought
 
-`small_lists.py seven` at 70031ad8, by the line of docs/DECISIONS.md, D439. Two bundles of each shop by the same builder: one with the weights of small shops, one with the shop's own, drawn to the general ones as 0.6.1 draws them. bin/gateway answered the shop's own customers who buy in the 28 days after the build and had bought before. The shops are those of D348's check and, cut from `uci`, `electronics` and `cosmetics`, those of D344, as far as fewer than 10 requests teach. Right items of ten, and the change with its 95% interval over 10,000 draws of the customers.
+`small_lists.py seven` at 11af8b24, by the line of docs/DECISIONS.md, D439. Two bundles of each shop by the same builder: one with the weights of small shops, one with the shop's own, drawn to the general ones as 0.6.1 draws them. bin/gateway answered the shop's own customers who buy in the 28 days after the build and had bought before. The shops are those of D348's check and, cut from `uci`, `electronics` and `cosmetics`, those of D344, as far as fewer than 10 requests teach. Right items of ten, and the change with its 95% interval over 10,000 draws of the customers.
 
 **By the line the weights stay.**
 

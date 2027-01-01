@@ -1228,7 +1228,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D106 What the split says of cancellations, unsold items and repeat purchases
 - Date: 2026-12-23
-- Amended by D174: a row with a quantity of 0 is left out too; and by D188: the output names `"own":"auto"`, from 5% on
+- Amended by D174: a row with a quantity of 0 is left out too; by D188: the output names `"own":"auto"`, from 5% on; and by D477: without a column of the usual names the output may warn
 - Decision:
   1. A row whose quantity is below 0 is left out and counted, after the rows without a customer. The minus may stand before the number, as `-` or U+2212, or after it, as in SAP's exports, and brackets around the number mean the same. The column is found by the usual names, as `Quantity` and `qty`; without one nothing is said. With two of them, as `Units` beside `Quantity`, the split stops and asks for one by `--quantity-column`, as it does for the user, the item and the time. A column that holds no number is not used, and the output says so
   2. The output counts the items of `--for-sale` that no row left names, since the bundle does not hold them
@@ -2094,6 +2094,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D186 `weekly.sh` waits for the disk before `.env` names a bundle
 - Date: 2026-12-24
+- Amended by D479: `.env` is replaced at once, and the second `sync` is that of its directory
 - Decision: Adds to D157. `weekly.sh` calls `sync` before it writes `.env`, and once more for `.env` itself
 - Rationale: Linux writes files up to half a minute later. A power cut 2 s after a build left no bundle, and one after 10 and 20 s left its files with 0 bytes, while `.env` could name it already: the gateway then does not start
 - Tests: `test_a_power_cut_costs_no_bundle_that_env_names` has the order. On an ext4 file system cut 2 s after the build the bundle was gone, and after 10 and 20 s its ten files were empty; cut right after the two calls, every file and `.env` were whole
@@ -2650,6 +2651,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D226 The split names a column that says refunded, and takes the rows
 - Date: 2026-12-25
+- Amended by D481: more words, and flags
 - State: in for 0.5.0
 - Rows of refunded orders counted as purchases in silence, also where a column of the file said so
 - Decision: if the whole cell of a column that the split does not read is refunded, voided, expired, cancelled, failed or test, in any case, alone or after `wc-`, `order` or `fully`, the output names the column, how many rows kept say so, and that they were taken. The first four are what `shopify.py` leaves out, and it counts an order refunded in part as bought, so that is not among them
@@ -3895,6 +3897,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D308 The categories come from the list for sale
 - Date: 2026-12-26
+- Amended by D480: `Published` is read by whatever column the item is known
 - The file of the items for sale is exported each week already. A column `categories` in it names those of each item, written as WooCommerce writes them: `Clothing > Hoodies, Sale`, with a comma in a name behind a backslash. An item is in each of them and in those above. No other column is read, so no list of before changes what is built
 - **`split` takes WooCommerce's export of products as it is,** with `ID`, `Name`, `Published` and `Categories`, and the two lines of awk are gone from SHOPS.md: they cut at every comma, and a cell of categories has some. The export names its columns in the shop's language, `Veröffentlicht` in a German one, so in a file of these four alone they are known by their places. What stands in `Published` must be one of WooCommerce's four numbers, so that another file is not taken for one
 - Held to WooCommerce's own code, `WC_CSV_Exporter` of its main branch on this day: `implode_values` puts `, ` between two names and a backslash before a comma in one, and turns `&amp;` into `&`; `format_term_ids` puts ` > ` between levels; `escape_data` puts `'` before a cell that starts with `=`, `+`, `-` or `@`. These functions and WordPress's `get_term_parents_list` were run on made-up names with a comma, `&`, `'`, ` > ` and `-` in front: the line of PHP in SHOPS.md gives for each the name that the split reads
@@ -4175,18 +4178,18 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D330 Days without an order in a young shop
 - Date: 2026-12-27
-- State: in, after 0.6.0. Registered before it was counted (9a5185e), and stands as it was
+- State: in, after 0.6.0. Registered before it was counted (22e77ea), and stands as it was
 - Problem, found by a second reader: `gaps` says nothing if the orders begin under 8 weeks before the days that it looks at (D300). So in a shop of 50 orders a day with 46 days of history a plugin that had stopped for 12 days was neither named nor stopped, and 1,203 of 1,422 rows were missing (D322)
 - Rule: the median of a weekday is that of as many whole weeks as there are between the first order and the days looked at, 8 at most. Under M weeks nothing is said. All else of D300 and D322 stays
 - How M is chosen: the least of 1, 2, 3 and 4 with which, and with every larger number of weeks up to 8, the rule speaks without cause in 1% of the weeks or fewer. Without cause means that it names a day on which the whole shop had an order (D300). If none of the four does, M is 5 to 8 by the same rule
 - What is counted: an export at the end of each week of UCI, the electronics shop, the cosmetics shop and X5's remainders 0 to 4, whole and with customers drawn until 100 and 1,000 orders a week are left. Of each only the M weeks before the last export's end are kept. The share is the mean of the four shops' shares, each over all of its sizes, so that the shop with the most weeks does not decide
 - **M is 1.** Counted ([table](../bench-results/weekly/quiet.md#days-without-an-order-in-a-young-shop)): with one week of orders a day is named without cause in 0.09% of the weeks, and with 2 to 8 in 0.07% to 0.10%. The rule is as quiet in a young shop, since a gap needs 10 usual orders all the same
 - UCI has 349 orders a week, so no 1,000 could be drawn from it
-- D330 to D333 together on [made-up shops](../bench-results/weekly/quiet.md#made-up-shops-by-the-split-of-f03cef2-and-by-this-one): the 2,600 that lose nothing have the same files as before in all of their 12,779 rounds, and none is warned. Of the four kinds that the reader found, 50 shops each, all of the young ones and all of those with an offset and a city now stop, and all of the others are warned. Before, 30 of the 200 were named and none stopped
+- D330 to D333 together on [made-up shops](../bench-results/weekly/quiet.md#made-up-shops-by-the-split-of-78f30d2-and-by-this-one): the 2,600 that lose nothing have the same files as before in all of their 12,779 rounds, and none is warned. Of the four kinds that the reader found, 50 shops each, all of the young ones and all of those with an offset and a city now stop, and all of the others are warned. Before, 30 of the 200 were named and none stopped
 
 ## D331 A round from events warns if far fewer purchases come than usual
 - Date: 2026-12-27
-- State: in, after 0.6.0, as a warning. The rule below was registered before it was counted (9a5185e). It was to stop the round if one of three shares passed, and none did
+- State: in, after 0.6.0, as a warning. The rule below was registered before it was counted (22e77ea). It was to stop the round if one of three shares passed, and none did
 - Problem, found by the same reader: that half of the export's last week must have come as events (D321) says nothing of the time after it. If one order in ten comes since, 1,269 of 1,422 rows are missing, and the round takes the new bundle
 - Rule:
   1. What came is the purchases of the last 7 days, by when they came, that the export does not have. If the export ended D days ago and D is under 7, it is those since then, times 7 / D
@@ -4198,7 +4201,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What is counted: for each week of the shops and sizes of D330 an export at its end, and rounds 7, 14, 21 and 28 days after it, all orders sent. A round that D322 stops already counts as none of this rule's. The share is the mean of the four shops' shares, as in D330
 - For fewer than 7 days the rounds 1 to 6 days after the export are counted by themselves. The rule begins with the least number of days from which on R stops 1% or fewer
 - **None of the three passes, so nothing is stopped.** With every order sent ([table](../bench-results/weekly/quiet.md#fewer-purchases-than-usual)), UCI has 2.07%, 1.26% and 1.26% of its rounds under 1/2, 1/3 and 1/4, and the electronics shop 4.41%, 1.16% and 0.40%. Those of UCI under 1/3 are the rounds of two weeks, after Christmas 2009 and 2010. There is no exception for holidays, and no share under 1/4
-- **Each shop counts by itself.** The registration above has the mean of the four shops, by which 1/3 would have passed with 0.62%. That was a wrong reading of the task, which asks for each shop, as a shop that is stopped after each Christmas is not helped by three others that are not. The first push had it so (b576067), with a stop at 1/3
+- **Each shop counts by itself.** The registration above has the mean of the four shops, by which 1/3 would have passed with 0.62%. That was a wrong reading of the task, which asks for each shop, as a shop that is stopped after each Christmas is not helped by three others that are not. The first push had it so (ce4536f), with a stop at 1/3
 - **The warning** comes under 1/2, the highest of the three, since it costs a look and no export. It gives what came, what is usual, the two reasons and the way on, and says that missing orders come with a new export alone. It begins on the third day after the export. Until then the share swings too much: on the first day 6% to 16% of the rounds would be warned
 - It looks at each week since the export and names the least, so a week that lacked orders is named in every round until a new export, also if all comes again since. The more weeks, the more often it speaks without cause: after 28 days in 4% of UCI's rounds, 11% of the electronics shop's, 9% of the cosmetics shop's and none of X5's
 - What it finds in the last 7 days alone, with the stops of D322: all rounds in which one order in ten comes, 88% with three in ten and 32% with half of them. Below that the numbers a week in the report are all that shows it
@@ -4207,13 +4210,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D332 A round from events takes a day to be the shop's
 - Date: 2026-12-27
-- State: in, after 0.6.0. Registered before it was tried (9a5185e)
+- State: in, after 0.6.0. Registered before it was tried (22e77ea)
 - Problem, found by the same reader: the export's round counts days in the zone of `--timezone`, and a round from events counted them in UTC. A shop in New York, Los Angeles, Tokyo or Melbourne that lacked a whole day of its own lacked parts of two days of UTC, and nothing was said
 - Rule: `Shop.exported` holds the zone after the time at which the export ends. `weekly.sh` gives it to the split as `--timezone`, and the split hands both on. An export whose times carry a zone, or are epoch times, has no `--timezone`, and its days are those of UTC in both rounds
 
 ## D333 The newest rows of the export are held against the events by themselves
 - Date: 2026-12-27
-- State: in, after 0.6.0. Registered before it was tried (9a5185e)
+- State: in, after 0.6.0. Registered before it was tried (22e77ea)
 - Problem, found by the same reader: WordPress is set to `UTC+2` and the owner writes `--timezone Europe/Berlin`. The two agree until the clocks change, and then the export's times are an hour off. D321 judges its last 7 days as one, so an export up to three days after the change passed: in autumn the orders of an hour were lost, and in spring those of about an hour counted twice
 - Rule: from the newest row of the export's last 7 days back, as soon as 10 rows or more are looked at, or all if there are fewer, and over half of them stand among the events at another time, all by the same quarters of an hour, the round stops with D321's message. A row that stands there at its own time does not count for it
 - It takes the place of D321's test for a wrong zone, which looked at all the rows of the week alone and is the last step of this one
@@ -4828,7 +4831,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D390 `compare-bundles` judges by Student's t in place of customers drawn again
 - Date: 2026-12-31
-- State: in for 0.7.0. Changes D123, D156 and D187. The line and [the program](../bench-results/compare-bundles/verdicts.py) were pushed before the first run (9011791), and the line stands as it was
+- State: in for 0.7.0. Changes D123, D156 and D187. The line and [the program](../bench-results/compare-bundles/verdicts.py) were pushed before the first run (91e379e), and the line stands as it was
 - Problem: a reader ran `compare-bundles` on a shop with 21 customers in the newest file. It said that the bundle beats the best sellers, with 8 right items to 2, and the reader did not believe it. The verdict comes from draws of the customers and their percentiles, and from D187's six customers who differ. Such percentiles are known to be too narrow for few customers, and D187 weighed one shop of 42 alone
 - What is simulated: files of 8, 12, 20, 40, 80, 200 and 1,000 customers, 10,000 of each. Each customer has two numbers of right items, drawn from [the counts](../bench-results/compare-bundles/pairs.json) that a bundle, the best sellers, a second bundle and the simple list of README.md had for the customers of real shops, whole and cut to 100 orders a week. Two lists are made equally good in three ways:
   1. Each customer's two numbers change places with a chance of a half
@@ -4855,7 +4858,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D391 The split says when an export ends days before its file was made
 - Date: 2026-12-31
-- State: in for 0.7.0. The rules and the line were pushed before the count (c653c11), and stand as they were
+- State: in for 0.7.0. The rules and the line were pushed before the count (355994f), and stand as they were
 - Problem: an export broke off at a line's end, and the orders of its last four days were missing. The split said nothing, `weekly.sh` ended with 0, and one line of the report named the newest order. D300 looks at the days between two orders alone
 - What tells a cut export from an old one is the time of the file: an export is as new as its file, whenever the round is run. So the days are counted between the newest order and the file's own time, the full days alone. A file that was copied without its time looks as if it were made then
 - A rule speaks if the shop usually has 10 orders or more on these days together, by the medians of `gaps` (D300), and besides
@@ -5759,7 +5762,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **Which shelf sends purchases.** Shopify's asks `/v1/shelf`, which stores nothing, with the orders of the customer who is logged in. So best sellers and what the ranker reads of sales come with the export alone. How much less than the counted shops it loses has not been counted: there the customer's own purchases are 36% of the loss at the electronics shop two weeks after the export, 7% to 20% at the other three whole shops, and nothing at two of the three kinds of small ones (bench-results/between/lose.md). The plugin for WooCommerce sends each purchase, and its page stays as it is
 - **The alert.** Its rule keeps the 14 days, about twice the time between two exports. The page and the rule's comment give 8 for a shop that sends no purchases: between two rounds a week apart the newest order gets 7 days old and some hours. A shop without orders at weekends that makes its round early on a Monday has one of 9 and a half days then, so for it they give 10. The line was put into a copy of the rules as the page says it: the alert is silent at 8 days and fires an hour later, and with the 14 days left as they are it does not
 - **Tied to the records:** `TestDocsWithoutPurchases` takes the page's shares and days from bench-results/between/lose.md and days.md. It was seen to fail with a wrong share and a wrong day in docs/RUNNING.md, a wrong share in docs/SHELF-SHOPIFY.md, and one changed row of each record
-- **The same for the 0.7.0 that has 0.6.1 in it,** checked at 1e38f729 with bundles and a gateway built anew at the same seven shops: 10,076 of 10,076 lists as the replay gives them, every file of the seven bundles the same to the byte, and every sum of `lose` and `days` there as before (bench-results/between/gateway.txt). So no figure was counted again
+- **The same for the 0.7.0 that has 0.6.1 in it,** checked at 69a706ed with bundles and a gateway built anew at the same seven shops: 10,076 of 10,076 lists as the replay gives them, every file of the seven bundles the same to the byte, and every sum of `lose` and `days` there as before (bench-results/between/gateway.txt). So no figure was counted again
 
 ## D473 The e-mails' lists on top of 0.7.0
 - Date: 2027-01-01
@@ -5769,3 +5772,94 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - **A line for a round that was missed,** from a second reader: a shop that sends its purchases has today's orders in the gateway, and its bundle can be over a week old. From eight days on, `LATE`, `mail` says to do the round. It writes the file all the same
 - **`--own 4` where the split names a number.** 0.7.0 says to send as many own as there are places where under a tenth of the order lines are of products that seven customers bought (D423). The page says it for the four places of an e-mail. At the small electronics shops `"auto"` found 0.28 less than that in a hundred (0.08 to 0.53), and at the others as much or more ([replayed](../bench-results/mail-age/often.txt))
 - The page also says that `mail` does not make the simple list of docs/RUNNING.md. At the two kinds of small shop where that did better, `"auto"` found 9.36 for 2.99 of the best sellers and 1.86 for 0.36 ([record](../bench-results/mail-age/own-places.md))
+
+## D477 The split warns of a column that may be the quantity
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D106, which chose to say nothing where no column has a usual name of the quantity
+- Problem: under a name such as `Menge`, `Qty Ordered` or `Quantity (- Refund)` the quantity was not read. Rows with -1 counted as purchases and nothing said so, though docs/RUNNING.md promises that they are left out
+- Decision:
+  1. `Quantity (- Refund)` is a usual name now. WooCommerce's plugin Advanced Order Export gives it to the quantity less what went back. The minus in the brackets makes the difference, also as U+2212 or U+2013: `Quantity Refund` is the number of pieces that went back, 0 for every purchase, and is read as no quantity. Where a file has `Quantity` too the split takes this one, without a question: the returns are taken off it already
+  2. Without a column of a usual name the output has a line that begins with `warning:` for each column not read that may be the quantity, as a rule one. It gives the column, the number of its rows with 0 or less, and `--quantity-column`. Such a column holds whole numbers alone, at least one of them below 0, and more than half of them above 0. `weekly.sh` shows the line at its end, by the words `taken as purchases`, which it looks for already
+- Rationale: 0 alone tells nothing. In the made-up exports of the test a tax, a discount, a parent's number, a stock count and a free order's total have it, and a line on any of them would teach the owner to read past the warning. A return has -1, and most rows of a quantity have 1 or more. A discount written as -5 is 0 or less in all its rows, and a latitude is no whole number
+- **What it misses:** returns that the column has as 0 and not below, as under another name for `Quantity (- Refund)`; returns in a column of their own, as Magento's `qty_refunded`; a column with an empty cell, a word or a part of a piece in any row, as `0.5`, or with a mark for thousands, as `1,250`; and a file of which half the rows or more are returns. Shopify's export does not say which line went back
+- **Where it speaks without need:** at a stock count below 0, as of items sold before they are there, and at points or a balance in whole numbers that are seldom 0 or less. A total in whole money with refunds below 0 is named beside the quantity. Its rows are returns too, but it leaves out a free order with them
+- **What it costs once:** when the column is read for the first time, its returns are rows gone. If they are over a tenth, or half of a day's customers, the split stops (D154, D174). It counts the rows gone that the export still has with a quantity of 0 or below, and says what they are and when that is right. If other rows are gone too it gives their number and one of them, however few they are, since `--last ''` would take their loss as well. It said that orders are missing, as after a broken export. The stop stays, since a column of quantities that broke and has 0 in many rows looks the same. The swap then finds under 90% of the events and is taken back, and the two commands that `weekly.sh` prints take the bundle (D155)
+- Walked through with the split and the build of 0.6.1, its gateway and the new `weekly.sh`, on a made-up shop with 5,835 rows of which 1,122 went back: the round stopped at the split, with `--last ''` it was taken back at the swap, the two commands took the bundle, and the round after it went through
+- Known: a discount code `RETURN` is taken for a word of D481 and brings a line
+- Tests: `test_a_quantity_beside_that_less_the_returns`, `test_the_number_of_pieces_that_went_back`, `test_returns_that_the_last_export_counted`, and `test_returns_in_a_column_that_is_not_read` with the columns of a Shopify export, a WooCommerce export, Magento's `sales_order_item` and a plain one with `discount` and `tax`. It fails if 0 is enough, if the half or the whole numbers are not asked for, if nothing is said, and if `weekly.sh` does not know the words. `test_quantities_of_0_or_below` has the new name
+- Alternatives: to leave such rows out by a guess (a stock count would take purchases away); every column with 0 or less (it speaks at each of the four exports); more names, as the word in each language (the list never ends, and a miss stays silent)
+
+## D478 What `weekly.sh` says after a signal, of orders that are gone, and of quotes in `.env`
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D437 in the words of its note
+- Decision:
+  1. A signal while the new gateway loads ends the round with the sentence on the bundle served, as at every other step. The errors of `curl` are dropped in a function of its own. Before, the redirection stood around `long`, and bash runs a trap with the redirections of the command that it interrupts
+  2. If an export ends before the bundle served and was made after it, the note gives both causes: the orders count as cancelled, or the list for sale no longer has their items. It named the first alone, and advised to export again
+  3. `BUNDLE`, `PRELOAD`, `TAG`, `IMAGE_PREFIX` and `RETENTION` are read from `.env` without one pair of quotes around the value and without a `\r` at its end. `docker compose` takes both, and `weekly.sh` said that the directory was not there and advised to go back a week
+- Limits: no more of compose's rules, which are known and left: a comment behind a value, `export` before a name or a variable in a value
+- Tests: `test_a_signal_while_the_new_gateway_loads`, `test_an_export_without_the_newest_orders`, `test_an_env_with_quotes`. Each fails without its part
+
+## D479 `weekly.sh` replaces `.env` at once
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D186
+- Problem, found by reading: `.env` was emptied and then written, and `.env.before` was written just before without a `sync`. A power cut in between could leave both empty
+- Decision: the new lines go into `.env.new`, a copy of `.env` with its owner and mode. `sync` writes it, `.env.before` and the bundle to the disk, `mv` puts it in the place of `.env`, and `sync .` writes that down. A full disk now leaves the old `.env` as well
+- Tests: `test_a_power_cut_costs_no_bundle_that_env_names` keeps a second link to the old file, which must still have its lines after the round, and looks at the mode and at what each `sync` finds. It fails if `.env` is written in place, without the first `sync` and without the copy. No power was cut for it
+- Limits: somebody who may write `.env` and does not own it becomes its owner, as `cp -p` cannot give a file away. An `.env` that is a link becomes a file, as it did with the `mv` of the way back
+
+## D480 A product that is not published is not for sale, by whatever column the list names it
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D308
+- Problem: `Published` was read only in a list whose first column is `ID`, and without `--item-column`. A WooCommerce shop that writes the SKU into its orders had to add `--item-column SKU`, and then every draft and private product in its list was for sale, and the output said `left out: 0 rows`
+- Decision:
+  1. A list with a column `Published` has it read, whatever column names the item. A value that is none of WooCommerce's four numbers stops the split as before, and the message says to write 1 for a product on sale and 0 for another. `TRUE` and `FALSE`, as in Shopify's older export of products, mean the same in any case. Shopify writes them on a product's first line alone, so an empty cell has what the first line of its product has, by `Handle` if the list has one, and an empty first line stops the split
+  2. If a column not read holds `draft`, `archived`, `private`, `unpublished`, `inactive`, `disabled`, `hidden` or `trash`, a warning names it, the number of rows, and what to do. So it does for WooCommerce's `Published` in another language, which is known by its values: without a column `Published`, a column with nothing but 1, 0, -1 and 2. In a list that begins with `ID`, as WooCommerce's does, it is the first such column, if it has 0 or -1. In any other list it must have -1, since 0 may say as well that none is in stock or that a product is not featured. `weekly.sh` shows the line at its end
+  3. `shopify.py` warns if the export of products has no column `Published on online store`. It is a warning and no stop, since nothing in this repository shows that Shopify always writes the column
+  4. If the list lacks a tenth or more of what sells, the line that says so gives how many of these are in it and not published. From a fifth on the split still stops, and `--whole-list` takes the list
+  5. Where the list gives no category, a note says what a request for one gets. `weekly.sh` does not repeat it at its end
+- Rationale: the sentence is that of D226 for the orders, one function writes both. To leave the products out by such a column would take a guess for the owner's word, and a stock flag has the same numbers
+- Limits: a list that begins with `ID` and has no `Published` gets the warning without need, each week, if a flag such as `featured` is its first column of 0 and 1. In another list a product that is private, 0, brings none under a name in another language unless there is a draft too. A status in another language, and a status as a number of another shop system, as Magento's 2 for a product that is switched off, get none. A list that `weekly.sh` has carried on from a round before stays as it is until the next one is given
+- Tests: `test_products_that_are_not_on_sale` with WooCommerce's full export, one that begins with the SKU, a Spanish one and a list with `Status`. The first two fail if `Published` is read with `ID` alone, the others if nothing is said. Lists with `in_stock`, `featured`, `returnable` and a stock of 0 to 2 must bring no warning. `test_published_as_shopify_writes_it` has `TRUE` and `FALSE`, `test_a_list_that_lacks_what_sells` the count of those not published. `test_an_export_that_does_not_say_what_the_online_store_shows`
+
+## D481 More words and flags of orders that the customer did not keep
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D226
+- Decision: `refund`, `return`, `returned`, `declined`, `chargeback` and `credit note` are among the words of D226. A date in `Cancelled at` says the same, and `true`, `yes`, `y` or `1` in a column called `refunded`, `cancelled` or `test`, with `is_` before it or without. The rows are taken, and the line of D226 names the column. An amount in `refunded`, as `19.90`, is none, since it may be a part of the order
+- Limits: the words are English. tools/bundle/README.md says to filter in the shop's admin in another language. A list of each language's words would not end, and what it lacks would stay silent
+- Tests: `test_flags_and_other_words_of_orders_undone`. It fails without the words, the flags or the date
+
+## D482 With nothing new to rank, `"own":"auto"` gives own items every place
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D191
+- Problem, found by reading: a customer who had bought each item that could be shown, as in a small category or with the others out of stock, got at most `k`/2 of them, by how often they were bought, and the other places stayed empty. The ranker is not asked without a candidate, and the gateway took that for a ranker that had failed. `degraded` was empty. Of a category of 4 items, all bought, `k` 4 gave 2 with `"auto"` and 4 with `"own":4`
+- Decision: if the ranker would have been asked and there is no candidate, own items take the places by their scores of D191, up to the bound of the arm. All other answers stay as they are: in an arm of mode `retrieval`, without a ranker, and for a customer of whose purchases nothing is read, own items have half of the places at most. `ranking` says `retrieval`, as the ranker ordered nothing, and the scores are on its scale all the same
+- Tests: `TestOwnAutoIsAPlainSort` skipped this case and now holds it to the plain sort too, and fails with the code of before. `TestOwnAutoWithoutAScale` asked for a customer who had bought everything, so its failing ranker was never asked. The customer now has candidates, and the test fails if the ranker is not asked
+
+## D483 The shelf takes no part in an experiment
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D049 and D405
+- Problem, found by a reader: with `-experiment` and `-shelf-addr` together every request to `/v1/shelf` was assigned by one fixed user ID, since it names nobody. So all visitors of the shelf were in one arm. In an arm of mode `retrieval` the whole shelf went without the ranker, nothing said so, and `recserve_arm_requests_total` counted them with that arm's users
+- Decision: a shelf's request is in the arm `default` of a gateway without an experiment, which ranks and bounds no own items. The counter has it under that name. The exposure log leaves a shelf out already
+- Limits: an arm that somebody calls `default` shares the name in the counter. docs/RUNNING.md says to give none that name
+- Alternatives: an arm by the purchases in the request (they change with each order, and a visitor without any has none)
+- Tests: `TestShelfTakesNoPartInAnExperiment`
+
+## D484 Records that come as a poll ends are taken
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D103
+- Problem, first found by reading: while a gateway reads the events topic at its start, each poll has one second. If records came just as it ended, they were dropped, though the client had moved past them. The gateway lacked these events, and if they were the last ones of a partition it waited for them, never got ready and logged nothing
+- Decision: a poll whose time has ended gives up only if it has no records
+- Tests: `TestRecordsThatComeAsThePollEnds` hands over two records with a context that has ended, so no clock decides
+- Seen by a second reader with a program of their own, which is not in this repository: of 900 starts of the gateway of before one never got ready, and of 1,440 of this one none
+
+## D490 `mail` reads `Published` as the split does
+- Date: 2027-01-01
+- State: in for 0.8.0. Extends D480 to the program of D454
+- Problem, found at the merge with 0.7.0: `mail` finds the columns of the products by the split's `list_columns`, which since D480 names `Published` in every list. `mail` took a list with that column for WooCommerce's. So a list of a shop's own with `Published` got links made of the number in place of its own, in a list of five columns the last one counted as the picture, and `TRUE` counted as not for sale
+- Decision:
+  1. One function, `on_sale`, reads the cell for both: 1, 0, -1 and 2, `TRUE` and `FALSE`, and an empty cell on a later line of a product. Another word stops `mail` with the sentence of the split. Before, it made the product one that is not for sale, without a word
+  2. A link is made of the number only if the list begins with `ID`, has `Published`, known by its name or its place, and has no column of links
+  3. The warning that Shopify's export has no column `Published on online store` stands in the function that reads the file, so `mail` gives it too. It now says whose option `--without` is, since `mail` has none
+- Left as it is: the warning on `draft` or `archived` in a column that is not read. `mail` shows only what the gateway offers, and the split has warned of that list in the round
+- Checked: bundles by 0.7.0 and by this state are the same in every file, to the byte, for the two exports of `sample_shops.py`, that of Shopify a week later too, and for the columns of a Shopify export and of a WooCommerce export in `test_split.py` with the orders of `shop_fixture.py`. WooCommerce's list with the pictures as a fifth column stops 0.7.0 and goes through here (D456)
+- Tests: `test_the_exports_of_the_shop_systems` with a list of a shop's own, `test_published_in_words_that_it_does_not_know`, and `test_products_that_an_email_cannot_show` with a list that begins with the SKU. Each fails with the code of before

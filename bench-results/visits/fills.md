@@ -1,6 +1,6 @@
 # What fills the places of a category's page and of an item page
 
-`fills.py` beside `visits.py` at ea9f7f86, on the 28 days before the last 28 of four sets. `marketplace` is one visitor in eight. A small shop has about 2,000 orders before the period, of whole visitors by lot.
+`fills.py` beside `visits.py` at 1f4d4750, on the 28 days before the last 28 of four sets. `marketplace` is one visitor in eight. A small shop has about 2,000 orders before the period, of whole visitors by lot.
 
 The ways. What they leave empty goes to the whole shop's best sellers, those that five customers bought in 14 days and then the others by all their customers. The third and the fourth are of 0.6.0, where one customer in the 14 days was enough:
 

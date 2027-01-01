@@ -1,6 +1,6 @@
 # What a gateway without purchases finds on each day after the export
 
-`between.py days` at e9907f5, then `table --of days` (docs/DECISIONS.md, D463 and D464). Right of 100 shown, ten products a list, in the week from that day on, by all the bundles that `lose.md` names. 0, 1, 3, 5, 7, 10 and 14 days come from `lose` and `rules`. "Nothing sent" is the gateway of 0.7.0 without a purchase since the export, "window" counts its 14 days from the export's last order, "by half full" does so while they hold fewer than half of the export's lines, and "sent" is the gateway of 0.7.0 with every purchase. Beside the lists without `own` the best sellers leave out what the customer has bought. 95% intervals over 10,000 draws of the customers.
+`between.py days` at b310af5, then `table --of days` (docs/DECISIONS.md, D463 and D464). Right of 100 shown, ten products a list, in the week from that day on, by all the bundles that `lose.md` names. 0, 1, 3, 5, 7, 10 and 14 days come from `lose` and `rules`. "Nothing sent" is the gateway of 0.7.0 without a purchase since the export, "window" counts its 14 days from the export's last order, "by half full" does so while they hold fewer than half of the export's lines, and "sent" is the gateway of 0.7.0 with every purchase. Beside the lists without `own` the best sellers leave out what the customer has bought. 95% intervals over 10,000 draws of the customers.
 
 ## New ones, without `own`
 

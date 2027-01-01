@@ -72,20 +72,23 @@ def rows_of(path):
     _, head = next(lines)
     names = [split.plain(name) for name in head]
     if {"urlhandle", "handle"} & set(names):  # Shopify's
-        for _, r in shopify.table(path, "Products", ["URL handle", "Title", "Status", "SKU"], ["Published on online store", "Product image URL"]):
+        for _, r in shopify.table(path, "Products", ["URL handle", "Title", "Status", "SKU"], [shopify.ONLINE, "Product image URL"]):
             yield r["URL handle"], r["Title"], "products/" + quote(r["URL handle"]), r["Product image URL"], shopify.active(r)
         return
     at, title, published, _ = split.list_columns(path, head, None)
     link, image = (next((i for i, name in enumerate(names) if name in of), None) for of in (LINKS, IMAGES))
-    if published is not None and len(head) == 5:  # WooCommerce's, whose Images are behind the others and have a name in the shop's language
+    woocommerce = published is not None and names[0] == "id" and link is None  # whose link is made of the number
+    if woocommerce and "published" not in names and len(head) == 5:  # whose Images are behind the others and have a name in the shop's language
         image = 4
-    if lacking := [what for what, i in (("a name", title), ("a link", link if published is None else 0), ("a picture", image)) if i is None]:
+    if lacking := [what for what, i in (("a name", title), ("a link", 0 if woocommerce else link), ("a picture", image)) if i is None]:
         sys.exit(f"{path} line 1: no column with {' and '.join(lacking)} in {','.join(head)!r}; in WooCommerce choose ID, Name, Published, Categories and Images")
+    first = {}
     for n, row in lines:
         if len(row) != len(head):
             sys.exit(f"{path} line {n}: {len(row)} fields; want {len(head)}, as in line 1")
         item = row[at].strip()
-        yield item, row[title], "?p=" + item if published is not None else row[link].strip(), row[image], published is None or row[published].strip() == "1"
+        active = published is None or split.on_sale(path, n, head[published], row[published], item, first)
+        yield item, row[title], "?p=" + item if woocommerce else row[link].strip(), row[image], active
 
 
 def products(path, shop):

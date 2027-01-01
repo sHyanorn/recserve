@@ -1,6 +1,6 @@
 # How often luck alone refuses a way
 
-`small_lists.py luck` at bf25e4b. A way that is exactly as good as the best simple list and as today's, in 1,000 draws of as many shops as the choice and the check of D344 have, from the judged shops of 0.6.0's run. It is refused where the interval of its change lies wholly below 0 and the change is -1% or less with `own` "auto", -2% or less for new items: over each simple list and over today's for own customers, and over today's for others, in each cell and at the mean of each group, and for the new items with "auto" over list a's at the means.
+`small_lists.py luck` at 221b39b. A way that is exactly as good as the best simple list and as today's, in 1,000 draws of as many shops as the choice and the check of D344 have, from the judged shops of 0.6.0's run. It is refused where the interval of its change lies wholly below 0 and the change is -1% or less with `own` "auto", -2% or less for new items: over each simple list and over today's for own customers, and over today's for others, in each cell and at the mean of each group, and for the new items with "auto" over list a's at the means.
 
 The shops that choose are of other sources, so each marketplace's judged shops stand for them in turn, `marketplace`'s figure first. No list of the shops that choose was counted for this.
 

@@ -1,6 +1,6 @@
 # Which way gives a small shop what the simple list gives: the choice
 
-`small_lists.py choose` at 3b43701, by the rule of docs/DECISIONS.md, D344, on small shops of `uci`, `electronics`, `cosmetics` and X5, which had all been read before. Every change is of right items of ten, with a 95% interval over 10,000 draws of a cell's shops. A group's is the mean over its cells. Today's is 0.6.0.
+`small_lists.py choose` at 9d13631, by the rule of docs/DECISIONS.md, D344, on small shops of `uci`, `electronics`, `cosmetics` and X5, which had all been read before. Every change is of right items of ten, with a 95% interval over 10,000 draws of a cell's shops. A group's is the mean over its cells. Today's is 0.6.0.
 
 ## Own items, with `own` "auto"
 

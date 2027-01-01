@@ -56,6 +56,7 @@ note: --timezone, TIMEZONE of make split, names the shop's zone if it is another
 left out: 12 rows without a user
 left out: 4 rows with a quantity of 0 or below in 'Quantity', as cancellations and returns have
 left out: 9 rows of 3 items that for-sale.csv does not list
+note: no category was read in for-sale.csv, so a request for one gets a 404, and an item page goes on with the best sellers of the whole shop. A column called categories names those of each item
 left out: 5 rows that repeat another row's user, item and time
 kept: 602 rows of 41 users and 30 items, {iso(train[0][2])} to {iso(test[-1][2])} UTC
 note: 1 of the 31 items that for-sale.csv lists have no row here, so they cannot be recommended: they are new, or never sold, or the two files write their IDs differently
@@ -542,6 +543,47 @@ def test_most_categories_are_gone(tmp_path, capsys, clock, head, names, gone):
         assert re.search(re.search(r"^list=\$\(grep -E '([^']*)'", (ROOT / "deploy/weekly.sh").read_text(), re.M)[1], lines[0])
 
 
+# Lists of 30 items of which 27 to 29 are not on sale, by the SKU, and lists with a flag of another meaning.
+@pytest.mark.parametrize("head, row, kept, says", [
+    ("ID,Type,SKU,Name,Published,Is featured?", "{n},simple,{item},Thing,{on},0", 27, None),
+    ("SKU,Name,Published,Categories", "{item},Thing,{on},Toys", 27, None),
+    ("ID,Tipo,SKU,Nombre,Publicado,¿Está destacado?", "9{n},simple,{item},Cosa,{on},0", 30, "3 rows were taken as products for sale, though 'Publicado', a column that the split does not read, has '0' (2), '-1' (1)"),
+    ("SKU,Name,Status", "{item},Draft,{word}", 30, "3 rows were taken as products for sale, though 'Status', a column that the split does not read, has 'Archived' (2), 'draft' (1)"),
+    ("SKU,Name,Stock,Position", "{item},Private,{n},1", 30, None),
+    ("ID,Typ,SKU,Name,Veröffentlicht,Ist hervorgehoben?", "9{n},simple,{item},Ding,{shown},0", 30, "3 rows were taken as products for sale, though 'Veröffentlicht', a column that the split does not read, has '0' (3)"),
+    ("SKU,Destacado,Publicado", "{item},0,{on}", 30, "3 rows were taken as products for sale, though 'Publicado', a column that the split does not read, has '0' (2), '-1' (1)"),
+    *((f"SKU,Name,{flag}", "{item},Thing,{flag}", 30, None) for flag in ("in_stock", "featured", "returnable")), ("SKU,Name,stock", "{item},Thing,{few}", 30, None),
+], ids=["all columns", "SKU first", "Spanish", "a status", "neither", "German", "Spanish, by the SKU", "in_stock", "featured", "returnable", "a stock of 0 to 2"])
+def test_products_that_are_not_on_sale(tmp_path, capsys, clock, head, row, kept, says):
+    """Published is read by whatever column the items are known, and a draft or a private product is not for sale. Where another column says so, a warning names it (D480)."""
+    export(tmp_path / "e.csv", ("user_id", "SKU", "timestamp"))
+    (tmp_path / "s.csv").write_text("\n".join([head, *(row.format(n=k, item=f"i{k}", on=1 if k < 27 else -1 if k == 27 else 0, word="active" if k < 27 else "draft" if k == 27 else "Archived", shown=int(k < 27), flag=k % 2, few=k % 3)
+                                                       for k in range(30))]) + "\n")
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--item-column", "SKU", "--for-sale", str(tmp_path / "s.csv")])
+    out = capsys.readouterr().out
+    assert {i for part in splits(tmp_path / "d") for _, i, _ in part} == {f"i{k}" for k in range(kept)}
+    assert [line.startswith(f"warning: {says}: take out of {tmp_path}/s.csv what customers must not see") for line in shown_at_the_end(out)] == [True] * bool(says)
+    assert ("note: no category was read in " in out) == ("Categories" not in head)
+
+
+@pytest.mark.parametrize("item", ["Handle", "Variant SKU"])
+def test_published_as_shopify_writes_it(tmp_path, clock, item):
+    """TRUE or FALSE in any case, on a product's first line alone. Later lines of a product that is not published are not for sale either, by the handle or the SKU."""
+    export(tmp_path / "e.csv", ("user_id", item, "timestamp"))
+    lines = [f"{f'i{k}' if item == 'Handle' else f'p{k // 2}'},{'' if k % 2 else ('TRUE', 'true', 'False')[(k >= 20) + (k >= 26)]},{f'i{k}' if item != 'Handle' else f'v{k}'}" for k in range(30)]
+    if item == "Handle":  # two lines each
+        lines = [line for k in range(30) for line in (f"i{k},{'TRUE' if k < 26 else 'FALSE'},a{k}", f"i{k},,b{k}")]
+
+    def sold(out, lines):
+        (tmp_path / "s.csv").write_text("\n".join(["Handle,Published,Variant SKU", *lines]) + "\n")
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / out), "--item-column", item, "--for-sale", str(tmp_path / "s.csv")])
+        return {i for part in splits(tmp_path / out) for _, i, _ in part}
+    assert sold("d", lines) == {f"i{k}" for k in range(26)}
+    for cell in ("", "yes", "2026-12-01"):
+        with pytest.raises(SystemExit, match=f"s.csv line {len(lines) + 2}: 'Published' is '{cell}'; want 1, 0, -1 or 2, .* or TRUE or FALSE. If the column says it another way, write 1 for a product on sale and 0"):
+            sold("none", [*lines, f"another,{cell},i29"])
+
+
 @pytest.mark.parametrize("text, says", [
     ("id,name,color,price\ni1,Shirt,red,3\n", "line 2: 'color' is 'red'; want 1, 0, -1 or 2, as WooCommerce's export of products has"),
     ("ID,Name,Categories\n1,Thing,Toys\n", "line 1: 'ID,Name,Categories' lacks the column 'Published'. In WooCommerce open Products, Export and choose the columns ID, Name, Published"),
@@ -705,7 +747,7 @@ def test_rows_without_a_user(tmp_path, capsys, clock, user):
     assert {u for rows in splits(tmp_path / "d") for u, _, _ in rows} == {f"u{k}" for k in range(25)}
 
 
-@pytest.mark.parametrize("name", ["Quantity", "qty", "Order Quantity"])
+@pytest.mark.parametrize("name", ["Quantity", "qty", "Order Quantity", "Quantity (- Refund)"])
 def test_quantities_of_0_or_below(tmp_path, capsys, clock, name):
     """A row whose quantity is 0 or below is no purchase, even one without an item or a time; any other text is one, and
     the output counts the rows without a number and names the first three."""
@@ -851,6 +893,10 @@ def test_a_list_that_lacks_what_sells(tmp_path, capsys, clock):
                                                                      "IDs another way. If it is whole, as in a shop whose items sell out in days, add --whole-list, "
                                                                      "WHOLE_LIST=1 of make split")
     assert not (tmp_path / "six").exists()
+    # Products that the list has and does not publish are no part that is missing, and it says how many they are.
+    (tmp_path / "s.csv").write_text("sku,Published\n" + "".join(f"i{k},{1 if k < 24 else -1}\n" for k in range(28)))
+    with pytest.raises(SystemExit, match="lacks 6 of the 30 items .*, 20% [(]4 of them are in it and not published[)], and the bundle would not hold them"):
+        split.main([str(tmp_path / "e.csv"), str(tmp_path / "six"), "--for-sale", str(tmp_path / "s.csv")])
     assert said("whole", 24, "--whole-list") == "note: " + lacks(6, "'i28', 'i29', 'i24'") + ("20%, and 0 of them first sold in the last 7 days. The bundle does not hold "
                                                                                               "them, so nobody is shown them")
     # Under ten items of the last 30 days decide nothing: the last line says it.
@@ -860,6 +906,103 @@ def test_a_list_that_lacks_what_sells(tmp_path, capsys, clock):
     (tmp_path / "s.csv").write_text("sku\n" + "".join(f"i{k}\n" for k in range(4, 40)))
     split.main([str(tmp_path / "few.csv"), str(tmp_path / "few"), "--for-sale", str(tmp_path / "s.csv")])
     assert "s.csv lacks 4 of the 9 items that sold" in capsys.readouterr().out.splitlines()[-1]
+
+
+def shown_at_the_end(out):
+    """The lines on rows taken, which weekly.sh shows again at its end."""
+    words = re.search("^list=.*grep -E '([^']*)'", (ROOT / "deploy/weekly.sh").read_text(), re.MULTILINE)[1]
+    lines = [line for line in out.splitlines() if " were taken as " in line]
+    assert all(re.search(words, line) for line in lines)
+    return lines
+
+
+def order(value):
+    """What Shopify writes on the first line of an order alone."""
+    return lambda k, back: "" if k % 2 else value
+
+
+# The columns of four exports beside the customer, the item and the time: a value, or what it is in row k, which went back or did not.
+SHOPIFY = {"Name": lambda k, back: f"#{1000 + k // 2}", "Financial Status": order("paid"), "Shipping": order("0.00"), "Taxes": order("0.00"), "Total": order("19.90"),
+           "Discount Amount": order("0.00"), "Lineitem quantity": lambda k, back: 1 + k % 2, "Lineitem price": "19.90", "Lineitem discount": "0.00",
+           "Refunded Amount": lambda k, back: "" if k % 2 else "19.90" if back else "0.00", "Outstanding Balance": order("0.00"), "Id": order(5_500_000)}
+WOOCOMMERCE = {"Order Number": lambda k, back: 1000 + k, "Order Status": "Completed", "Parent Order ID": 0, "Cart Discount Amount": 0, "Order Refund Amount": lambda k, back: 20 * back,
+               "Order Total": lambda k, back: 20 * (k % 50 > 0), "Stock Quantity": lambda k, back: k % 9, "Item Cost": 20}
+MAGENTO = {"order_id": lambda k, back: 1000 + k, "parent_item_id": "", "store_id": 1, "is_virtual": 0, "is_qty_decimal": 0, "qty_canceled": "0.0000", "price": "19.9500",
+           "tax_amount": "0.0000", "discount_amount": "0.0000"}
+PLAIN = {"discount": lambda k, back: 0 if k % 4 else -5, "tax": "0.00", "total": lambda k, back: "-19.90" if back else "19.90", "lat": lambda k, back: "52.52" if k % 4 else "-37.81"}
+
+
+@pytest.mark.parametrize("item, columns, more, named", [
+    ("Lineitem sku", SHOPIFY, {}, {}),
+    ("SKU", WOOCOMMERCE, {"Quantity (- Refund)": lambda k, back: 1 - back}, {}),
+    ("SKU", WOOCOMMERCE, {"Quantity less returns": lambda k, back: 1 - 2 * back}, {"Quantity less returns": 11}),
+    ("sku", MAGENTO, {"qty_ordered": "1.0000", "qty_refunded": lambda k, back: f"{back:.4f}"}, {}),
+    ("sku", MAGENTO, {"qty_ordered": lambda k, back: "-1.0000" if back else "2.0000"}, {"qty_ordered": 11}),
+    ("sku", PLAIN, {"Menge": 1}, {}),
+    ("sku", PLAIN, {"Menge": lambda k, back: "1-" if back else 1}, {"Menge": 11}),
+    ("sku", PLAIN, {"Menge": lambda k, back: 0 if k == 7 else 1 - 2 * back, "Yen": lambda k, back: 1200 - 2400 * back}, {"Menge": 12, "Yen": 11}),
+], ids=["Shopify", "WooCommerce", "WooCommerce, renamed", "Magento", "Magento with returns", "plain", "plain with returns", "plain in whole money"])
+def test_returns_in_a_column_that_is_not_read(tmp_path, capsys, clock, item, columns, more, named):
+    """Rows with -1 in a column of another name count as purchases, and a warning names it, which weekly.sh shows at its end. A discount, a tax, a free order, a stock count,
+    a parent of 0 and a latitude bring none (D477)."""
+    columns = {**columns, **more}
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["Customer", item, "Created at", *columns]] + [
+            [f"u{k % 25}", f"i{k % 30}", NOW - (300 - k) * HOUR, *(cell(k, k % 27 == 5) if callable(cell) else cell for cell in columns.values())] for k in range(300)])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--item-column", item])
+    out = capsys.readouterr().out
+    assert ("left out: 11 rows with a quantity of 0 or below" in out) == ("Quantity (- Refund)" in columns)
+    warnings = shown_at_the_end(out)
+    assert len(warnings) == len(named) and all(line.startswith(f"warning: {rows} rows were taken as purchases, though {name!r}, a column that the split does not read, has 0 or less "
+                                               f"({rows}): if it is the quantity, name it with --quantity-column") for line, (name, rows) in zip(warnings, named.items()))
+
+
+def test_a_quantity_beside_that_less_the_returns(tmp_path, capsys, clock):
+    """Advanced Order Export can write both, and the second has the returns taken off already."""
+    export(tmp_path / "e.csv")
+    head, *rows = csv.reader(open(tmp_path / "e.csv", newline=""))
+    with open(tmp_path / "s.csv", "w", newline="") as f:
+        csv.writer(f).writerows([[*head, "Quantity", "Quantity (- Refund)"], *([*r, 1, k % 10 and 1] for k, r in enumerate(rows))])
+    split.main([str(tmp_path / "s.csv"), str(tmp_path / "d")])
+    assert "left out: 30 rows with a quantity of 0 or below in 'Quantity (- Refund)'" in capsys.readouterr().out and sum(map(len, splits(tmp_path / "d"))) == 270
+
+
+@pytest.mark.parametrize("name, less", [("Quantity (\u2212 Refund)", True), ("quantity (\u2013refund)", True), ("Quantity Refund", False), ("quantity_refund", False), ("quantity-refund", False)])
+@pytest.mark.parametrize("beside", [["Quantity"], []], ids=["beside Quantity", "alone"])
+def test_the_number_of_pieces_that_went_back(tmp_path, clock, name, less, beside):
+    """It is 0 in most rows, those of purchases, so it is no quantity. Only a minus in the brackets makes it the quantity less the returns."""
+    export(tmp_path / "e.csv")
+    head, *rows = csv.reader(open(tmp_path / "e.csv", newline=""))
+    with open(tmp_path / "s.csv", "w", newline="") as f:
+        csv.writer(f).writerows([[*head, *beside, name], *([*r, *[1] * len(beside), int((k % 10 == 0) != less)] for k, r in enumerate(rows))])
+    split.main([str(tmp_path / "s.csv"), str(tmp_path / "d")])
+    assert sum(map(len, splits(tmp_path / "d"))) == (270 if less else 300)
+
+
+def test_returns_that_the_last_export_counted(tmp_path, clock):
+    """Once the column of the quantity is named, the returns are rows gone. The split stops, but says that they are here as returns, and not that orders are missing. --last '' takes it.
+    Where orders are missing too it says both, also if they are fewer."""
+    export(tmp_path / "e.csv", n=600)
+    head, *rows = csv.reader(open(tmp_path / "e.csv", newline=""))
+
+    def run(out, rows, *more):
+        with open(tmp_path / "s.csv", "w", newline="") as f:
+            csv.writer(f).writerows([[*head, "Menge"], *rows])
+        split.main([str(tmp_path / "s.csv"), str(tmp_path / out), *more])
+    rows = [[*r, -1 if k % 6 == 1 else 1] for k, r in enumerate(rows)]
+    run("last", rows)
+    named = "--quantity-column", "Menge", "--last"
+    with pytest.raises(SystemExit) as stopped:
+        run("next", rows, *named, str(tmp_path / "last"))
+    assert "83.3%, are in this one, and want 90% or more: 100 rows of the last export are gone: " in str(stopped.value) and "lacks orders" not in str(stopped.value)
+    assert ". 100 of the rows gone are in this one with a quantity of 0 or below, so they are purchases no more. For these that is right if you have just named the column of the quantity or " \
+           "moved to this release. If not, look at the quantities in the export. If all of this is right, add --last '' to this one run" in str(stopped.value)
+    for lost, here, more in ((120, 80, 120), (60, 90, 60)):
+        with pytest.raises(SystemExit, match=f"{here} of the rows gone are in this one with a quantity of 0 or below, .* {more} more are not in this one at all, as customer 'u[0-9]+', item 'i[0-9]+', .*: "
+                                             "orders are missing, unless they were cancelled since. If all of this is right, add"):
+            run("next", [r for k, r in enumerate(rows) if not 200 <= k < 200 + lost], *named, str(tmp_path / "last"))
+    run("next", rows, *named, "")
+    assert sum(map(len, splits(tmp_path / "next"))) == 500
 
 
 def test_orders_that_the_customer_did_not_keep(tmp_path, capsys, clock):
@@ -874,6 +1017,20 @@ def test_orders_that_the_customer_did_not_keep(tmp_path, capsys, clock):
     assert ("note: 150 rows were taken as purchases, though 'Financial Status', a column that the split does not read, has 'Refunded' (38), 'wc-cancelled' (38), "
             "'refunded' (37): leave out orders not paid yet, refunded, voided, expired, cancelled or failed and test orders in the shop's admin") in out
     assert "note: 1 rows were taken as purchases, though 'note', a column that the split does not read, has 'Voided' (1): " in out
+
+
+@pytest.mark.parametrize("column, cell, has", [
+    ("Cancelled at", "2026-12-01 08:00:00 -0500", "a date"), ("Canceled At", "0000-00-00", None), ("Paid at", "2026-12-01", None), ("is_refunded", "1", "'1'"), ("Refunded", "True", "'True'"),
+    ("refunded", "0", None), ("refunded", "19.90", None), ("is_test", "yes", "'yes'"), ("test", "false", None), ("gift", "1", None),
+    ("Type", "Return", "'Return'"), ("Type", "refund", "'refund'"), ("Type", "Credit note", "'Credit note'"), ("Status", "chargeback", "'chargeback'"), ("Status", "wc-returned", "'wc-returned'"),
+    ("Status", "Declined", "'Declined'")])
+def test_flags_and_other_words_of_orders_undone(tmp_path, capsys, clock, column, cell, has):
+    export(tmp_path / "e.csv")
+    head, *rows = csv.reader(open(tmp_path / "e.csv", newline=""))
+    with open(tmp_path / "s.csv", "w", newline="") as f:
+        csv.writer(f).writerows([[*head, column], *([*r, cell if k == 9 else ""] for k, r in enumerate(rows))])
+    split.main([str(tmp_path / "s.csv"), str(tmp_path / "d")])
+    assert [f"though {column!r}, a column that the split does not read, has {has} (1): leave out orders" in line for line in shown_at_the_end(capsys.readouterr().out)] == [True] * bool(has)
 
 
 @pytest.mark.parametrize("word, noted", [("Pending payment", True), ("wc-pending", True), ("On hold", True), ("wc-on-hold", True), ("on-hold", True), ("unpaid", True),
