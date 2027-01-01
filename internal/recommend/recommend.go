@@ -635,7 +635,9 @@ func (p *Pipeline) compute(ctx context.Context, req Request, in *bundle.Category
 	// here tells one user from another, and the ranker, which learned from users
 	// with a history, puts them in a worse one (D101).
 	stranger := len(read) == 0
-	if rk := p.ranker(); rk != nil && len(scored) > 0 && req.Arm.Mode != experiment.Retrieval && !stranger {
+	rk := p.ranker()
+	ranks := rk != nil && req.Arm.Mode != experiment.Retrieval && !stranger
+	if ranks && len(scored) > 0 {
 		kctx, cancel := within(ctx, p.Budgets.Ranker)
 		_, span := tracer.Start(ctx, stageRanker)
 		err := p.stalled(kctx, stageRanker, -1)
@@ -660,8 +662,8 @@ func (p *Pipeline) compute(ctx context.Context, req Request, in *bundle.Category
 	switch {
 	case !req.OwnAuto:
 		own = ownItems(hist, excluded, req.Own)
-	case b.Own == nil && p.ranker() != nil: // nobody bought an item again
-	case resp.Ranking == RankedByRanker:
+	case b.Own == nil && rk != nil: // nobody bought an item again
+	case resp.Ranking == RankedByRanker, ranks && len(scored) == 0: // with nothing new to rank all places are for own items
 		own = p.likelyOwn(req, hist, read, times, excluded, uv, results, scored)
 	default: // retrieval scores say nothing of how likely an item is
 		own = ownItems(hist, excluded, min(req.Own, req.K/2))
