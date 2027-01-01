@@ -26,7 +26,7 @@
 # Each run has a directory of its own (D154, D157).
 set -euo pipefail
 
-setting() { sed -n "s/^$1=//p" .env | tail -n 1; }
+setting() { sed -En "s/^$1=([\"']?)([^\r]*)\\1\r*$/\\2/p" .env | tail -n 1; } # without a pair of quotes around it, as docker compose reads it
 say() { echo "weekly.sh: $*" >&2; }
 fail() { say "$*"; exit 1; }
 broke() { # STATUS WHAT: 137 is a killed container's
@@ -100,6 +100,9 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 admin() { curl -sS --fail-with-body "localhost:8081/v1/admin/$1" -d "$2"; }
+answers() { exec curl -fsS --retry 300 --retry-delay 1 --retry-all-errors localhost:8080/readyz 2> /dev/null; } # here, as around long it would swallow what finish says
+# The lines of out become .env at once, with the owner and the mode that it has: a power cut leaves the old one or the new one, and what the new one names is on the disk before (D186, D479).
+put() { cp -p .env .env.new && cat "$out" > .env.new && sync && mv .env.new .env && sync .; }
 # If memory runs out, Linux ends this container before the gateway that serves.
 tools() { exec docker run --oom-score-adj 1000 --rm --name weekly-tool -v "$PWD:/data" "${prefix}bundle:$tag" "$@"; }
 
@@ -188,7 +191,7 @@ ends=$(zcat "$week/Shop.test.csv.gz" | sed -n '$s/.*,//p') newest=$(number newes
 # Without an export there is no old one, and the list for sale has dropped the items of these orders.
 if [ "$ends" -le $((${newest:-0} - 60000)) ]; then
   [ "${since-}" ] || [ "${made:-0}" -gt "$newest" ] || fail "this export is older than the bundle served: it ends at $(day "$ends"), and the data of $old at $(day "$newest"). If you have just changed --timezone, the next export that ends after that passes. If the orders after that were cancelled, add --last '' to this one run"
-  older="note: the bundle before this one has orders after $(day "$ends"), up to $(day "$newest"). $csv was made after them and has none of them, so they count as cancelled. If they are not, export again and repeat this"
+  older="note: the bundle before this one has orders after $(day "$ends"), up to $(day "$newest"). $csv was made after them, so they count as cancelled, or the list for sale no longer has their items. If neither is so, export again and repeat this"
   [ ! "${since-}" ] || older="note: the newest orders of the bundle before this one, up to $(day "$newest"), are of items that the list for sale no longer has"
   list+=${list:+$'\n'}$older
 fi
@@ -200,9 +203,7 @@ if [ "${new##*/}" = "${old##*/}" ]; then
   # The next round goes by these files all the same: their list for sale may lack an item that nobody has bought yet (D430).
   grep -v '^PRELOAD=' .env > "$out" || true
   echo "PRELOAD=$files" >> "$out"
-  sync # as below
-  cat "$out" > .env
-  sync .env
+  put
   echo "$csv gives the bundle that is served, $old, so there is nothing to swap, as after the same export twice. The next round goes by the files of $week, which .env names now. If .env has a new TAG that does not run yet, docker compose up -d starts it."
   exit
 fi
@@ -227,16 +228,14 @@ if [[ $answer = *'"warning":'* ]] && ! { [ "$older" ] && [[ $answer = *' data en
   $(swap_to "$new")
   cp -p .env .env.before && mv .env.new .env${again:+ && $again}"
 fi
-sync # .env names no bundle that a power cut could still take (D186)
 cp -p .env .env.before
-cat "$out" > .env
-sync .env
+put
 if [ "$again" ]; then
   out_of_stock=$(unsold) || true
   back="mv .env.before .env && $again"
   # In a session of its own, since docker compose takes a Ctrl-C whatever trap says, and would leave the gateway stopped.
   whole setsid $again || fail "docker compose could not start the gateway again. To go back: $back"
-  long curl -fsS --retry 300 --retry-delay 1 --retry-all-errors localhost:8080/readyz 2> /dev/null && serves "$new" ||
+  long answers && serves "$new" ||
     fail "started again on .env, the gateway does not serve $new: docker compose logs gateway says why. To go back: $back"
   echo "Started again, the gateway serves $new, which .env names."
   [ "${out_of_stock:-0}" = 0 ] || [ "$(unsold)" != 0 ] ||
