@@ -275,3 +275,52 @@ def test_the_placed_way_is_asked_for_beside_0_6_0_s(monkeypatch, tmp_path):
         assert f["inside/list a"][:2].sum() == sum(len(bought[u] & set(x)) for u, x in zip(mine, right)) > 0
     text = (tmp_path / "placed.md").read_text()
     assert "| uci | 5 to 30 teach, 0% |" in text.split("## The shops of the check")[0] and "| megamarket | " in text.split("## The shops of the check")[1] and "The placed way " in text
+
+
+@pytest.mark.parametrize("new, both, stay", [
+    ((30, 60), (50, 50), True), ((60, 30), (50, 50), False), ((50, 50), (50, 50), False), ((30, 60), (60, 30), False)], ids=["more new ones", "fewer", "as many", "more new ones and fewer in all"])
+def test_whether_the_weights_of_small_shops_stay(new, both, stay):
+    """Of 100 customers so many have a right item by the shop's own weights, and so many by those of small shops. By D439's line one certain gain keeps the weights, if nothing is lost for certain."""
+    def shop(new, both):
+        return {"same": new[0] == new[1], "users": [[f"u{k}", k < 25, k < new[0], k < new[1], k < both[0], k < both[1]] for k in range(100)]}
+    got, text = s.seven_told({"here": [("a", shop(new, both))], "there": [("b", shop((50, 50), (50, 50)))]})
+    assert got == stay and "| there | 1 | 1 | 100 | 100 | 25.0% | 0.5000 | 0.5000 | +0.0% (+0.0% to +0.0%) | 0.5000 | 0.5000 | +0.0% (+0.0% to +0.0%) |" in text
+
+
+def test_a_customer_of_several_shops_is_drawn_once():
+    """Two customers who stand in 50 shops each say no more than two, so nothing is certain. In the shops of another set they are others."""
+    def shops(source):
+        return [(source, {"same": False, "users": [["u", True, 0, 1, 0, 1], ["v", True, 1, 1, 1, 1]]})] * 50
+    stay, text = s.seven_told({"here": shops("a")})
+    assert not stay and "| here | 50 | 0 | 2 | 100 | 100.0% | 0.5000 | 1.0000 |" in text[-1]
+    assert "| here | 100 | 0 | 4 | 200 |" in s.seven_told({"here": shops("a") + shops("b")})[1][-1]
+
+
+@pytest.mark.parametrize("teach", [9, 10])
+def test_what_is_kept_of_a_shop_under_the_rule_of_seven(monkeypatch, tmp_path, teach):
+    """Of a shop that fewer than FEW requests teach, both bundles and what each finds: new items without own, all with it. The customer had "old" and buys "old" and "new". Of one that more teach nothing is kept."""
+    rows, made = [("u", "old", T - 1), ("u", "old", T + 1), ("u", "new", T + 2)], []
+
+    def bundle(tree, data, out, category, seed, sets, **_):
+        made.append((seed, sets))
+        (out / "v").mkdir(parents=True)
+        (out / "v/manifest.json").write_text(json.dumps({"build": {"ranker": {"requests": teach}}}))
+        return "v"
+
+    @s.contextlib.contextmanager
+    def gateway(at, *_):
+        yield at.name
+
+    def answer(side, version, path, user_id, k, ts, own=0):
+        assert (version, path, user_id, k, ts) == ("v", "/v1/recommend", "u", 10, T)
+        return {"items": [{"id": i} for i in ["old", "x", *(["new"] if side == "small" else [])]], "coverage": None if own else {"shards": 2}}
+    monkeypatch.setattr(s.ss, "shop_of", lambda *_: (None, T, rows[:1], {"inside": (["u"], rows)}))
+    monkeypatch.setattr(s.ss, "known_customers", lambda export: build.GOLDEN_CASES)
+    monkeypatch.setattr(s.ba, "split_of", lambda to, *_: to)
+    monkeypatch.setattr(s.sh, "bundle", bundle)
+    monkeypatch.setattr(s.own, "gateway", gateway)
+    monkeypatch.setattr(s.own, "answer", answer)
+    s.sevened((("uci", 25, 7), tmp_path, tmp_path / "kept"))
+    got = json.loads((tmp_path / "kept/25-7.json").read_text())
+    assert got == ({"same": False, "users": [["u", True, 0, 1, 1, 2]]} if teach == 9 else {})
+    assert made == [(8, {"FEW": 0}), (8, {})][: 2 if teach == 9 else 1]
