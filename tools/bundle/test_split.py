@@ -556,7 +556,7 @@ def test_the_items_for_sale(tmp_path, capsys, clock):
     """Without the file every item stays, and the output says so; a broken line of the file is refused."""
     export(tmp_path / "e.csv")
     split.main([str(tmp_path / "e.csv"), str(tmp_path / "all")])
-    assert "every item in the file can be recommended\n" in capsys.readouterr().out
+    assert "every item in the file can be recommended, " in capsys.readouterr().out
     (tmp_path / "s.csv").write_text("price,sku\n1,i3\n2\n")
     with pytest.raises(SystemExit, match=r"s\.csv line 3: 1 fields; want 2, as in line 1"):
         split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--for-sale", str(tmp_path / "s.csv")])
@@ -1095,6 +1095,27 @@ def test_a_list_that_somebody_forgot(weeks, capsys):
     split.main([str(d / "two.csv"), str(d / "three"), "--last", str(d / "two")])
 
 
+@pytest.mark.parametrize("gone, says", [
+    ("Shop.*", "there is no .*Shop.train.csv.gz, so nobody knows whether the last export came with a list of the items for sale"), ("Shop.valid.csv.gz", "the last export came with a list"),
+    ("Shop.for-sale.sha256", "the last export came with a list"), ("Shop.left-out.json", "the last export came with a list")])
+def test_a_forgotten_list_after_files_that_are_gone(weeks, capsys, gone, says):
+    """Somebody deletes files of the last round to make room, and the next line forgets the list. Nothing else tells that there was one, so it stops as long as it is not known that there
+    was none (D431). It goes on with the list, and with --last '', which the last lines then say."""
+    d, rows = weeks
+    split.main([written(d, "one", rows), str(d / "one"), "--for-sale", listed(d, range(75))])
+    for path in list((d / "one").glob(gone)):
+        path.unlink()
+    with pytest.raises(SystemExit, match=says + ".*--for-sale FILE.*--last ''"):
+        split.main([written(d, "two", rows), str(d / "two"), "--last", str(d / "one")])
+    assert not (d / "two").exists()
+    capsys.readouterr()
+    split.main([str(d / "two.csv"), str(d / "two"), "--last", str(d / "one"), "--for-sale", str(d / "sale.csv")])
+    with_list = capsys.readouterr().out
+    assert "no list of the items for sale" not in with_list and ("note: not compared with the last export" in with_list) == gone.endswith(("*", ".gz"))
+    split.main([str(d / "two.csv"), str(d / "three"), "--last", ""])
+    assert "note: there is no list of the items for sale, so every item in the file can be recommended" in capsys.readouterr().out
+
+
 def listed(d, items):
     """The path of a list of these items for sale."""
     (d / "sale.csv").write_text("item_id\n" + "".join(f"i{k}\n" for k in items))
@@ -1247,7 +1268,7 @@ def test_a_month_that_is_gone(weeks):
 def test_nothing_to_compare_with(weeks, capsys):
     d, rows = weeks
     csv_ = written(d, "next", rows)
-    split.main([csv_, str(d / "first"), "--last", str(d / "none")])
+    split.main([csv_, str(d / "first"), "--last", str(d / "none"), "--for-sale", listed(d, range(80))])
     assert f"note: not compared with the last export, since there is no {d}/none/Shop.train.csv.gz" in capsys.readouterr().out
     old, late = ([r for r in rows if (r[2] >= NOW - 60 * split.DAY) is new] for new in (False, True))
     split.main([written(d, "old", old), str(d / "old")])
@@ -1433,6 +1454,9 @@ def test_a_round_from_events_with_a_new_list(tmp_path, clock, capsys):
         assert (tmp_path / f"{name}/Shop.exported").read_text() == (tmp_path / "e0/Shop.exported").read_text()
         assert "\ni79\tThing 79\n" in (tmp_path / f"{name}/Shop.names.tsv").read_text()
     assert " items that this list for sale does not have, stay out until a new one" in said and "categories of the last export are not in" in said
+    (tmp_path / "v2/Shop.left-out.json").unlink()  # which is the list for a round that has none
+    with pytest.raises(SystemExit, match="v2/Shop.left-out.json is gone, so nobody knows which items the last list for sale had. Name a list with --for-sale FILE"):
+        from_events(tmp_path, "v3", "v2", late)
     before, after = (json.loads((tmp_path / f"{name}/Shop.left-out.json").read_text()) for name in ("e0", "v1"))
     assert after["events"] == before["events"] + len({r for r in rows if r[1] == "i5" and r[2] < day(7)}) and after["items"] == before["items"] + 1 and "i5" not in after["listed"]
     with pytest.raises(SystemExit, match="half.csv lacks .* items that sold in the last 30 days"):
