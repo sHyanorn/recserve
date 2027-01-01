@@ -59,7 +59,7 @@ New items alone, without `own`, of ten. The best sellers are 0.6.1's own:
 | `megamarket`, 450 shops of 800 customers | 113,985 | 0.0286 | 0.0302 | +5.8% (+2.0% to +9.6%) | **-2.4%** (-4.5% to -0.4%) |
 | `megamarket`, 40 shops of 3,200 customers | 40,416 | 0.0485 | 0.0447 | **-7.8%** (-11.0% to -4.5%) | +48.3% (+41.2% to +56.0%) |
 
-At Amazon the best of three simple methods is the BM25 with recent purchases and sales weighed more, asked again at the same events after the result was known. 0.6.1 finds more at three categories, Health_and_Household +15.5%, Grocery_and_Gourmet_Food +13.7% (+11.4% to +16.1%), Pet_Supplies +7.7%, and is level with it at Sports_and_Outdoors -0.5% (-3.6% to +2.7%). 0.6.0 found 21%, 18%, 11% and 12% more there.
+At Amazon the best of three simple methods is the BM25 with recent purchases and sales weighed more, asked again at the same events after the result was known. 0.6.1 finds more at three categories, Health_and_Household +15.5% (+13.4% to +17.7%), Grocery_and_Gourmet_Food +13.7% (+11.4% to +16.1%), Pet_Supplies +7.7% (+5.7% to +9.7%), and is level with it at Sports_and_Outdoors -0.5% (-3.6% to +2.7%). 0.6.0 found 21%, 18%, 11% and 12% more there.
 
 Bought before or not, with `own` "auto" and with a number. `own` 10 was counted after the result was known:
 

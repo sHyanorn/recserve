@@ -10,10 +10,10 @@ recserve recommends items to your shop's customers from the shop's own orders. Y
 |---|---:|---|---|---:|
 | Supermarket, four weeks | 31.4 | own list, 31.4 | -0.1% (-0.2% to +0.0%) | 19.0 |
 | Supermarket, new items | 8.32 | BM25, 8.36 | -0.4% (-0.6% to -0.1%) | 7.94 |
-| Amazon health, new items, next review | 0.235 | weighed BM25, 0.203 | +16% | 0.111 |
+| Amazon health, new items, next review | 0.235 | weighed BM25, 0.203 | +16% (+13% to +18%) | 0.111 |
 | Amazon groceries | 0.332 | weighed BM25, 0.292 | +14% (+11% to +16%) | 0.132 |
 | Amazon sports | 0.224 | weighed BM25, 0.225 | -0.5% (-3.6% to +2.7%) | 0.128 |
-| Amazon pets | 0.307 | weighed BM25, 0.285 | +8% | 0.129 |
+| Amazon pets | 0.307 | weighed BM25, 0.285 | +8% (+6% to +10%) | 0.129 |
 | Grocery (orders used before), four weeks | 9.77 | own list, 9.42 | +3.7% (+2.8% to +4.7%) | 3.4 |
 | Grocery (orders used before), new items | 2.65 | BM25, 3.19 | -17% (-19% to -14%) | 2.24 |
 

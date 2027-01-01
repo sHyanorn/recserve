@@ -1,6 +1,6 @@
 # The registered count: what the rule of seven costs where 0.6.0 was judged
 
-`shelf_rules.py table` at 6dd2d46d with changes, by the two versions' own builders and gateways, 0.6.0 at 090592d and this version at e79d1fe ([D420, D423](../../docs/DECISIONS.md)). 95% intervals over 10,000 draws of the customers. The parts of the table that [measured.md](measured.md) has are left out here.
+`shelf_rules.py table` at 2815c771, by the two versions' own builders and gateways, 0.6.0 at 090592d and this version at e79d1fe ([D420, D423](../../docs/DECISIONS.md)). 95% intervals over 10,000 draws of the customers. The parts of the table that [measured.md](measured.md) has are left out here.
 
 Added after the registered lines were known: `own` 10, which this version alone was asked, at the small shops; the weighed BM25 at the four categories; and all that stands behind the heading "What the small shops are like". The last tables hold this version against the simple lists that [0.6.0's record](../candidate-060/confirm.md) has for each small shop. List a goes by the times bought, of equals what sells more, then best sellers. The simple way is the weighed BM25.
 
@@ -26,6 +26,7 @@ Right products among ten, a customer, or an event of a category.
 | list | this version | 0.6.0, or what is named | change |
 |---|---:|---:|---:|
 | without own, new ones | 0.0235 | 0.0246 | -4.5% (-5.2% to -3.8%) |
+| without own, over the weighed BM25 | 0.0235 | 0.0203 | +15.5% (+13.4% to +17.7%) |
 
 ### Pet_Supplies
 
@@ -34,6 +35,7 @@ Right products among ten, a customer, or an event of a category.
 | list | this version | 0.6.0, or what is named | change |
 |---|---:|---:|---:|
 | without own, new ones | 0.0307 | 0.0318 | -3.4% (-4.1% to -2.6%) |
+| without own, over the weighed BM25 | 0.0307 | 0.0285 | +7.7% (+5.7% to +9.7%) |
 
 ### Sports_and_Outdoors
 
