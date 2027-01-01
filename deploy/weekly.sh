@@ -53,7 +53,7 @@ serves "$old" || fail "the gateway at localhost:8080 does not serve $old, which 
   curl -s localhost:8081/v1/admin/preload -d '$(these "$held")'}
   $(swap_to "$old")"
 prefix=$(setting IMAGE_PREFIX) tag=$(setting TAG) retention=$(setting RETENTION)
-prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.6.1} retention=${retention:-8760h}
+prefix=${prefix:-ghcr.io/shyanorn/recserve-} tag=${tag:-0.7.0} retention=${retention:-8760h}
 hours=${retention%h}
 [[ $hours =~ ^[0-9]{1,6}$ ]] && [ $((10#$hours % 24)) = 0 ] ||
   fail "RETENTION=$retention in .env is no whole number of days in hours, as 8760h is. A bundle is built for whole days, so a gateway with $retention refuses each. Give the gateway, ingest and a new bundle a multiple of 24 hours at once (docs/RUNNING.md, Another retention)"
