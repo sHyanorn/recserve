@@ -367,8 +367,8 @@ class Sales:
         return self.sorted
 
 
-def simple_right(c, at, rows, ix, live):
-    """The requests of a period, and the right items of each of SIMPLE for each: BM25 with K1 1.2, B 0 and every neighbour, summed over all that the customer had bought, a line counting half after each half-life, times (1 + the sales of the last days) to a power; the places left empty get the best sellers of those days. The pairs are those before the period, as a bundle's are, and the sales those before the request. A shop's customers are asked for at the start and at their own moment, for which the pairs too are counted anew each day, with the items first sold since."""
+def simple_right(c, at, rows, ix, live, reads=None):
+    """The requests of a period, and the right items of each of SIMPLE for each: BM25 with K1 1.2, B 0 and every neighbour, summed over all that the customer had bought, a line counting half after each half-life, times (1 + the sales of the last days) to a power; the places left empty get the best sellers of those days. The pairs are those before the period, as a bundle's are, and the sales those before the request. A shop's customers are asked for at the start and at their own moment, for which the pairs too are counted anew each day, with the items first sold since. reads, if given, says of a history's items and a time which of them a list is made of."""
     T = c.starts[at]
     asked, state, lines = Asked(c, at, rows, ix, live), fresh.State(rows, ix), defaultdict(list)
     for u, i, t in sorted(set(rows), key=lambda r: r[2]):
@@ -384,7 +384,9 @@ def simple_right(c, at, rows, ix, live):
             now = ts
             for x in sales:
                 x.to(ts)
-        right[r] = simply([(t, i) for t, i in lines[asked.users[r]] if t < ts and i], ts, s, sales, powers, mark, asked.wanted[r])
+        past = [(t, i) for t, i in lines[asked.users[r]] if t < ts and i]
+        read = [q for q, ok in zip(past, reads(np.array([i for _, i in past], int), ts)) if ok] if reads else past
+        right[r] = simply(read, {i for _, i in past}, ts, s, sales, powers, mark, asked.wanted[r])
     return asked, right
 
 
@@ -406,23 +408,23 @@ def simple(a):
     print("simple", name, at, f"{len(asked.users)} requests, {[(how, *(x.mean(0)[j].round(4).item() for j in (0, k, x.sum(0).argmax()))) for how, x in got.items()]}, {time.time() - began:.0f} s", flush=True)
 
 
-def simply(past, ts, s, sales, powers, mark, wanted):
-    """How many of the items wanted each of SIMPLE shows a customer who bought past, (time, item), given the pairs s, the Sales of each of SOLD, and the powers of 1 + a number of sales. mark is for scratch, all False."""
+def simply(past, had, ts, s, sales, powers, mark, wanted):
+    """How many of the items wanted each of SIMPLE shows a customer who bought had, of which it reads past, (time, item), given the pairs s, the Sales of each of SOLD, and the powers of 1 + a number of sales. mark is for scratch, all False."""
     if not wanted:
         return 0
     if not past:
-        return [len(wanted.intersection(sales[SOLD.index(d)].best(sh.K)[: sh.K])) for _, d, _ in SIMPLE]
+        return [len(wanted.intersection(itertools.islice((j for j in sales[SOLD.index(d)].best(len(had) + sh.K) if j not in had), sh.K))) for _, d, _ in SIMPLE]
     t, i = map(np.array, zip(*past))
     seen, of = np.unique(i, return_inverse=True)
-    age, had = (ts - t) / fresh.DAY, set(seen.tolist())
+    age = (ts - t) / fresh.DAY
     weights = np.stack([np.bincount(of, np.ones(len(t)) if h is None else .5 ** (age / h)) for h in HALVES])
     said = s[seen]
     mark[said.indices] = True
     cols = np.flatnonzero(mark)
     mark[cols] = False
-    mark[seen] = True
+    mark[list(had)] = True
     own = mark[cols]
-    mark[seen] = False
+    mark[list(had)] = False
     said = sp.csr_matrix((said.data.astype(float), np.searchsorted(cols, said.indices), said.indptr), shape=(len(seen), len(cols)))
     scores = (said.T @ weights.T).T  # half-lives x items
     scores[:, own] = 0

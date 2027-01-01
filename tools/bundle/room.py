@@ -1,12 +1,13 @@
 """Room for the column of likeness among the candidates that the ranker sees, and
 the strongest simple method of each shop beside it (docs/DECISIONS.md, D364 to
-D368).
+D369, D476).
 
 usage: room.py ask WORK choose|codes|again|check [--jobs N]
        room.py choose WORK OUT [SLOW...]
        room.py codes WORK WAY OUT
        room.py held WORK OUT
        room.py again|check WORK OUT
+       room.py weights WORK OUT [--jobs N]
 
 WORK is that of arrivals.py, whose shops, bundles and requests these are, after
 its steps orders and ask, for the half that chooses and the one that checks.
@@ -20,7 +21,9 @@ that check have them. again asks the shops that choose for D366's two lists,
 those of 0.7.0 with the rule of seven and the same with the column, and applies
 the rule to them, after held has held the replay to bin/gateway. check does so at
 the shops that check, whose files lie in WORK/unread/synerise and
-WORK/unread/parts, as their pages give them. It needs what arrivals.py needs.
+WORK/unread/parts, as their pages give them. weights asks the small shops of the
+check once more, for 0.7.0 with the weights of small shops and with a shop's own
+(D476). It needs what arrivals.py needs.
 """
 
 import pathlib
@@ -573,9 +576,50 @@ def check(work, out):
                    f"**{'Every line holds' if all(ok for *_, ok in held) else 'Refused'}.**", "", "## The shops", "", *tables_of(x | {"synerise, even IDs alone": x["synerise"].only([int(who.split()[-1]) % 2 == 0 for who in x["synerise"].users])})])
 
 
+# The weights of small shops, at those of the check (D476)
+
+BM25 = 30, 14, .5  # the simple method that was the strongest there
+
+
+def both_weights(a):
+    """Of a bundle of a small shop: its name, the customers, for each whether 0.7.0 reads anything of theirs and the right items by the weights of small shops, by the shop's own, drawn to the general ones as in 0.6.1, and by BM25 of the whole history and of what 0.7.0 reads of it, and whether the lists of both weights are the same."""
+    name, k, seed, work = a
+    p.SPAN = ar.span(name)
+    old, b = (ar.bundle(name, work, start(name, work, k), seed, new) for new in (False, True))
+    vecs, few, shown = [v[[0, *(b.ix[c] for c in sorted(old.ix, key=old.ix.get))]] for v in ar.vectors(name, work, b)], build.FEW, []
+    for build.FEW in (0, few):
+        x, ten, _ = released(old, vecs)
+        shown.append(ten)
+    side, rows = Served(old, vecs[1], build.BASELINE_ALS["regularization"], None, {}), old.known + old.week
+    names = sorted({i for _, i, _ in rows})
+    at = np.array([0, *(old.ix.get(i, 0) for i in names)])
+    bm25 = [p.simple_right(p.Case(rows, [old.T], True), 0, rows, {i: n for n, i in enumerate(names, 1)}, True, reads)[1][:, p.SIMPLE.index(BM25)] for reads in (None, lambda hist, ts: side.reads(at[hist], ts))]
+    return name, x.users, np.array([[side.reads(h, ts).any() for h, ts in zip(x.hists, x.ts)], *([len(want & set(row)) for want, row in zip(x.wanted, ten.tolist())] for ten in shown[::-1]), *bm25]), (shown[0] == shown[1]).all()
+
+
+def told(got):
+    """Whether the weights of small shops stay by the line of D476, and the tables, of what both_weights says of the bundles. A customer who stands in several shops counts once, with all requests of theirs."""
+    users = [u for _, some, *_ in got for u in some]
+    read, small, own, whole, seven = np.concatenate([x for _, _, x, _ in got], 1).astype(int)
+    drawn = sh.resampled([small, own, whole, seven], users).T
+    loss, *simple_ = ((a.sum() / b.sum() - 1, drawn[n] / drawn[m] - 1) for a, b, n, m in ((small, own, 0, 1), (whole, small, 2, 0), (seven, small, 3, 0)))
+    same = {name: all(alike for other, *_, alike in got if other == name) for name, *_ in got}
+    return not np.percentile(loss[1], 97.5) < 0, [
+        f"{len(got)} bundles of {len(same)} shops, {len(users):,} requests of {len(set(users)):,} customers. 0.7.0 reads something of the history of {read.sum():,} of them, {read.mean():.1%}.", "",
+        "| The weights of 0.7.0's ranker | Right items | Change |", "|---|---:|---|", f"| the shop's own, as in 0.6.1 | {own.sum():,} | |", f"| those of small shops | {small.sum():,} | {ar.said(*loss)} |", "", f"All lists are the same by both at {sum(same.values())} of the shops.", "",
+        "## The simple method under the same rule", "", "| List | Right items | Over 0.7.0 |", "|---|---:|---|", f"| 0.7.0, with the weights of small shops | {small.sum():,} | |", *(f"| {p.named_simple(BM25)}, of {what} | {a.sum():,} | {ar.said(*c)} |" for what, a, c in zip(("the whole history", "what seven customers bought"), (whole, seven), simple_))]
+
+
+def weights(work, out, jobs):
+    """D476's count."""
+    with ProcessPoolExecutor(jobs) as pool:
+        stay, text = told(list(pool.map(both_weights, [(name, k, k % 3 + 1, work) for name, ks in asked_at(work, "check").items() if name.startswith(CATEGORY) for k in ks if not tuned(name, k)])))
+    sh.write(out, ["# The weights of small shops, at shops that nobody had read", "", f"`room.py weights` at {sh.head()}, by the line of docs/DECISIONS.md, D476: the released 0.7.0 at the small shops of the check, with the same candidates and two sets of weights. Right items are those of ten, and a change has its 95% interval over {sh.RESAMPLES:,} draws of the customers.", "", f"**By the line the weights {'stay' if stay else 'go out'}.**", "", *text])
+
+
 def main():
     a = argparse.ArgumentParser()
-    a.add_argument("step", choices=("ask", "choose", "codes", "held", "again", "check"))
+    a.add_argument("step", choices=("ask", "choose", "codes", "held", "again", "check", "weights"))
     a.add_argument("work", type=pathlib.Path)
     a.add_argument("rest", nargs="+")
     a.add_argument("--jobs", type=int, default=3)
@@ -584,6 +628,8 @@ def main():
         return choose(a.work, pathlib.Path(a.rest[0]), a.rest[1:])
     if a.step == "codes":
         return codes(a.work, a.rest[0], pathlib.Path(a.rest[1]))
+    if a.step == "weights":
+        return weights(a.work, pathlib.Path(a.rest[0]), a.jobs)
     if a.step != "ask":
         return {"held": held, "again": again, "check": check}[a.step](a.work, pathlib.Path(a.rest[0]))
     half, = a.rest

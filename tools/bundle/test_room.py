@@ -218,3 +218,43 @@ def test_names_as_codes_open_the_check_if_they_keep_half_of_the_gain(tmp_path, m
         room.codes(tmp_path / at, room.ALONE, tmp_path / f"{at}.md")
     assert "keep 60% of the gain, so the check may be opened" in (tmp_path / "kept.md").read_text()
     assert "keep 40% of the gain, so the check stays shut" in (tmp_path / "lost.md").read_text()
+
+
+def test_both_sets_of_weights_are_asked_of_one_bundle(tmp_path, monkeypatch):
+    """Where every shop counts as small: first the weights of small shops, then the shop's own, and the simple method by what the same gateway reads, which knows no item that first sold in the week."""
+    monkeypatch.setattr(p, "SPAN", ar.WEEK)
+    monkeypatch.setattr(p, "scorer", p.scorer)
+    monkeypatch.setattr(build, "FEW", 10**6)
+    monkeypatch.setattr(room, "start", lambda *_: 93 * fresh.DAY)
+    *_, (b, _), _ = made_up(tmp_path)
+    name, users, x, same = room.both_weights(("uci", 0, 1, tmp_path))
+    asked, ten, ranker = room.released(b, ar.vectors("uci", tmp_path, b))
+    assert name == "uci" and users == asked.users and not same and build.FEW == 10**6 and ranker.requests > 10
+    assert x[1].tolist() == [len(want & set(row)) for want, row in zip(asked.wanted, ten.tolist())] and x[1].tolist() != x[2].tolist()
+    monkeypatch.setattr(build, "FEW", 0)
+    _, ten, _ = room.released(b, ar.vectors("uci", tmp_path, b))
+    assert x[2].tolist() == [len(want & set(row)) for want, row in zip(asked.wanted, ten.tolist())]
+    side, rows = room.Served(b, ar.vectors("uci", tmp_path, b)[1], .01, None, {}), b.known + b.week
+    names = [None, *sorted({i for _, i, _ in rows})]
+    assert x[0].tolist() == [any(side.reads(h, ts)) for h, ts in zip(asked.hists, asked.ts)]
+
+    def reads(hist, ts):
+        return np.array([names[i] in b.ix and side.reads(np.array([b.ix[names[i]]]), ts)[0] for i in hist.tolist()])
+    for n, how in ((3, None), (4, reads)):
+        assert x[n].tolist() == p.simple_right(p.Case(rows, [b.T], True), 0, rows, {i: k for k, i in enumerate(names) if k}, True, how)[1][:, p.SIMPLE.index(room.BM25)].tolist()
+    assert x[3].tolist() != x[4].tolist()
+
+
+def test_the_weights_of_small_shops_go_out_by_a_loss_for_certain_alone(monkeypatch):
+    monkeypatch.setattr(ar.sh, "RESAMPLES", 400)
+
+    def told(small, shops=1, same=False):
+        """200 customers, in every shop, of whom each finds two items by the shop's own weights and so many of them one more or less."""
+        own, other = np.full(200, 2), np.full(200, 2)
+        other[: abs(small)] += np.sign(small)
+        stay, text = room.told([(f"shop {n}", [f"{u}" for u in range(200)], np.stack([own > 2, other, own, own + 1, own]), same and n > 0) for n in range(shops)])
+        return stay, "\n".join(text)
+    assert [told(n)[0] for n in (-40, -1, 0, 40)] == [False, True, True, True]
+    assert "| those of small shops | 360 | -10.0% (" in told(-40)[1] and "the whole history | 600 | +66.7% (" in told(-40)[1] and "customers bought | 400 | +11.1% (" in told(-40)[1]
+    one, three = (told(-40, shops)[1].split("-10.0% (")[1].split(")")[0] for shops in (1, 3))
+    assert one == three and "All lists are the same by both at 2 of the shops" in told(-40, 3, True)[1]  # a customer of three shops is one customer

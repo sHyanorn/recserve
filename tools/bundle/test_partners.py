@@ -528,6 +528,28 @@ def test_the_simple_way_at_a_customer_s_moment(world, tmp_path):
         assert moment[r, k] == len(asked.bought[u] & {names[j] for j in np.lexsort((np.arange(len(score)), -score))[:10] if score[j] > 0})
 
 
+def test_the_simple_way_names_nothing_of_the_customer_s_that_it_does_not_read(world):
+    """By a plain loop, where of a history every fourth item is read, by its ID: the others add nothing, and no list names them, nor the best sellers that fill it up."""
+    ix = {i: n for n, i in enumerate(sorted({i for _, i, _ in world.rows}), 1)}
+    asked, right = p.simple_right(p.Case(world.rows, [T], True), 0, world.rows, ix, True, lambda hist, ts: hist % 4 == 0)
+    state, k, lines, tables, strangers = fresh.State(world.rows, ix), p.SIMPLE.index((30, 14, 1)), {}, {}, 0
+    for u, i, t in set(world.rows):
+        lines.setdefault(u, []).append((ix[i], t))
+    for r, u in enumerate(asked.users):
+        ts, day = asked.ts[r], (asked.ts[r] - T) // DAY
+        had = [(i, t) for i, t in lines[u] if t < ts]
+        if day not in tables:
+            tables[day] = p.table([q for q in world.rows if q[2] < T + day * DAY], ix, p.How("customer", 1.2, 0)).toarray()
+        score, sold, own = np.zeros(len(ix) + 1), state.counts(ts, 14 * DAY), {i for i, _ in had}
+        for i, t in had:
+            score += tables[day][i] * (i % 4 == 0) * .5 ** ((ts - t) / DAY / 30)
+        named, best = ([i for i in np.lexsort((np.arange(len(x)), -x)).tolist() if x[i] > 0 and i not in own] for x in (score * (1 + sold), sold))
+        ten = named[:10] + [i for i in best if i not in named[:10]]
+        assert right[r, k] == len(asked.wanted[r] & set(ten[:10]))
+        strangers += not any(i % 4 == 0 for i in own)
+    assert 10 < strangers < len(asked.users) / 2
+
+
 def test_a_line_that_counts_for_less_and_the_week_s_sales(world):
     hows = {"plain": p.How("customer", 1.2, 0), "simple": p.How("customer", 1.2, 0, True, None, 60, True)}
     state, history = fresh.State(world.known, world.ix, p.YEAR), together.timed(world.known, world.ix)
