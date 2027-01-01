@@ -25,7 +25,7 @@ Do not save the files in a spreadsheet: it rounds long SKUs, and such a file is 
 
 ```bash
 chmod 755 . && chmod 600 orders_export.csv products_export.csv    # others may read what follows, and not the addresses
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv day1
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 shopify orders_export.csv products_export.csv day1
 ```
 
 It says what it left out, and shows the ten products that most customers bought. For a made-up shop:
@@ -58,8 +58,8 @@ not for sale: 5 rows of 1 names that no product of products_export.csv has, or s
 
 ```bash
 rm day1/orders.csv day1/for-sale.csv
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv day1 --without parcel-protection
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split day1/orders.csv day1 --for-sale day1/for-sale.csv
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 shopify orders_export.csv products_export.csv day1 --without parcel-protection
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 split day1/orders.csv day1 --for-sale day1/for-sale.csv
 ```
 
 - **What counts as a purchase:** an order whose money is paid or held, also if only in part. Orders that were refunded in full, voided, expired or cancelled do not count, nor do test orders, orders without an e-mail address and lines with a quantity of 0. The export does not say which line of a partly refunded order went back, so all its lines count.
@@ -94,7 +94,7 @@ The first line of the file has the three names, and each other line an ID of 64 
 
 ```bash
 chmod 755 .
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split orders.csv day1 --for-sale wc-product-export.csv --timezone Europe/Berlin
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 split orders.csv day1 --for-sale wc-product-export.csv --timezone Europe/Berlin
 ```
 
 - **The item is the product,** all its variations in one, by the number that your page has as `$product->get_id()`.
@@ -103,13 +103,25 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 split ord
 - **Whoever orders with another person's address** is shown that person's list as soon as the order is `Completed`, in every shop whose checkout takes any address, as WooCommerce's does. You mark an order so, and one of downloads alone becomes so by itself when it is paid, or at once if it is free. The plugin's shelf then shows products chosen by that person's purchases, and a page of yours that sends `own` shows the purchases too.
 - **An insurance or a fee** that you sell as a product: delete the line with its number from `wc-product-export.csv`.
 - **Your own test orders** look like real ones in the file: delete them before the export.
-- **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out and run `tr A-Z a-z < orders.csv > small.csv && touch -r orders.csv small.csv` before the split, and split `small.csv`. That turns the whole file into small letters, since `Jane@example.com` and `jane@example.com` would count as two people. The customer's ID is then the address in small letters, and it stands in every file. If your shop takes cash on delivery, choose `Completed` alone in step 3 then, and go on with an export each week.
+- **If you may not enter PHP code,** which takes the right `edit_themes`, leave step 5 out. The file then has addresses, and [the plugin](SHELF-WOOCOMMERCE.md) does not know a customer by one: whoever bought before it came would see best sellers, and a round without an export would stop. So make the IDs yourself. Run this before the split, and each week in `week.sh` above the line with `weekly.sh`, and write `ids.csv` for `orders.csv` in both. It takes Python 3.9 or later:
+  ```sh
+  python3 -c '
+  import csv, hashlib, sys
+  rows = csv.DictReader(open("orders.csv", newline="", encoding="utf-8-sig"))
+  out = csv.DictWriter(sys.stdout, rows.fieldnames)
+  out.writeheader()
+  for row in rows:
+      address = row["customer_id"].strip().encode().lower()
+      out.writerow(row | {"customer_id": hashlib.sha256(address).hexdigest() if address else ""})
+  ' > ids.csv && touch -r orders.csv ids.csv
+  ```
+  `orders.csv` still has the addresses, so keep it to yourself with `chmod 600 orders.csv`. If your last round had addresses for IDs, as this page said before, add `--last ''` to its line for this once. If your shop takes cash on delivery, choose `Completed` alone in step 3, and go on with an export each week.
 
 ## Products that people keep to themselves
 
 Leave them out of the list for sale, the first time and each week. Then the shelf shows them to nobody, whoever orders them. Your other products can still tell [what a list tells](RUNNING.md#what-a-list-tells-of-another-customer).
 
-**The shelf of a category tells which of its products have sold.** Everybody can see it. It holds only products that somebody bought, those of the most customers first, as `Sort by popularity` in WooCommerce and `Best selling` in Shopify put them. Where few products of a category ever sold, that can be what one customer bought. In small shops cut from the orders of a cosmetics shop 0.47 of the first ten products of a category in which one has a single buyer were there because of this buyer ([record](../bench-results/visits/fills.md)), and at worst all ten (`bench-results/recommend-people/reader/`). The page of a product ends with the same list. If nobody should see it, leave these products out of the list for sale, or put no shelf on that category's page and its products' pages.
+**The shelf of a category tells which of its products have sold.** Everybody can see it. It holds only products that somebody bought, those of the most customers first, as `Sort by popularity` in WooCommerce and `Best selling` in Shopify put them. Where few products of a category ever sold, that can be what one customer bought. In small shops cut from the orders of a cosmetics shop 0.47 of the first ten products of a category in which one has a single buyer were there because of this buyer ([record](../bench-results/visits/fills.md)), and at worst all ten ([record](../bench-results/recommend-people/reader/README.md#the-best-sellers-of-a-category)). The page of a product ends with the same list. If nobody should see it, leave these products out of the list for sale, or put no shelf on that category's page and its products' pages.
 
 - **On Shopify** write their handles behind `--without`, as `--without parcel-protection massage-oil`, in the command above and in [`week.sh`](#each-week).
 - **On WooCommerce** run this line before the split, above and in `week.sh`, and put your products' numbers in place of 108 and 112:
@@ -122,8 +134,8 @@ Leave them out of the list for sale, the first time and each week. Then the shel
   Compare the numbers that it says it left out with those in your shop. If one is not in the export, the line says so and writes no list, and the split stops. Take the number of a product that you have deleted out of the line. With several languages each translation has a number of its own, so write all of them in.
 - **Add each new product of this kind** yourself, on Shopify too. If you forget one, nothing says so.
 - **If your shop runs already,** change `week.sh`, export both files again and run it today. A [round without an export](#three-weeks-of-four-without-an-export) goes by the last list, so it takes nothing off. Until a round ends with the new bundle the old lists stay, and so do pages in a cache. A bundle from before brings the old lists back.
-- **Give `weekly.sh` the list for sale with each export,** as `week.sh` does. A round with an export and without `--for-sale` stops. With `--last ''` besides it goes on, takes everything in the orders for on sale and shows these products again.
-- **On Shopify nothing stops a round that lacks `--without`.** It goes through, the products are back in the lists, and a note in its output is all that says so. With `--last ''` there is not even the note. So read the command over before you run one by hand, above all with `--last ''`.
+- **Give `weekly.sh` the list for sale with each export,** as `week.sh` does. A round with an export and without `--for-sale` stops. With `--last ''` besides it goes on, takes everything in the orders for on sale and shows these products again. Its last lines then say `there is no list of the items for sale`.
+- **On Shopify nothing stops a round that lacks `--without`.** It goes through, the products are back in the lists, and a note in its output is all that says so. With `--last ''`, or if the files of the last round are gone, there is not even the note. So read the command over before you run one by hand, above all with `--last ''`.
 - **If the split stops** because the list lacks a fifth of what sells, add `--whole-list` to it, and in `week.sh` [as told there](#each-week).
 - **If they are most of what you sell,** show everybody the best sellers: send `visitor` as the customer's ID. The plugin for WooCommerce sends the ID by itself, so leave it out then. In the shelf for Shopify [delete the lines](SHELF-SHOPIFY.md#what-others-can-learn-of-a-customer) that send what a customer bought.
 - **The shelf of a category** tells less if you leave out all that fewer than five customers have bought. Nobody is shown those then.
@@ -131,7 +143,7 @@ Leave them out of the list for sale, the first time and each week. Then the shel
 ## Build, serve and ask
 
 ```bash
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 build day1 day1/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 ```
 
 The last line that it prints is the bundle's `<version>`.
@@ -153,7 +165,7 @@ services:
 Write into `.env` what it serves, and start it:
 
 ```bash
-echo "TAG=0.6.0" > .env
+echo "TAG=0.6.1" > .env
 echo "BUNDLE=day1/bundle/<version>" >> .env
 echo "PRELOAD=day1/Shop.train.csv.gz,day1/Shop.valid.csv.gz,day1/Shop.test.csv.gz" >> .env
 docker compose up -d
@@ -166,9 +178,9 @@ printf %s 'jane2001@example.com' | tr -d ' ' | tr A-Z a-z | sha256sum | cut -c1-
 curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":"auto"}'
 ```
 
-The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If it has `"coverage":null`, the list is of best sellers. Either the gateway does not know the customer, since the ID is another one or they bought nothing in the last year. Or [too few others](RUNNING.md#what-a-list-tells-of-another-customer) bought what they did, and then `own` still shows their purchases.
+The answer holds ten IDs of products, the best first, and `"coverage":{"shards":2,"answered":2}`. Those with `"own":true` the customer bought before; without `own` in the request there are none from the last year. If the split names a number for `own`, send that on your pages in place of `"auto"` ([why](RUNNING.md#items-to-buy-again)). If it has `"coverage":null`, the list is of best sellers. Either the gateway does not know the customer, since the ID is another one or they bought nothing in the last year. Or [too few others](RUNNING.md#what-a-list-tells-of-another-customer) bought what they did, and then `own` still shows their purchases.
 
-If the build says that fewer than 50 customers of your newest orders bought an item again, your shop is small, and this list with both kinds of products is [no better than a simple one](RUNNING.md#items-to-buy-again). The shelf for Shopify and WooCommerce shows products that are new to the customer, and nothing of what they buy again. Put up that one.
+The shelf for Shopify and WooCommerce shows products that are new to the customer, and nothing of what they buy again. So it sends no `own` and needs no change.
 
 What the split and the build do, and how to send purchases as they happen, is in [README.md](../README.md#your-own-data). Send a purchase once it is paid, with the order's own time, to the second, in WooCommerce `$order->get_date_created()->getTimestamp() * 1000`: with 11:08:00 for 11:08:36 the next export counts it twice.
 
@@ -201,7 +213,7 @@ curl -s localhost:8080/v1/recommend -d '{"user_id":"'"$(cat id)"'","k":10,"own":
 Take [`weekly.sh`](../README.md#the-next-export) once, into the same directory:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/weekly.sh
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/weekly.sh
 ```
 
 For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
@@ -210,7 +222,7 @@ For Shopify, write this once as `week.sh` beside it, here in `/srv/shop`:
 set -e
 cd /srv/shop
 in=in-$(date +%Y%m%d-%H%M%S)
-docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 shopify orders_export.csv products_export.csv "$in" --without parcel-protection
+docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 shopify orders_export.csv products_export.csv "$in" --without parcel-protection
 bash weekly.sh "$in/orders.csv" --for-sale "$in/for-sale.csv"
 ```
 
@@ -225,14 +237,15 @@ Each week export both files again, put them in the place of the old ones, and ru
 - **Give the same `--without` as on the first day.** If it is missing, the insurance is back and is recommended to everybody. Look at the ten in `week.log` each week.
 - **The round starts the gateway again on the new bundle,** which it has written into `.env`. So `docker compose up -d`, `docker restart` and a restart of the machine serve the new bundle too. The gateway does not answer while it loads its files, for [4 to 5 seconds](../bench-results/outages/weekly.txt) with 700,000 order lines and longer with more, and the shelf is empty then. With the `compose.yaml` of this page, purchases that you sent it after the export was made are gone until the next export brings them, so export shortly before the round. A [list of items out of stock](RUNNING.md#items-out-of-stock) that you sent is gone too: send it again after each round. The plugin leaves out what is sold out by itself.
 - **Look at the date of the file of products.** The last lines say if the list for sale is that of the last export, letter for letter, and if it has items without a row in the last export that have older rows now. The first is right if nothing was added or taken off, the second if you sell them again, or if the last export lacked their orders. Otherwise export the products again and repeat the round.
+- **Miss no week if your shop sends no purchases,** as with the shelf for Shopify. After one missed round the shelf can find less than a plain list of your best sellers ([how much](RUNNING.md#if-your-shop-sends-no-purchases)).
 - **Read the last lines.** They give the date of the newest order, how well the lists did and three customers' lists before and now, on WooCommerce by the products' names and on Shopify by their handles, as `thing-11` ([what to look for](RUNNING.md#the-last-lines-of-a-round)). The mail then says what a customer is shown: treat it as personal data.
-- **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. With the `compose.yaml` of this page the gateway then forgets the orders of this export too. With Kafka and Valkey they stay in the histories ([what to do](RUNNING.md#when-the-last-export-was-wrong)). If that bundle still holds [products that people keep to themselves](#products-that-people-keep-to-themselves), the shelf shows them again.
-- **To go back if the export was right** and only the lists are worse, keep its orders, or customers are shown again what they bought last week: `sed -i /^BUNDLE=/d .env && grep ^BUNDLE= .env.before >> .env && docker compose up -d`.
+- **To go back to the bundle of the week before** if the export was wrong: `mv .env.before .env && docker compose up -d`. In the first week after a [move from 0.5.0](RUNNING.md#from-050) do not: that file can still name 0.5.0. With the `compose.yaml` of this page the gateway then forgets the orders of this export too. With Kafka and Valkey they stay in the histories ([what to do](RUNNING.md#when-the-last-export-was-wrong)). If that bundle still holds [products that people keep to themselves](#products-that-people-keep-to-themselves), the shelf shows them again.
+- **To go back if the export was right** and only the lists are worse, keep its orders, or customers are shown again what they bought last week: `old=$(grep ^BUNDLE= .env.before) && sed -i "s|^BUNDLE=.*|$old|" .env && docker compose up -d`.
 - **If a file is missing, spoiled or only a part,** the round stops and says why, and the gateway goes on with the bundle it has. That is so too if orders of the last export are missing, or if a fifth or more of what sold in the last 30 days is not in the list for sale.
 - **If orders are gone on purpose,** or many customers sent theirs back after a sale, add `--last ''` at the end of the line with `weekly.sh` for one run. If they are more than a tenth, that run ends with the old bundle and gives the commands that take the new one.
 - **If the list is right all the same,** as in a shop whose items sell out in days or that has deleted products, add `--whole-list` at the end of that line, and for Shopify to the line before it too.
 - **Install the updates of the machine's system** just before a round, and restart it: the gateway starts again by itself, but with the `compose.yaml` of this page it forgets the purchases that you sent since the last export. For a new version of recserve take [its commands](RUNNING.md#from-061-to-070), which do the round too.
-- **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not those that `.env`, `.env.before` and, after a [move from 0.5.0](RUNNING.md#from-050-to-070), `.env.0.5.0` name.
+- **Each round leaves a directory `week-<time>`,** and for Shopify `in-<time>`. Delete the old ones, but not those that `.env`, `.env.before` and, after a [move from 0.5.0](RUNNING.md#from-050), `.env.0.5.0` name.
 
 ## Lists in your e-mails
 
@@ -242,7 +255,7 @@ Each week export both files again, put them in the place of the old ones, and ru
 
 **On the day you send it, export the orders and the products, do a [round](#each-week) with `bash week.sh`, make the file and send it.** With [Kafka and Valkey](#three-weeks-of-four-without-an-export), purchases that your shop sends and a round each week, the day needs neither export nor round. Of 100 products in the file, customers of a wholesaler who ordered in the week after bought 10.6 that were new to them, of a cosmetics shop 4.0 and of an electronics shop 0.8. Of the four best sellers it was 5.4, 2.6 and 0.5. Cut to 2,000 orders it was 6.4, 2.8 and 0.4 for 4.6, 2.3 and 0.4 ([record](../bench-results/mail-age/old-files.md)). From an export a week old the file lost 18%, 7% and 16%, and from one of two weeks it was not surely better at the electronics shop. Nobody had been sent it, so this does not say that it sells.
 
-**If your customers buy the same again,** write `--own auto` behind `mail.csv` below. The four are then what each is likeliest to buy, had before or not. The split prints `bought again: 38% of the newest file's rows` at the wholesaler, 11% at the electronics shop and 6% at the cosmetics shop ([record](../bench-results/mail-age/again.txt)). Of 100 products shown the wholesaler's customers then bought 32.3, for 13.0 of its best sellers and 11.3 without the option, which leaves out what they bought in the last year. At the cosmetics shop it was 11.7, 3.3 and 4.0 ([record](../bench-results/mail-age/own-places.md)). Only 0.5 and 1.1 were new to them, and the rest they may buy without an e-mail. `--own 2` keeps two places for new products. At two of the three small shops [a simple list](RUNNING.md#items-to-buy-again) of what each bought most often did better ([record](../bench-results/mail-age/often.txt)).
+**If your customers buy the same again,** write `--own auto` behind `mail.csv` below, or `--own 4` if the split says to send as many own as there are places. The four are then what each is likeliest to buy, had before or not. The split prints `bought again: 38% of the newest file's rows` at the wholesaler, 11% at the electronics shop and 6% at the cosmetics shop ([record](../bench-results/mail-age/again.txt)). Of 100 products shown the wholesaler's customers then bought 32.3, for 13.0 of its best sellers and 11.3 without the option, which leaves out what they bought in the last year. At the cosmetics shop it was 11.7, 3.3 and 4.0 ([record](../bench-results/mail-age/own-places.md)). Only 0.5 and 1.1 were new to them, and the rest they may buy without an e-mail. `--own 2` keeps two places for new products. At two of the three small shops [a simple list](RUNNING.md#items-to-buy-again) of what each bought most often did better ([record](../bench-results/mail-age/often.txt)). The command does not make that one, and there `auto` still found three times what the best sellers did, or more.
 
 1. Go once by this page as far as [Build, serve and ask](#build-serve-and-ask). For WooCommerce choose a fifth column for the products, `Images`.
 2. Export from the e-mail tool the subscribers who may get e-mails, and nobody else, as `contacts.csv`.
@@ -251,7 +264,7 @@ Each week export both files again, put them in the place of the old ones, and ru
 
 ```bash
 chmod 600 contacts.csv
-docker run --rm --network "container:$(docker compose ps -q gateway)" -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.0 mail contacts.csv products_export.csv https://example.com mail.csv
+docker run --rm --network "container:$(docker compose ps -q gateway)" -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.6.1 mail contacts.csv products_export.csv https://example.com mail.csv
 ```
 
 `docker compose stop` ends a gateway that nothing else needs. Started again it has the old orders, so do the round first. The command gives the date of the newest order, and makes no file if the last round had none of the last 14 days.
@@ -291,11 +304,11 @@ Mailchimp can send [two versions](https://mailchimp.com/help/about-ab-tests/), t
 
 If your shop sends its purchases, as [the plugin](#on-the-page) does, and most of your orders go through it, `bash weekly.sh` with nothing after it is enough. If you take many by telephone or in a store and keep them elsewhere, go on with an export each week.
 
-It needs a `compose.yaml` with Kafka and Valkey, which keep the purchases. This one takes the place of yours, and `.env` stays and gets one more line:
+It needs a `compose.yaml` with Kafka and Valkey, which keep the purchases. This one takes the place of yours, and `.env` stays and gets one more line. Do it right after a round, since the gateway forgets here what the shop has sent since the last export, until the next one brings it:
 
 ```bash
 docker compose down
-curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.0/deploy/compose.yaml
+curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/compose.yaml
 echo "COMPOSE_PROFILES=app" >> .env
 docker compose up -d
 ```
@@ -310,7 +323,7 @@ The gateway answers again once `docker compose logs gateway` says `serving` ([mo
 `bash <(sed 's/weekly.sh orders.csv/weekly.sh/' week.sh)`
 
 - **Look each week for a line with `warning:`** among the last ones of the mail or of `week.log`. `your shop usually has 274 a week` in it says that the shop may not have sent all of its orders. The new bundle is served all the same, and what is missing comes with a new export alone ([more](RUNNING.md#a-round-without-an-export)).
-- **Orders that somebody made up:** cancel them, export at once and run `bash week.sh`. They stay out from then on, also in the weeks without an export. If they were half of a day's customers or more, the round stops: add `--last ''` to its line for this once.
+- **Orders that somebody made up:** cancel them, export at once and run `bash week.sh`. They stay out from then on, also in the weeks without an export. Add `--last ''` to the line with `weekly.sh` for this once if no other order has come since the last export, or if the round stops because they were half of a day's customers or more.
 - **Copy the export with its own time** if you take it to another machine or directory, as `scp -p` and `cp -p` do. What reached the gateway before that time and is not in the export counts as cancelled ([more](RUNNING.md#a-round-without-an-export)).
 - **An order that you change after it was paid** stays among the events as it was: with the products, the address and the date of that moment. A product added later is missing, and an order with another address or date is another one to recserve. The next export puts it right.
 - **If the shop's settings have an offset and you give a city,** or the other way round, the round stops, but only once 10 order lines are in the export since the clocks changed. With fewer the orders of an hour can be missing or count twice until the next export.

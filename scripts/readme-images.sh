@@ -18,10 +18,10 @@
 # without a network, the first bundle must come out the same. Then tools/bundle/README.md's Which bundle to
 # serve, on two bundles of the shop of tools/bundle/fixtures: ALS's, and that
 # of the model trained on its orders. Last, a shop on the public images of
-# 0.4.0, one on those of 0.5.0 and one on those of 0.6.0 move to these, do a
-# round of weekly.sh and go back, by docs/RUNNING.md. While that of 0.6.0 moves,
-# no answer may be the best sellers alone. Nothing else may use compose's ports,
-# 8090 or 8091.
+# 0.4.0, one on those of 0.5.0, one on those of 0.6.0 and one on those of 0.6.1
+# move to these, do a round of weekly.sh and go back, by docs/RUNNING.md. While
+# the last three move, no answer may be the best sellers alone. Nothing else may
+# use compose's ports, 8090 or 8091.
 # usage: scripts/readme-images.sh TAG
 set -euo pipefail
 tag=${1:?usage: scripts/readme-images.sh TAG}
@@ -116,14 +116,14 @@ for vectors in "--encoder onnx" "--vectors-from export"; do
 done
 (cd model && "$root/scripts/readme-check.sh" "$root/tools/bundle/README.md" 'Which bundle to serve')
 
-# Three shops start on public images, each by its version's own page, with the .env that the page makes and nothing more, and buy.
+# Four shops start on public images, each by its version's own page, with the .env that the page makes and nothing more, and buy.
 # This tree's page moves them to these images, as 0.7.0, and back. The files of this tree have that version for their default, as after
 # the release.
 export VERSIONS=$dir/versions
 mkdir -p versions/v0.7.0
 ln -s v0.4.0 versions/main # from which the page of 0.4.0 takes its compose.yaml
 cp -r "$root/deploy" versions/v0.7.0/
-sed -i -E "s/:-0\.[0-9]+\.[0-9]+\}/:-0.7.0}/" versions/v0.7.0/deploy/compose.yaml versions/v0.7.0/deploy/weekly.sh
+sed -i -E "s/:-0\.[0-9]+\.[0-9]+\}/:-0.7.0}/; s/^release=[0-9.]+/release=0.7.0/" versions/v0.7.0/deploy/compose.yaml versions/v0.7.0/deploy/weekly.sh
 for name in gateway ingest bundle; do docker tag "recserve/$name:$tag" "ghcr.io/shyanorn/recserve-$name:0.7.0"; done
 runs() { # VERSION WHAT: the gateway's image is VERSION's, serves what .env names and knows what customer 1042 bought in start, after WHAT
   local image
@@ -154,8 +154,7 @@ start() { # VERSION: a shop on its public images, in a directory of its own
 }
 
 start 0.4.0
-sed 's/0\.6\.0/0.7.0/g' "$root/docs/RUNNING.md" > new.md # as the section says
-"$root/scripts/readme-check.sh" new.md 'The new bundle and its gateway'
+"$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'The new bundle and its gateway'
 runs 0.7.0 "the move from 0.4.0"
 bash weekly.sh later.csv --for-sale new-for-sale.csv
 runs 0.7.0 "a round after the move from 0.4.0"
@@ -165,22 +164,22 @@ runs 0.4.0 "the way back to 0.4.0"
 status=$(curl -s -o /dev/null -w '%{http_code}' localhost:8080/v1/recommend -d '{"user_id":"1042","k":10,"own":"auto"}')
 [ "$status" = 400 ] || { echo "0.4.0 answers \"own\":\"auto\" with $status, and docs/RUNNING.md says 400" >&2; exit 1; }
 
-# The round of the page moves them. The gateway of 0.5.0 refuses the new bundle, and the page says how to go on. That of 0.6.0 takes it, and a customer
+# The round of the page moves them. The gateway of 0.5.0 refuses the new bundle, and the page says how to go on. Those of 0.6.0 and 0.6.1 take it, and a customer
 # who is asked for all the while must have a list of their own from either bundle.
-for old in 0.5.0 0.6.0; do
+for old in 0.5.0 0.6.0 0.6.1; do
   start $old
-  if [ $old = 0.5.0 ]; then "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'From 0.5.0 to 0.7.0'; fi
+  if [ $old = 0.5.0 ]; then "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'From 0.5.0'; fi
   while :; do
     curl -fs -m 2 localhost:8080/v1/recommend -d '{"user_id":"2000","k":10}' | jq -c 'select(.degraded == []) | [.model_version, .coverage != null]' || true
     sleep 0.2
   done > seen & asker=$!
   cp "$VERSIONS/v0.7.0/deploy/compose.yaml" .
-  if "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" "By the week's round"; then
-    [ $old = 0.6.0 ] || { echo "the gateway of 0.5.0 takes the new bundle, and docs/RUNNING.md says that it does not" >&2; exit 1; }
+  if "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" "By one round"; then
+    [ $old != 0.5.0 ] || { echo "the gateway of 0.5.0 takes the new bundle, and docs/RUNNING.md says that it does not" >&2; exit 1; }
     docker compose up -d
   else
     [ $old = 0.5.0 ] || exit 1
-    "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'From 0.5.0'
+    "$root/scripts/readme-check.sh" "$root/docs/RUNNING.md" 'If the round is refused'
   fi
   runs 0.7.0 "the move from $old"
   sleep 1

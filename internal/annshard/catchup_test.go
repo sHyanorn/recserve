@@ -18,6 +18,7 @@ import (
 	"github.com/sHyanorn/recserve/internal/annshard"
 	"github.com/sHyanorn/recserve/internal/annshard/annshardpb"
 	"github.com/sHyanorn/recserve/internal/annshard/annshardtest"
+	"github.com/sHyanorn/recserve/internal/infratest"
 	"github.com/sHyanorn/recserve/internal/shard"
 	"github.com/sHyanorn/recserve/internal/shard/shardtest"
 	"github.com/sHyanorn/recserve/internal/vec"
@@ -168,7 +169,7 @@ func TestReplicaRestartsEmpty(t *testing.T) {
 	m := shardtest.RandomMatrix(r, 100, 2)
 	root := t.TempDir()
 	v1 := annshardtest.WriteVectors(t, root, m)
-	addr, stop := annshardtest.StartOn(t, "127.0.0.1:0", root)
+	addr, stop := annshardtest.StartOn(t, infratest.FreeAddr(t), root)
 	c := annshardtest.Dial(t, [][]string{{addr, annshardtest.Start(t, root)}}, annshard.Options{Config: shard.Config{Shards: 1, Mode: shard.Exact}})
 	s, err := c.Prepare(context.Background(), v1, 100)
 	if err != nil {
@@ -208,8 +209,8 @@ func TestReplicaCatchesUpOnConnecting(t *testing.T) {
 	r := rand.New(rand.NewPCG(9, 9))
 	root := t.TempDir()
 	v1 := annshardtest.WriteVectors(t, root, shardtest.RandomMatrix(r, 100, 2))
-	a, stopA := annshardtest.StartOn(t, "127.0.0.1:0", root)
-	b, stopB := annshardtest.StartOn(t, "127.0.0.1:0", root)
+	a, stopA := annshardtest.StartOn(t, infratest.FreeAddr(t), root)
+	b, stopB := annshardtest.StartOn(t, infratest.FreeAddr(t), root)
 	stopB()
 	c := annshardtest.Dial(t, [][]string{{a, b}}, annshard.Options{Config: shard.Config{Shards: 1, Mode: shard.Exact}, Serving: func() string { return v1 }})
 	if _, err := c.Prepare(context.Background(), v1, 100); err != nil {

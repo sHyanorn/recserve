@@ -7,6 +7,7 @@ usage: small_lists.py cut WORK SET...
        small_lists.py luck|choose READ WORK OUT [--jobs N]
        small_lists.py check WORK READ OUT [--jobs N]
        small_lists.py placed WORK READ OUT [--jobs N]
+       small_lists.py seven WORK READ OUT [--jobs N]
 
 cut takes the orders of SET, `marketplace` or `megamarket`, from where they are
 published and cuts the small shops that candidate.py cut for 0.6.0, by its own
@@ -33,8 +34,15 @@ own line, beside 0.6.0's way for them, both with the ranker that a shop now has.
 It asks at the shops of check, and at shops that are made (D353): of `uci`,
 `electronics` and `cosmetics`, whose customers lose what they bought again until
 hardly anybody does, and of three categories of Amazon, whose files are in
-READ/data. None of what WORK and READ hold enters the repository. OUT must not
-exist.
+READ/data.
+
+seven is D439's. It asks whether the weights of small shops are still of use where
+a list reads only what seven customers bought. The product's builder makes two
+bundles of each shop of check, and of each of SHOPS from the three public shops,
+where fewer than build.FEW requests teach: one as it is, one with the shop's own
+weights, as 0.6.1 has them. bin/gateway answers the shop's own customers by both.
+
+None of what WORK and READ hold enters the repository. OUT must not exist.
 """
 
 import pathlib
@@ -59,6 +67,7 @@ from unittest import mock
 import build  # first: it limits BLAS to one thread before numpy loads
 import bundle_age as ba
 import candidate as c
+import own
 import own_auto as oa
 import own_lists as ol
 import partners as p
@@ -853,6 +862,92 @@ def placed(work, read, out, jobs, weights):
                    "## The shops of the check", "", "This is the third look at these shops, and the way was picked after two. Both marketplaces were judged for 0.6.0, and the cause was found on them.", "", *second[:-1]])
 
 
+# The weights of small shops under the rule of seven (D439)
+
+
+ASKS = {"new items, without `own`": {}, "all items, with `own` \"auto\"": {"own": "auto"}}
+PUBLIC = "cut from the three public shops"  # which taught the weights of small shops, so a gain there does not keep them
+SIDES = {"own": {"FEW": 0}, "small": {}}  # a shop's weights drawn to the general ones, as 0.6.1 has them, and those of small shops
+
+
+def sevened(a):
+    """Keeps of a shop, the place of one that lay laid out or one of SHOPS, whether all lists are the same by both of SIDES, and of each of its customers who come back whether the gateway
+    reads anything of theirs and how many right items each of ASKS shows by either side. Keeps nothing of a shop that the split refuses or that build.FEW requests teach or more."""
+    shop, work, out = a
+    if isinstance(shop, int):
+        name, T, export, who = shop_at(shop)
+    else:
+        name, (_, T, export, who) = f"{shop[1]}-{shop[2]}", ss.shop_of(*shop, work, ss.case_kept) or (None, 0, [], {})
+    if (out := out / f"{name}.json").exists():
+        return
+    answers, asked_ = {}, None
+    if "inside" in who and ss.known_customers(export) >= build.GOLDEN_CASES:
+        asked_ = ol.Asked(who["inside"][1], T)
+        with tempfile.TemporaryDirectory(dir=work) as to:
+            data = ba.split_of(to := pathlib.Path(to), export, T)
+            for side, sets in SIDES.items():
+                version = sh.bundle(sh.ROOT, data, to / side / "bundle", "Shop", seed=int(name.split("-")[1]) + 1, sets=sets, **sh.SHOP)
+                if json.loads((to / side / "bundle" / version / "manifest.json").read_text())["build"]["ranker"]["requests"] >= build.FEW:
+                    break
+                with own.gateway(to / side, version, own.preloads(data), (sh.free_port(), sh.free_port()), (), sh.ROOT / "bin/gateway") as g:
+                    answers[side] = [[own.answer(g, version, "/v1/recommend", user_id=u, k=sh.K, ts=T, **more) for more in ASKS.values()] for u in asked_.users]
+    ten = {side: [[[x["id"] for x in a["items"]] for a in both] for both in some] for side, some in answers.items()}
+
+    def right(r, how, side):
+        good = asked_.bought[asked_.users[r]].intersection(ten[side][r][how])
+        return len(good if how else good - asked_.had[asked_.users[r]])
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.with_suffix(".new").write_text(json.dumps({"same": ten["own"] == ten["small"], "users": [
+        [u, answers["small"][r][0]["coverage"] is not None, *(right(r, how, side) for how in range(len(ASKS)) for side in SIDES)] for r, u in enumerate(asked_.users)]} if len(ten) == len(SIDES) else {}))
+    out.with_suffix(".new").rename(out)
+
+
+def over(after, before):
+    """The change from the customers' right items of before to those of after, with its 95% interval over draws of the customers."""
+    pairs, n = np.unique(np.stack([after, before], 1), axis=0, return_counts=True)
+    some = np.random.default_rng(sh.SEED).multinomial(len(after), n / len(after), sh.RESAMPLES) @ pairs
+    return after.sum() / max(before.sum(), 1) - 1, *np.percentile(some[:, 0] / np.maximum(some[:, 1], 1) - 1, [2.5, 97.5])
+
+
+def seven_told(cells):
+    """Whether the weights of small shops stay by D439's line, and the table that says it. cells is {market: [(the set, what sevened kept of one of its shops)]}; a customer of a set who stands in several of its shops counts once, with all lists of theirs."""
+    rows, changes_ = [], []
+    for market, shops_ in cells.items():
+        people = defaultdict(lambda: np.zeros(6, int))
+        for source, shop in shops_:
+            for u, read_, *right in shop["users"]:
+                people[source, u] += [1, read_, *right]
+        x = np.stack(list(people.values()))
+        n, seen, *right = x.sum(0).tolist()
+        found = [over(x[:, 3 + 2 * how], x[:, 2 + 2 * how]) for how in range(len(ASKS))]
+        changes_ += [(market, *x) for x in found]
+        rows.append(f"| {market} | {len(shops_):,} | {sum(shop['same'] for _, shop in shops_):,} | {len(x):,} | {n:,} | {seen / n:.1%} | " + " | ".join(f"{right[2 * how] / n:.4f} | {right[2 * how + 1] / n:.4f} | {oa.span(found[how])}" for how in range(len(ASKS))) + " |")
+    stay = any(lo > 0 for market, _, lo, _ in changes_ if market != PUBLIC) and not any(hi < 0 for *_, hi in changes_)
+    return stay, ["| market | shops | all lists the same | customers | asked | of whose purchases something is read | " + " | ".join(f"{how}, the shop's weights | those of small shops | change" for how in ASKS) + " |", "|---|" + "---:|" * 5 + "---:|---:|---|" * len(ASKS), *rows]
+
+
+def seven(work, read, out, jobs):
+    kept = work / "small-lists-seven"
+    for name in SETS:
+        if not (kept / name / "done").exists():
+            lay(name, work)
+            with ProcessPoolExecutor(jobs, multiprocessing.get_context("fork")) as ex:
+                list(ex.map(sevened, [(at, work, kept / name) for at in range(len(LAID["shops"]))], chunksize=5))
+            (kept / name / "done").touch()
+    with ProcessPoolExecutor(jobs) as ex:
+        list(ex.map(sevened, [(shop, read, kept / shop[0]) for shop in sorted(SHOPS) if shop[0] in oa.SHOPS], chunksize=5))
+    cells, left = defaultdict(list), Counter()
+    for path in sorted(kept.glob("*/*.json")):
+        name, shop = path.parent.name, json.loads(path.read_text())
+        market = f"`{name}`" if name in SETS else PUBLIC
+        cells[market].append((name, shop)) if shop else left.update([market])
+    stay, lines_ = seven_told(cells)
+    sh.write(out, ["# The weights of small shops where a list reads only what seven customers bought", "", f"`small_lists.py seven` at {sh.head()}, by the line of docs/DECISIONS.md, D439. Two bundles of each shop by the same builder: one with the weights of small shops, one with the shop's own, drawn to the general ones as 0.6.1 draws them. "
+                   f"bin/gateway answered the shop's own customers who buy in the 28 days after the build and had bought before. The shops are those of D348's check and, cut from `uci`, `electronics` and `cosmetics`, those of D344, as far as fewer than {build.FEW} requests teach. Right items of ten, and the change with its 95% interval over {sh.RESAMPLES:,} draws of the customers.", "",
+                   f"**By the line {'the weights stay' if stay else 'the weights go out'}.**", "", *lines_, "",
+                   "Not asked, since the split refuses the shop, nobody comes back or more requests teach: " + ", ".join(f"{n:,} {market}" for market, n in sorted(left.items())) + "."])
+
+
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description="Where a small shop's customers find more by a simple list than by recserve, and which way mends it (D343, D344).")
     sub = a.add_subparsers(dest="step", required=True)
@@ -862,7 +957,7 @@ if __name__ == "__main__":
     s = sub.add_parser("draw")
     s.add_argument("work", type=pathlib.Path)
     s.add_argument("--jobs", type=int, default=os.cpu_count())
-    for step, names in {"why": ("work", "out"), "luck": ("read", "work", "out"), "choose": ("read", "work", "out"), "check": ("work", "read", "out"), "placed": ("work", "read", "out")}.items():
+    for step, names in {"why": ("work", "out"), "luck": ("read", "work", "out"), "choose": ("read", "work", "out"), "check": ("work", "read", "out"), "placed": ("work", "read", "out"), "seven": ("work", "read", "out")}.items():
         s = sub.add_parser(step)
         for name in names:
             s.add_argument(name, type=pathlib.Path)
@@ -888,6 +983,8 @@ if __name__ == "__main__":
         check(a.work, a.read, a.out, a.jobs)
     if a.step == "placed":
         placed(a.work, a.read, a.out, a.jobs, learned(a.read)["new", NEW_BELOW[-1]])
+    if a.step == "seven":
+        seven(a.work, a.read, a.out, a.jobs)
     if a.step == "why":
         with ProcessPoolExecutor(a.jobs) as ex:
             list(ex.map(why_of, sorted(d for d in a.work.glob("small/*/*") if d.is_dir())))

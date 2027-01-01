@@ -1,0 +1,19 @@
+between.py gateway at e9907f5: how many lists of bin/gateway, built at 28cb862, the replay gives item by item (docs/DECISIONS.md, D463 and D464).
+
+electronics small 12; vectors as built: True; ranker as built: True; own.npy as built: True; 408 of 408 lists the same, 92 with stream_window_empty, the scores at most 0.0e+00 apart
+uci small 12; vectors as built: True; ranker as built: True; own.npy as built: True; 200 of 200 lists the same, 34 with stream_window_empty, the scores at most 3.6e-15 apart
+cosmetics small 12; vectors as built: True; ranker as built: True; own.npy as built: True; 568 of 568 lists the same, 112 with stream_window_empty, the scores at most 1.8e-15 apart
+uci@5; vectors as built: True; ranker as built: True; own.npy as built: True; 2096 of 2096 lists the same, 272 with stream_window_empty, the scores at most 8.9e-16 apart
+electronics@5; vectors as built: True; ranker as built: True; own.npy as built: True; 2268 of 2268 lists the same, 378 with stream_window_empty, the scores at most 1.1e-16 apart
+cosmetics@2; vectors as built: True; ranker as built: True; own.npy as built: True; 2268 of 2268 lists the same, 378 with stream_window_empty, the scores at most 2.2e-16 apart
+Ta-Feng@3; vectors as built: True; ranker as built: True; own.npy as built: True; 2268 of 2268 lists the same, 378 with stream_window_empty, the scores at most 4.4e-16 apart
+
+The same at 1e38f729, with the gateway and the bundles built anew. All 15 files of each bundle are those of before, to the byte, and so is every sum of `lose` and `days` at these shops.
+
+electronics small 12; vectors as built: True; ranker as built: True; own.npy as built: True; 408 of 408 lists the same, 92 with stream_window_empty, the scores at most 0.0e+00 apart
+uci small 12; vectors as built: True; ranker as built: True; own.npy as built: True; 200 of 200 lists the same, 34 with stream_window_empty, the scores at most 3.6e-15 apart
+cosmetics small 12; vectors as built: True; ranker as built: True; own.npy as built: True; 568 of 568 lists the same, 112 with stream_window_empty, the scores at most 1.8e-15 apart
+uci@5; vectors as built: True; ranker as built: True; own.npy as built: True; 2096 of 2096 lists the same, 272 with stream_window_empty, the scores at most 8.9e-16 apart
+electronics@5; vectors as built: True; ranker as built: True; own.npy as built: True; 2268 of 2268 lists the same, 378 with stream_window_empty, the scores at most 1.1e-16 apart
+cosmetics@2; vectors as built: True; ranker as built: True; own.npy as built: True; 2268 of 2268 lists the same, 378 with stream_window_empty, the scores at most 2.2e-16 apart
+Ta-Feng@3; vectors as built: True; ranker as built: True; own.npy as built: True; 2268 of 2268 lists the same, 378 with stream_window_empty, the scores at most 4.4e-16 apart

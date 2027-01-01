@@ -1,0 +1,14 @@
+uci 3 {3: (509, 195, 195, 84)}
+uci 2 {2: (505, 243, 243, 126), 3: (509, 192, 187, 99)}
+uci 1 {1: (461, 233, 233, 122), 2: (505, 213, 206, 130), 3: (509, 79, 166, 39)}
+uci 0 {0: (378, 112, 112, 67), 1: (461, 178, 155, 82), 2: (505, 108, 159, 44), 3: (509, 78, 135, 39)}
+electronics 3 {3: (4344, 111, 111, 83)}
+electronics 2 {2: (2855, 84, 84, 54), 3: (4344, 100, 104, 83)}
+electronics 1 {1: (2647, 98, 98, 67), 2: (2855, 63, 73, 33), 3: (4344, 74, 93, 37)}
+electronics 0 {0: (2883, 129, 129, 72), 1: (2647, 74, 82, 58), 2: (2855, 54, 57, 29), 3: (4344, 69, 86, 37)}
+uci 7 3 1475 of the day 11.373, old as asked today 9.881, old as asked at the export 9.288, best sellers of the day 5.627
+uci 14 2 1014 of the day 10.799, old as asked today 4.610, old as asked at the export 8.013, best sellers of the day 5.178
+uci 21 1 509 of the day 9.578, old as asked today 3.831, old as asked at the export 6.631, best sellers of the day 4.126
+electronics 7 3 9846 of the day 0.744, old as asked today 0.602, old as asked at the export 0.658, best sellers of the day 0.518
+electronics 14 2 7199 of the day 0.677, old as asked today 0.445, old as asked at the export 0.521, best sellers of the day 0.476
+electronics 21 1 4344 of the day 0.639, old as asked today 0.397, old as asked at the export 0.495, best sellers of the day 0.478

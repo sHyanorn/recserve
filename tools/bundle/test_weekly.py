@@ -8,6 +8,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 
 import pytest
@@ -203,6 +204,7 @@ def test_the_same_export_again(tmp_path):
     assert r.returncode == 0 and steps(calls) == ["split", "build"], r.stderr
     said, note = r.stdout.splitlines()[-2:]
     assert "orders.csv gives the bundle that is served, day1/bundle/old, so there is nothing to swap" in said and note.startswith("note: 3 items")
+    assert "If .env has a new TAG that does not run yet, docker compose up -d starts it." in said
     assert not (tmp_path / ".env.before").exists()
 
 
@@ -222,6 +224,20 @@ def test_a_new_list_that_gives_the_same_bundle(tmp_path):
     log.unlink()
     r = subprocess.run([SCRIPT], **placed_, capture_output=True, text=True)
     assert f" --last {week} --since {T} " in log.read_text(), r.stderr
+
+
+@pytest.mark.parametrize("tag, older", [("0.5.0", True), ("0.100.0", False), (None, False), ("", False), ("dev", False), ("0.5.0-dev", False)])
+@pytest.mark.parametrize("fail", ["-", "build"])
+def test_a_shop_that_stays_on_an_older_release(tmp_path, tag, older, fail):
+    """An .env from before the move, put back a week later, brings the old version back, and each round goes through on it. The last lines name both versions and the
+    page to go by, also if the round fails. None stands for the release of the script itself."""
+    release = re.search(r"^release=([0-9.]+)", SCRIPT.read_text(), re.MULTILINE)[1]
+    p = placed(tmp_path, FAIL=fail, NOTE="note: 36 items that first sold in the last 7 days")
+    (tmp_path / ".env").write_text(ENV.replace("9.9.9", release if tag is None else tag))
+    r = subprocess.run([SCRIPT, "orders.csv"], **p, capture_output=True, text=True)
+    assert r.returncode == (fail != "-"), r.stderr
+    said = [line for line in r.stdout.splitlines()[-1:] if "this weekly.sh is of" in line]
+    assert said == [f"note: your shop runs {tag}, as TAG in .env says, and this weekly.sh is of {release}. To move to {release} go by docs/RUNNING.md, From {tag}"] * older
 
 
 @pytest.mark.parametrize("knows", [False, True])
@@ -298,6 +314,15 @@ def test_a_round_with_a_new_list_and_no_export(tmp_path):
     assert split.endswith(f" --last day1 --for-sale for-sale.csv --whole-list --timezone UTC --since {T} --timezone Australia/Melbourne") and " -purchases=" in " ".join(calls)
 
 
+def test_a_new_list_without_the_items_of_the_newest_orders(tmp_path):
+    """The owner takes the items of the bundle's newest orders off the list for sale at once. The new data ends earlier, and no export is there that could be an old one:
+    the items go, and the last lines name the list, not cancelled orders."""
+    shop_that_sends(tmp_path)
+    r, _ = weekly(tmp_path, "--for-sale", "for-sale.csv", ENDS=str(T - DAY), ANSWER=json.dumps({"model_version": "new", "warning": ENDED}))
+    assert r.returncode == 0 and (tmp_path / "served").read_text() == "new\n" and "BUNDLE=week-" in (tmp_path / ".env").read_text(), r.stderr
+    assert r.stdout.splitlines()[-1] == "note: the newest orders of the bundle before this one, up to 2026-09-21 14:13:20 UTC, are of items that the list for sale no longer has"
+
+
 def test_purchases_that_cannot_be_read(tmp_path):
     shop_that_sends(tmp_path)
     r, calls = weekly(tmp_path, FAIL="ingest")
@@ -341,16 +366,43 @@ def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
 
 
 @pytest.mark.parametrize("note", ["note: for-sale.csv is the file of the last export, letter for letter",
+                                  "no row is new: is this the last export again?",
                                   "left out: 12 purchases came after the last order of the last export and before its file was made, so they count as cancelled",
                                   "left out: 6 purchases without a customer or an item, or with a time over 30 days before the last export's end",
-                                  "note: 90 of the 100 customers of the last 365 days bought no product that 7 customers bought",
+                                  "note: 90 of the 100 customers of the last 365 days bought no product that 7 customers bought, so their lists without own are the best sellers. That is most of them",
                                   "note: 3 users are here under two IDs or more that differ in capital letters alone", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)",
                                   "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70",
                                   "606 rows of the last export are gone: 6 of 2026-06-17, 6 of 2026-08-22, 5 of 2025-10-09, 589 of other days",
+                                  "note: there is no list of the items for sale, so every item in the file can be recommended",
                                   "note: not compared with the last export, since day1 has no row from 2026-09-20 on"])
 def test_other_notes_of_the_split_are_named_again_at_the_end(tmp_path, note):
     r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
+
+
+@pytest.mark.parametrize("options, status, says", [
+    ((), 1, "nobody knows whether the last export came with a list of the items for sale"), (("--for-sale", "for-sale.csv"), 0, "note: not compared with the last export, since there is no day1/Shop.train.csv.gz"),
+    (("--last", ""), 0, "note: there is no list of the items for sale, so every item in the file can be recommended")], ids=["nothing", "the list", "no last export"])
+def test_a_line_without_the_list_after_the_last_files_are_gone(tmp_path, options, status, says):
+    """An owner deletes the files of the last round to make room, but not its bundle, and forgets --for-sale: with split.py itself in the image the old bundle stays, and the last lines say what
+    is missing (D431). With the list the round goes on, and with --last '' it says that there is none."""
+    (tmp_path / "orders.csv").write_text("customer_id,item_id,timestamp\n" + "".join(f"c{n % 40},i{n * 7 % 30},{T + DAY - (900 - n) * 3_600_000}\n" for n in range(900)))
+    (tmp_path / "for-sale.csv").write_text("item_id\n" + "".join(f"i{k}\n" for k in range(29)))
+    at, tools = placed(tmp_path), SCRIPT.parents[1] / "tools/bundle"
+    (tmp_path / "bin/docker").write_text(f"""#!/bin/bash
+case "$*" in *" split "*-h) ;; *" split "*) while [ "$1" != split ]; do shift; done; exec {sys.executable} {tools}/split.py "${{@:2}}" ;; esac
+""" + DOCKER.removeprefix("#!/bin/bash\n"))
+    r = subprocess.run([SCRIPT, "orders.csv", *options], **at, capture_output=True, text=True)
+    assert r.returncode == status and ("BUNDLE=day1/bundle/old" in (tmp_path / ".env").read_text()) == bool(status), r.stderr
+    last = (r.stdout + r.stderr).splitlines()[-25:]
+    assert any(says in line for line in last) and (not status or "--for-sale FILE" in "".join(last) and (tmp_path / "served").read_text() == "old")
+
+
+def test_a_count_that_asks_for_nothing_stays_out_of_the_last_lines(tmp_path):
+    """The split counts the customers with best sellers alone each week. The mail has the line only if they are most of them."""
+    note = "9 of the 100 customers of the last 365 days bought no product that 7 customers bought, so their lists without own are the best sellers"
+    r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
+    assert r.returncode == 0 and r.stdout.count(note) == 1, r.stderr
 
 
 @pytest.mark.parametrize("retention, built", [("4380h", None), ("26280m", None), ("4368h", "--recency --retention 182"), ("0", "--recency")])
@@ -472,6 +524,7 @@ def test_what_it_needs(tmp_path):
     (tmp_path / "day1/bundle/old").rmdir()
     r = subprocess.run([SCRIPT, "orders.csv"], cwd=tmp_path, capture_output=True, text=True)
     assert r.returncode == 1 and ".env gives BUNDLE=day1/bundle/old, which is no directory here" in r.stderr
+    assert "mv .env.before .env && docker compose up -d" in r.stderr and "docs/RUNNING.md, The next export by hand" in r.stderr
 
 
 @pytest.mark.parametrize("then, status, says", [

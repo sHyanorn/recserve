@@ -1,7 +1,9 @@
 package infratest
 
 import (
+	"fmt"
 	"net"
+	"os"
 	"testing"
 	"time"
 )
@@ -34,4 +36,27 @@ func TestProxyForgetsWhatItTookAway(t *testing.T) {
 	}
 	p.Refuse()
 	time.Sleep(400 * time.Millisecond) // the proxy tries the server meanwhile, and says nothing
+}
+
+func TestFreeAddrIsNotGivenAway(t *testing.T) {
+	ports, err := os.ReadFile("/proc/sys/net/ipv4/ip_local_port_range")
+	if err != nil {
+		t.Skip(err)
+	}
+	var lowest int
+	if _, err := fmt.Sscan(string(ports), &lowest); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for range 100 {
+		addr := FreeAddr(t)
+		a, err := net.ResolveTCPAddr("tcp", addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if a.Port >= lowest || seen[addr] {
+			t.Fatalf("FreeAddr gave %s, which it gave before or the system may give away: its ports are %s", addr, ports)
+		}
+		seen[addr] = true
+	}
 }
