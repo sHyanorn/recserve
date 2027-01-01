@@ -20,3 +20,13 @@ All lists are the same by both at 55 of the shops.
 | 0.7.0, with the weights of small shops | 355 | |
 | half-life 30, 14 days, power 0.5, of the whole history | 407 | +14.6% (+7.4% to +22.3%) |
 | half-life 30, 14 days, power 0.5, of what seven customers bought | 380 | +7.0% (+0.9% to +13.5%) |
+
+## The 25 right items between 0.7.0 and the simple method under the same rule, taken apart afterwards
+
+This judges nothing. It was counted after the tables above, of the same lists, by a few lines that are not committed.
+
+| Requests | | 0.7.0 | The simple method | Over 0.7.0 |
+|---|---:|---:|---:|---|
+| 0.7.0 reads something of the history | 447 | 149 | 146 | -2.0% (-9.7% to +5.9%) |
+| it reads nothing | 1,595 | 206 | 234 | +13.6% (+4.8% to +23.3%) |
+| it reads nothing, and the simple method's best sellers too are those of five customers, then the whole export's | 1,595 | 206 | 206 | +0.0% (+0.0% to +0.0%) |
