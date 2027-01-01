@@ -4529,7 +4529,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D349 With fewer than 10 requests that teach, a shop's ranker has the weights that small shops taught
 - Date: 2026-12-28
-- State: in for 0.7.0, by the check of D348. The gateway stays as it is
+- State: in for 0.7.0, by the check of D348, and by the count of D439 where a list reads only what seven customers bought. The gateway stays as it is
 - Decision: where fewer than `FEW`, 10, requests of the newest orders teach the ranker, `train_ranker` gives the 12 weights `OF_SMALL` as they are. No request of the shop moves them. They are the mean of what the small shops of `uci`, `electronics`, `cosmetics` and X5 taught ([the last table](../bench-results/small-shops/choice.md), `small_lists.py`), with nine digits. In 74 shops of the check's `megamarket`, 5,979 requests, 83 lists hold other items than by the exact weights with three digits, 42 with six and 1 with nine. They differ by items whose scores are as good as equal
 - **All requests of the shop are counted.** `unseen_scores` teaches two rankers by half of the requests each, for the line that places own items and for what the build says the ranker is worth. A border on these halves would give a shop with 10 to 19 requests other weights there than its ranker has. So the build says which form it is, as it does for the trees, and with 10 requests or more every byte of the bundle is the one of before
 - With `--vectors-from` nothing of this holds: fewer than 10 requests draw `GENERAL`, as in 0.6.0. The weights were taught on ALS's vectors, and `item_norm`, which weighs 1.6 in them and 0.16 in `GENERAL`, is the length of a vector as it is, which another model makes on another scale. Nobody has measured them there. `test_few_requests_draw_the_general_weights` holds it
@@ -5340,12 +5340,12 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D439 0.7.0 on top of 0.6.1: one way for every older version, and no figure of its own for small shops
 - Date: 2027-01-01
-- State: in for 0.7.0, but for the weights of small shops, which wait for a count. Amends D349, D358 and D435
+- State: in for 0.7.0. The weights of small shops were counted once more, and stay. Amends D349, D358 and D435
 - **One set of commands.** Every version from 0.5.0 on moves to 0.7.0 by one section of docs/RUNNING.md, By one round. 0.5.0 keeps its `.env` before it and goes on by If the round is refused after it. 0.4.0 has its own commands, which build the bundle first. All of them name 0.7.0, so nobody is led to 0.6.0 or runs the script of one version with the images of another. The headings of the older moves stay, since the released CHANGELOG.md links to them, and their text sends the reader on. `scripts/readme-images.sh` moves a shop from 0.4.0, 0.5.0, 0.6.0 and 0.6.1 and back, and `scripts/shops-images.sh` from the last three, since docs/SHOPS.md came with 0.5.0
 - **What a small shop sends as `own` is D423's:** `"auto"`, or the number that the split names. docs/RUNNING.md had told shops with fewer than 50 customers who bought an item again to send `"own":5` on a shelf of its own. Two rules for one field would contradict each other, and D423's was counted with the rule of seven
 - **No figure for the weights of small shops.** D348 counted them by lists that read the whole history, and 0.7.0 reads only what seven customers bought (D420). At `megamarket`'s middle shop that is 1% of the order lines, so most customers get the best sellers there, whatever the ranker's weights. D349 stays, since the weights still order the lists of the others. README.md and CHANGELOG.md no longer say that new items are found 24% to 56% better, and docs/RUNNING.md says that D423's figures are 0.6.1's
 - The split says two things of the same seven customers. How many customers have no product that is read: their lists without `own` are the best sellers. And which share of the order lines is of such products, with the `own` to send. The first one now says `without own`, or it would call a list with `"own":10` best sellers too
-- **Amended 2027-01-01: the weights of small shops are counted after all, and this was written before any of it.** A changed default does not go out uncounted. First this entry had left the count out
+- **Amended 2027-01-01: the weights of small shops are counted after all, and this was written before any of it was seen.** A changed default does not go out uncounted. First this entry had left the count out
   - **What stands beside what.** Two bundles of each shop by 0.7.0's builder from the same three files, one with `OF_SMALL` and one with `FEW` at 0, whose ranker is drawn to `GENERAL` as in 0.6.1. bin/gateway answers by both. At a shop cut from the electronics shop the second bundle had the version that 0.6.1's builder gives
   - **The shops** are those that fewer than 10 requests teach, among the 4,800 of D348's check, in the same periods, and among those of D344 cut from `uci`, `electronics` and `cosmetics`. All have been looked at before, and no new shop could be drawn that has other weeks. So this says whether the weights stay, and no page gets a gain from it
   - **Asked** are the shop's own customers who buy in the 28 days after the build and had bought before, once at the build's end: the right new items of ten without `own`, and all right items of ten with `"own":"auto"`
@@ -5354,6 +5354,17 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
   - **The line was made stricter once, while the count ran and before any figure of it was seen.** First a gain at the public shops' cuts would have kept the weights too. The program keeps what it counts by shop and does not judge until all are there
   - **Known before:** D348, whose lists read the whole history. At the one shop above, built to time the program, the first three items of one customer were seen and nothing was counted
   - What runs: `small_lists.py seven` with SHA-256 16c9c7754688a780343a094eb9a197e8104890d84861cea8bdf1e9e314b1eca6, and with 8b4bf7ef775888f616127992fb9719ffc9f609efe9ebbe5af8e83f3c7ab12fd5 for the line as it is now, which counts in the same way
+- **Result 2027-01-01: the weights stay** ([table](../bench-results/small-shops/seven.md)). Three of the four changes at the marketplaces are gains for certain, where one was enough, and none of the six is a loss for certain
+
+  | | shops | new items, without `own` | all items, `"own":"auto"` | of whose purchases something is read |
+  |---|---:|---|---|---:|
+  | `marketplace` | 436 | +6.8% (+5.4% to +8.3%) | +2.3% (+1.6% to +2.9%) | 26.7% |
+  | `megamarket` | 2,588 | +3.2% (+2.3% to +4.2%) | +0.0% (-0.0% to +0.0%) | 2.6% |
+  | cut from the three public shops | 90 | -0.5% (-4.4% to +3.5%) | +0.6% (-0.2% to +1.4%) | 6.9% |
+
+  - **Where hardly a product has seven buyers the weights do little.** At `megamarket` all lists of 2,315 of the 2,588 shops are the same by both, and at the public shops' cuts those of 38 of 90. At `marketplace` they differ in each of the 436. The gains are far below D348's, +88.3% and +10.6% with 1 to 9, as most customers get best sellers now
+  - The figures say that the weights stay, and no more: the shops, the weeks and the customers had been looked at before. So the pages give no gain
+  - Counted again from what the program had kept by a few lines of their own, code not committed, with the same sums
 
 ## D440 The best sellers of a category take a product of the last 14 days only from five customers on, and the end of the list keeps no such number
 - Date: 2026-12-31
