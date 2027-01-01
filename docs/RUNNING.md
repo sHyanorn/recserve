@@ -501,6 +501,7 @@ curl -fsSLO https://raw.githubusercontent.com/sHyanorn/recserve/v0.6.1/deploy/we
 TAG=0.6.1 docker compose run --rm bundle split new-orders.csv day2 --for-sale new-for-sale.csv --last day1
 TAG=0.6.1 docker compose run --rm bundle build day2 day2/bundle --category Shop --encoder onnx --ranker --stream 14 --recency --retention 365
 cp -p .env .env.0.4.0
+rm -f .env.before    # of a round of 0.4.0, whose bundle the new gateway refuses
 grep -Ev '^(TAG|BUNDLE|PRELOAD)=' .env.0.4.0 > .env
 printf '%s\n' TAG=0.6.1 "BUNDLE=day2/bundle/<version>" PRELOAD=day2/Shop.train.csv.gz,day2/Shop.valid.csv.gz,day2/Shop.test.csv.gz >> .env
 docker compose up -d
@@ -654,8 +655,11 @@ week=$(ls -d week-* | tail -n 1)
 sed -i -E '/^(BUNDLE|PRELOAD)=/d' .env
 echo "BUNDLE=$(ls -d "$week"/bundle/*)" >> .env
 echo "PRELOAD=$week/Shop.train.csv.gz,$week/Shop.valid.csv.gz,$week/Shop.test.csv.gz" >> .env
+rm -f .env.before    # it names 0.5.0
 docker compose up -d    # with docker run: docker rm -f recserve, and start the new image with these
 ```
+
+**In this first week there is no bundle to go back to.** The refused round has left `.env.before` as it was, with 0.5.0 in it. The lines of [SHOPS.md](SHOPS.md#each-week) that go back a week would start that version again without a word, and its lists show what single customers bought. So the commands above delete the file. If you have moved already and no round has ended with a new bundle since, delete it now. If this week's export was wrong, run the round again with a right one. From the next round on those lines are safe.
 
 What 0.6.0 changed comes with it. Read there what becomes of [your lists](#what-changes-in-the-lists), and take `On hold` out of [WooCommerce's export of the orders](SHOPS.md#woocommerce), and `Processing` too if your shop takes cash on delivery. Your old `week.sh` goes on working there. For the shelf of a category take its line from [SHOPS.md](SHOPS.md#each-week), and tick `Name` and `Categories` in the export of the products. From 0.4.0 take [its own way](#from-040-to-060): it builds the bundle first too.
 
