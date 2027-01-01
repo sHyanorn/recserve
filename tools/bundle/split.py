@@ -147,7 +147,7 @@ def rows_of(path):
     except OSError as e:
         sys.exit(f"{path}: {e.strerror.lower()}")
     if start.startswith((b"PK\x03\x04", b"\xd0\xcf\x11\xe0")):  # as .xlsx and .ods begin, and .xls
-        sys.exit(f"{path} is a spreadsheet's own file, as .xlsx, and no CSV; open it and save it as CSV in UTF-8")
+        sys.exit(f"{path} is a spreadsheet's own file, as .xlsx, and no CSV; open it and save it as CSV in UTF-8. If it is an archive, as .zip, unpack it first")
     if start[:2] in (codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE) or b"\0" in start:
         sys.exit(f"{path} is in UTF-16; want UTF-8, as iconv -f utf-16 -t utf-8 makes")
     with open(path, encoding="utf-8-sig", newline="") as f:
@@ -242,10 +242,10 @@ def find_columns(path, head, named, option=True):
 def list_columns(path, head, item, option=True):
     """The places in head, that of a list for sale, of the item, its name, WooCommerce's Published, by whatever column the item is known (D480), and the categories,
     None for what it lacks. WooCommerce names the columns of its export of products in the shop's language, so in one of ID, Name, Published and Categories alone,
-    or with Images behind them, they are known by their places."""
+    or with Images behind them, they are known by their places. Five of which one has a usual name of the item are a shop's own."""
     names = [plain(name) for name in head]
     places = {name: i for i, name in enumerate(names)}
-    if item is None and names[:1] == ["id"] and "published" not in places and len(head) in (4, 5):
+    if item is None and names[:1] == ["id"] and "published" not in places and (len(head) == 4 or len(head) == 5 and not {plain(name) for name in NAMES["item"]} & places.keys()):
         pictures = [row[4] for _, row in itertools.islice(rows_of(path), 1, None) if row[4:] and row[4].strip()]
         if 2 * sum("://" in cell for cell in pictures) < len(pictures):
             sys.exit(f"{path}: {head[4]!r}, the fifth column, holds no addresses of pictures. In WooCommerce choose ID, Name, Published, Categories and Images")

@@ -285,7 +285,7 @@ def test_refuses_a_file(tmp_path, clock, text, args, msg):
     (None, r"e\.csv: no such file or directory$"),
     ("user_id,item_id,timestamp\nu,i,1\n".encode("utf-16"), r"e\.csv is in UTF-16; want UTF-8, as iconv -f utf-16 -t utf-8 makes$"),
     ("user_id,item_id,timestamp\nu,i,1\n".encode("utf-16-le"), r"e\.csv is in UTF-16; want UTF-8"),
-    *((start + b"\0" * 9, r"e\.csv is a spreadsheet's own file, as \.xlsx, and no CSV; open it and save it as CSV in UTF-8") for start in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0")),
+    *((start + b"\0" * 9, r"e\.csv is a spreadsheet's own file, as \.xlsx, and no CSV; open it and save it as CSV in UTF-8\. If it is an archive, as \.zip, unpack it first") for start in (b"PK\x03\x04", b"\xd0\xcf\x11\xe0")),
     (b"user_id;item_id;timestamp\nu;i;1767000000\n", r"e\.csv separates its columns with ';'; want commas$"),
     (b"user_id\titem_id\ttimestamp\nu\ti\t1767000000\n", r"e\.csv separates its columns with '\\t'; want commas$"),
 ])
@@ -552,16 +552,17 @@ def test_most_categories_are_gone(tmp_path, capsys, clock, head, names, gone):
     ("ID,Tipo,SKU,Nombre,Publicado,¿Está destacado?", "9{n},simple,{item},Cosa,{on},0", 30, "3 rows were taken as products for sale, though 'Publicado', a column that the split does not read, has '0' (2), '-1' (1)"),
     ("SKU,Name,Status", "{item},Draft,{word}", 30, "3 rows were taken as products for sale, though 'Status', a column that the split does not read, has 'Archived' (2), 'draft' (1)"),
     ("SKU,Name,Stock,Position", "{item},Private,{n},1", 30, None),
+    ("id,sku,name,price,category", "9{n},{item},Thing,9.90,Toys", 30, None), ("id,name,in_stock,sku,image", "9{n},Thing,1,{item},/{n}.jpg", 30, None),  # five columns of a shop's own
     ("ID,Typ,SKU,Name,Veröffentlicht,Ist hervorgehoben?", "9{n},simple,{item},Ding,{shown},0", 30, "3 rows were taken as products for sale, though 'Veröffentlicht', a column that the split does not read, has '0' (3)"),
     ("SKU,Destacado,Publicado", "{item},0,{on}", 30, "3 rows were taken as products for sale, though 'Publicado', a column that the split does not read, has '0' (2), '-1' (1)"),
     *((f"SKU,Name,{flag}", "{item},Thing,{flag}", 30, None) for flag in ("in_stock", "featured", "returnable")), ("SKU,Name,stock", "{item},Thing,{few}", 30, None),
-], ids=["all columns", "SKU first", "Spanish", "a status", "neither", "German", "Spanish, by the SKU", "in_stock", "featured", "returnable", "a stock of 0 to 2"])
+], ids=["all columns", "SKU first", "Spanish", "a status", "neither", "its own five", "its own five with pictures", "German", "Spanish, by the SKU", "in_stock", "featured", "returnable", "a stock of 0 to 2"])
 def test_products_that_are_not_on_sale(tmp_path, capsys, clock, head, row, kept, says):
     """Published is read by whatever column the items are known, and a draft or a private product is not for sale. Where another column says so, a warning names it (D480)."""
     export(tmp_path / "e.csv", ("user_id", "SKU", "timestamp"))
     (tmp_path / "s.csv").write_text("\n".join([head, *(row.format(n=k, item=f"i{k}", on=1 if k < 27 else -1 if k == 27 else 0, word="active" if k < 27 else "draft" if k == 27 else "Archived", shown=int(k < 27), flag=k % 2, few=k % 3)
                                                        for k in range(30))]) + "\n")
-    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--item-column", "SKU", "--for-sale", str(tmp_path / "s.csv")])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), *(["--item-column", "SKU"] if "SKU" in head else []), "--for-sale", str(tmp_path / "s.csv")])
     out = capsys.readouterr().out
     assert {i for part in splits(tmp_path / "d") for _, i, _ in part} == {f"i{k}" for k in range(kept)}
     assert [line.startswith(f"warning: {says}: take out of {tmp_path}/s.csv what customers must not see") for line in shown_at_the_end(out)] == [True] * bool(says)

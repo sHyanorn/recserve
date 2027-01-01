@@ -216,6 +216,15 @@ def test_products_that_an_email_cannot_show(head):
     stopped("^products.csv line 1: no column with a (picture|link|name|picture) in ")
 
 
+@pytest.mark.parametrize("second", ["http://i.example.com/w_9,c_fill/2.jpg", "HTTPS://i.example.com/2.jpg", "/i/2.jpg", "//i.example.com/2.jpg"])
+@pytest.mark.parametrize("comma", [",", ", "])
+def test_the_first_of_several_pictures(comma, second):
+    first = "https://i.example.com/w_400,c_fill/1.jpg"
+    goods([[t, t, f"/p/{t}", first + comma + second] for t in [*THINGS, "had"]])
+    ((_, *cells),) = run()[0].values()
+    assert cells[3::4] == [first] * 4
+
+
 def test_a_fifth_column_that_is_not_of_the_pictures():
     """Known by its place alone. Tags would stand as the picture in each e-mail."""
     goods([[n, f"Thing {n}", 1, "Toys", "" if n == 9 else "sale, new"] for n in range(1, 10)], ("ID", "Name", "Veröffentlicht", "Kategorien", "Schlagwörter"))
@@ -253,7 +262,14 @@ def test_a_file_without_one_column_of_addresses(rows, words):
     stopped(words)
 
 
-ODD = ["Jane <jane@example.com>", "a@example.com, b@example.com", "a@example.com;b@example.com", "mailto:jane@example.com", "<jane@example.com>", "jane@example.com\u200b", "jane@example.com,", "'jane@example.com'"]
+ODD = ["Jane <jane@example.com>", "a@example.com, b@example.com", "a@example.com;b@example.com", "mailto:jane@example.com", "<jane@example.com>", "jane@example.com\u200b", "jane@example.com,", "'jane@example.com'",
+       "(jane@example.com)", "[jane@example.com]", "\u202ajane@example.com\u202c", "jane@example.com\u2069"]
+
+
+def test_a_head_that_explains_itself():
+    """An address in the name of another column is none of a contact, and the file has its first line."""
+    write("contacts.csv", [["Email", "I agree that the shop writes to me. Questions to privacy@example.com", "Name"], ["ann@example.com", "yes", "Ann"]])
+    assert list(run()[0]) == ["ann@example.com"]
 
 
 @pytest.mark.parametrize("cell", ODD)
@@ -264,11 +280,11 @@ def test_a_cell_with_more_than_an_address(capsys, cell):
     assert "note: 2 cells of 'Email' hold something else than one address, the first in line 5, and get no row. Write" in (out := capsys.readouterr().out) and "jane" not in out
 
 
-@pytest.mark.parametrize("word, noted", [("Unsubscribed", True), ("bounced", True), ("cleaned", True), ("subscribed", False)])
+@pytest.mark.parametrize("word, noted", [("Unsubscribed", True), ("bounced", True), ("cleaned", True), ("unconfirmed", True), ("subscribed", False)])
 def test_contacts_who_have_left(capsys, word, noted):
     write("contacts.csv", [["Email", "Status"], ["ann@example.com", "subscribed"], ["bob@example.com", word], ["eve@example.com", word]])
     assert len(run()[0]) == 3
-    assert ("note: 2 rows of contacts.csv say unsubscribed, bounced or cleaned. This command leaves nobody out" in capsys.readouterr().out) is noted
+    assert ("note: 2 rows of contacts.csv say unsubscribed, unconfirmed, bounced or cleaned. This command leaves nobody out" in capsys.readouterr().out) is noted
 
 
 def test_a_shop_whose_customers_are_their_addresses(capsys):
@@ -293,7 +309,7 @@ def test_nobody_is_a_customer():
 def test_a_contact_who_has_all_but_three_products(capsys):
     """No cell is empty, and the row says that it holds no list."""
     rows, _ = run(lambda *_: [KNOWN, *THINGS[:3]])
-    assert rows == {"ann@example.com": ["none"] * 17} and "1 hold no list, marked none: under 4 of the first 100 products that the gateway has for these contacts can be shown" in capsys.readouterr().out
+    assert rows == {"ann@example.com": ["none"] * 17} and "1 hold no list, marked none: under 4 of about 100 products that the gateway has for these contacts can be shown" in capsys.readouterr().out
     os.remove("mail.csv")
     run(lambda *_: THINGS[:3], "mail.csv", "--own", "auto")
     assert "under 4 of the products that the gateway has for these contacts can be shown" in capsys.readouterr().out
