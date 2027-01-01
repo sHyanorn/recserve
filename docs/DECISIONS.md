@@ -5682,3 +5682,10 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Limits: an arm that somebody calls `default` shares the name in the counter. docs/RUNNING.md says to give none that name
 - Alternatives: an arm by the purchases in the request (they change with each order, and a visitor without any has none)
 - Tests: `TestShelfTakesNoPartInAnExperiment`
+
+## D484 Records that come as a poll ends are taken
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D103
+- Problem, found by reading: while a gateway reads the events topic at its start, each poll has one second. If records came just as it ended, they were dropped, though the client had moved past them. The gateway lacked these events, and if they were the last ones of a partition it waited for them, never got ready and logged nothing
+- Decision: a poll whose time has ended gives up only if it has no records
+- Tests: `TestRecordsThatComeAsThePollEnds` hands over two records with a context that has ended, so no clock decides. It has not been seen in a running gateway

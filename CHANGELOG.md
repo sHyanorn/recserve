@@ -50,6 +50,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 - **More rows of orders that were not kept are named,** as with `returned`, `declined` or `chargeback`, a date in `Cancelled at`, or `true` in `is_refunded` or `is_test`. They still count until you leave them out of the export (D481).
 - **`"own":"auto"` left places empty** for a customer who had bought all that could be shown, as in a small category. Own items now fill them (D482).
 - **An A/B experiment put every visitor of the shelf into one arm,** and in one of mode `retrieval` the whole shelf went without the ranker. The shelf now takes no part in an experiment (D483).
+- **A gateway that starts** could lose a batch of events that Kafka sent just as a second of waiting ended, and then never got ready, without a line in its log (D484).
 - **The weekly round** says which bundle is served also if you stop it while the new gateway loads. It reads an `.env` with quotes around a value, and where the newest orders are gone it names the list for sale as a cause too (D478).
 - **A full disk** ends the split and the build with one line that says what to do (D394).
 - **Messages that name the cause.** The split warns if the newest order is later than now, as with a missing `--timezone`, and says which column an export of products lacks. A gateway that may not read a file says as which user it runs.
