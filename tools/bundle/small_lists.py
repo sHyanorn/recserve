@@ -866,6 +866,7 @@ def placed(work, read, out, jobs, weights):
 
 
 ASKS = {"new items, without `own`": {}, "all items, with `own` \"auto\"": {"own": "auto"}}
+PUBLIC = "cut from the three public shops"  # which taught the weights of small shops, so a gain there does not keep them
 SIDES = {"own": {"FEW": 0}, "small": {}}  # a shop's weights drawn to the general ones, as 0.6.1 has them, and those of small shops
 
 
@@ -919,9 +920,9 @@ def seven_told(cells):
         x = np.stack(list(people.values()))
         n, seen, *right = x.sum(0).tolist()
         found = [over(x[:, 3 + 2 * how], x[:, 2 + 2 * how]) for how in range(len(ASKS))]
-        changes_ += found
+        changes_ += [(market, *x) for x in found]
         rows.append(f"| {market} | {len(shops_):,} | {sum(shop['same'] for _, shop in shops_):,} | {len(x):,} | {n:,} | {seen / n:.1%} | " + " | ".join(f"{right[2 * how] / n:.4f} | {right[2 * how + 1] / n:.4f} | {oa.span(found[how])}" for how in range(len(ASKS))) + " |")
-    stay = any(lo > 0 for _, lo, _ in changes_) and not any(hi < 0 for *_, hi in changes_)
+    stay = any(lo > 0 for market, _, lo, _ in changes_ if market != PUBLIC) and not any(hi < 0 for *_, hi in changes_)
     return stay, ["| market | shops | all lists the same | customers | asked | of whose purchases something is read | " + " | ".join(f"{how}, the shop's weights | those of small shops | change" for how in ASKS) + " |", "|---|" + "---:|" * 5 + "---:|---:|---|" * len(ASKS), *rows]
 
 
@@ -938,7 +939,7 @@ def seven(work, read, out, jobs):
     cells, left = defaultdict(list), Counter()
     for path in sorted(kept.glob("*/*.json")):
         name, shop = path.parent.name, json.loads(path.read_text())
-        market = f"`{name}`" if name in SETS else "cut from the three public shops"
+        market = f"`{name}`" if name in SETS else PUBLIC
         cells[market].append((name, shop)) if shop else left.update([market])
     stay, lines_ = seven_told(cells)
     sh.write(out, ["# The weights of small shops where a list reads only what seven customers bought", "", f"`small_lists.py seven` at {sh.head()}, by the line of docs/DECISIONS.md, D439. Two bundles of each shop by the same builder: one with the weights of small shops, one with the shop's own, drawn to the general ones as 0.6.1 draws them. "

@@ -277,13 +277,15 @@ def test_the_placed_way_is_asked_for_beside_0_6_0_s(monkeypatch, tmp_path):
     assert "| uci | 5 to 30 teach, 0% |" in text.split("## The shops of the check")[0] and "| megamarket | " in text.split("## The shops of the check")[1] and "The placed way " in text
 
 
-@pytest.mark.parametrize("new, both, stay", [
-    ((30, 60), (50, 50), True), ((60, 30), (50, 50), False), ((50, 50), (50, 50), False), ((30, 60), (60, 30), False)], ids=["more new ones", "fewer", "as many", "more new ones and fewer in all"])
-def test_whether_the_weights_of_small_shops_stay(new, both, stay):
-    """Of 100 customers so many have a right item by the shop's own weights, and so many by those of small shops. By D439's line one certain gain keeps the weights, if nothing is lost for certain."""
+@pytest.mark.parametrize("market, new, both, stay", [
+    ("here", (30, 60), (50, 50), True), ("here", (60, 30), (50, 50), False), ("here", (50, 50), (50, 50), False), ("here", (30, 60), (60, 30), False), (s.PUBLIC, (30, 60), (50, 50), False)],
+    ids=["more new ones", "fewer", "as many", "more new ones and fewer in all", "more where the weights were taught"])
+def test_whether_the_weights_of_small_shops_stay(market, new, both, stay):
+    """Of 100 customers so many have a right item by the shop's own weights, and so many by those of small shops. By D439's line one certain gain keeps the weights, but not one at
+    the shops that taught them, if nothing is lost for certain."""
     def shop(new, both):
         return {"same": new[0] == new[1], "users": [[f"u{k}", k < 25, k < new[0], k < new[1], k < both[0], k < both[1]] for k in range(100)]}
-    got, text = s.seven_told({"here": [("a", shop(new, both))], "there": [("b", shop((50, 50), (50, 50)))]})
+    got, text = s.seven_told({market: [("a", shop(new, both))], "there": [("b", shop((50, 50), (50, 50)))]})
     assert got == stay and "| there | 1 | 1 | 100 | 100 | 25.0% | 0.5000 | 0.5000 | +0.0% (+0.0% to +0.0%) | 0.5000 | 0.5000 | +0.0% (+0.0% to +0.0%) |" in text
 
 
