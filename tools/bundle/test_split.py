@@ -704,7 +704,7 @@ def test_rows_without_a_user(tmp_path, capsys, clock, user):
     assert {u for rows in splits(tmp_path / "d") for u, _, _ in rows} == {f"u{k}" for k in range(25)}
 
 
-@pytest.mark.parametrize("name", ["Quantity", "qty", "Order Quantity"])
+@pytest.mark.parametrize("name", ["Quantity", "qty", "Order Quantity", "Quantity (- Refund)"])
 def test_quantities_of_0_or_below(tmp_path, capsys, clock, name):
     """A row whose quantity is 0 or below is no purchase, even one without an item or a time; any other text is one, and
     the output counts the rows without a number and names the first three."""
@@ -859,6 +859,47 @@ def test_a_list_that_lacks_what_sells(tmp_path, capsys, clock):
     (tmp_path / "s.csv").write_text("sku\n" + "".join(f"i{k}\n" for k in range(4, 40)))
     split.main([str(tmp_path / "few.csv"), str(tmp_path / "few"), "--for-sale", str(tmp_path / "s.csv")])
     assert "s.csv lacks 4 of the 9 items that sold" in capsys.readouterr().out.splitlines()[-1]
+
+
+def order(value):
+    """What Shopify writes on the first line of an order alone."""
+    return lambda k, back: "" if k % 2 else value
+
+
+# The columns of four exports beside the customer, the item and the time: a value, or what it is in row k, which went back or did not.
+SHOPIFY = {"Name": lambda k, back: f"#{1000 + k // 2}", "Financial Status": order("paid"), "Shipping": order("0.00"), "Taxes": order("0.00"), "Total": order("19.90"),
+           "Discount Amount": order("0.00"), "Lineitem quantity": lambda k, back: 1 + k % 2, "Lineitem price": "19.90", "Lineitem discount": "0.00",
+           "Refunded Amount": lambda k, back: "" if k % 2 else "19.90" if back else "0.00", "Outstanding Balance": order("0.00"), "Id": order(5_500_000)}
+WOOCOMMERCE = {"Order Number": lambda k, back: 1000 + k, "Order Status": "Completed", "Parent Order ID": 0, "Cart Discount Amount": 0, "Order Refund Amount": lambda k, back: 20 * back,
+               "Order Total": lambda k, back: 20 * (k % 50 > 0), "Stock Quantity": lambda k, back: k % 9, "Item Cost": 20}
+MAGENTO = {"order_id": lambda k, back: 1000 + k, "parent_item_id": "", "store_id": 1, "is_virtual": 0, "is_qty_decimal": 0, "qty_canceled": "0.0000", "price": "19.9500",
+           "tax_amount": "0.0000", "discount_amount": "0.0000"}
+PLAIN = {"discount": lambda k, back: 0 if k % 4 else -5, "tax": "0.00", "total": lambda k, back: "-19.90" if back else "19.90", "lat": lambda k, back: "52.52" if k % 4 else "-37.81"}
+
+
+@pytest.mark.parametrize("item, columns, more, named", [
+    ("Lineitem sku", SHOPIFY, {}, None),
+    ("SKU", WOOCOMMERCE, {"Quantity (- Refund)": lambda k, back: 1 - back}, None),
+    ("SKU", WOOCOMMERCE, {"Quantity less returns": lambda k, back: 1 - 2 * back}, "'Quantity less returns' (11 rows)"),
+    ("sku", MAGENTO, {"qty_ordered": "1.0000", "qty_refunded": lambda k, back: f"{back:.4f}"}, None),
+    ("sku", MAGENTO, {"qty_ordered": lambda k, back: "-1.0000" if back else "2.0000"}, "'qty_ordered' (11 rows)"),
+    ("sku", PLAIN, {"Menge": 1}, None),
+    ("sku", PLAIN, {"Menge": lambda k, back: "1-" if back else 1}, "'Menge' (11 rows)"),
+    ("sku", PLAIN, {"Menge": lambda k, back: 0 if k == 7 else 1 - 2 * back, "Yen": lambda k, back: 1200 - 2400 * back}, "'Menge' (12 rows), 'Yen' (11 rows)"),
+], ids=["Shopify", "WooCommerce", "WooCommerce, renamed", "Magento", "Magento with returns", "plain", "plain with returns", "plain in whole money"])
+def test_returns_in_a_column_that_is_not_read(tmp_path, capsys, clock, item, columns, more, named):
+    """Rows with -1 in a column of another name count as purchases, and a warning names it, which weekly.sh shows at its end. A discount, a tax, a free order, a stock count,
+    a parent of 0 and a latitude bring none (D477)."""
+    columns = {**columns, **more}
+    with open(tmp_path / "e.csv", "w", newline="") as f:
+        csv.writer(f).writerows([["Customer", item, "Created at", *columns]] + [
+            [f"u{k % 25}", f"i{k % 30}", NOW - (300 - k) * HOUR, *(cell(k, k % 27 == 5) if callable(cell) else cell for cell in columns.values())] for k in range(300)])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), "--item-column", item])
+    out = capsys.readouterr().out
+    assert ("left out: 11 rows with a quantity of 0 or below" in out) == ("Quantity (- Refund)" in columns)
+    shown = re.search("^list=.*grep -E '([^']*)'", (pathlib.Path(__file__).parents[2] / "deploy/weekly.sh").read_text(), re.MULTILINE)[1]
+    warnings = [line for line in out.splitlines() if line.startswith("warning:")]
+    assert len(warnings) == bool(named) and all(f"see {named}. If that is the quantity, name it with --quantity-column" in w and re.search(shown, w) for w in warnings)
 
 
 def test_orders_that_the_customer_did_not_keep(tmp_path, capsys, clock):
