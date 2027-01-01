@@ -90,7 +90,8 @@ NAMES = {
     "time": ["time", "timestamp", "ts", "date", "datetime", "event_time", "created_at", "order_date", "invoice_date",
              "purchase_date"],
     # Which a file may lack: a row with a quantity below 0 is a cancellation or a return, and one of 0 a line that went back whole.
-    "quantity": ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units"],
+    "quantity": ["quantity", "qty", "order_quantity", "quantity_ordered", "item_quantity", "units",
+                 "Quantity (- Refund)"],  # the last is that of WooCommerce's plugin Advanced Order Export
 }
 # What a cell says of an order that its customer did not keep, in shopify.py's words and those of other shops: refunded in part is not among them (D226).
 # Or that nobody has paid: pending alone is not among them, as a paid order's delivery is pending too (D452).
@@ -823,6 +824,7 @@ def main(argv):
     quantity, numbers = col.get("quantity"), False
     others, undone = [i for i in range(len(head)) if i not in col.values()], {}  # the columns not read, and what they say of orders undone
     title = next((i for i in others if plain(head[i]) in TITLES), None)
+    pieces = {i: (0, False) for i in others} if quantity is None else {}  # the columns not read that hold whole numbers alone: the rows of 0 or less, and whether one is less
     total = no_user = returned = repeats = blanks = last_day = 0
     unread = []  # the lines kept whose quantity is no number, each with what it holds
     gone, form, kept, unlisted = [], None, set(), set()  # unlisted: the rows of items not for sale
@@ -888,6 +890,12 @@ def main(argv):
         for i in others:
             if (cell := row[i].strip()).lower() in UNDONE:
                 undone.setdefault(i, Counter())[cell] += 1
+        for i, (under, below) in list(pieces.items()):
+            minus = MINUS.fullmatch(cell := row[i].strip())
+            if not (minus or re.fullmatch(NUMBER, cell)) or re.search("[.,]0*[1-9]", cell):
+                del pieces[i]
+            elif minus or not re.search("[1-9]", cell):
+                pieces[i] = under + 1, below or bool(re.search("[1-9]", cell))
 
     alone = set(map(bare, seen))
     if cells := {item: n for item, n in seen.items() if item not in (for_sale or ()) and several(item, alone)}:
@@ -970,6 +978,10 @@ def main(argv):
         print(f"note: {words.total()} rows were taken as purchases, though {head[i]!r}, a column that the split does not read, has "
               f"{', '.join(f'{word!r} ({n})' for word, n in words.most_common(3))}: leave out orders not paid yet, refunded, voided, expired, cancelled or "
               "failed and test orders in the shop's admin, with all their lines, and export and split again")
+    # A quantity has -1 for a return and 1 or more in most rows. A discount or a tax has 0 or less in most, and a stock count none below 0 (D477).
+    if back := [f"{head[i]!r} ({under} rows)" for i, (under, below) in pieces.items() if below and 2 * under < len(kept) + repeats]:
+        print(f"warning: rows that hold 0 or less, as returns do, were taken as purchases, and no column has a usual name of the quantity: see {', '.join(back)}. "
+              "If that is the quantity, name it with --quantity-column, QUANTITY_COLUMN of make split, and split again. If not, all is well")
     if for_sale is None and a.since is None:
         print("note: there is no list of the items for sale, so every item in the file can be recommended, also one that you no longer sell. --for-sale, FOR_SALE of make split, names one")
     elif for_sale is not None:
