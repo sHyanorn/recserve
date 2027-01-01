@@ -5254,6 +5254,13 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Decision: `split` stops if `--last` names files with the checksum of a list (D225) and no `--for-sale` is given, and says that `--for-sale FILE` or, for once, `--last ''` goes on. The checksum is there since 0.5.0, so it holds from the first round after an upgrade
 - Why no warning: the round has swapped by the time that somebody reads it, and the products have been shown
 - What it costs: a shop that sells everything from now on needs `--last ''` once, and that run is not compared with the last export
+- **Amended 2027-01-01: it stops as long as nobody knows whether there was a list.** Found by somebody who followed the pages: the files of the last round were deleted to make room, and the line forgot `--for-sale`. The split looked for the checksum alone, found none and went on with the note `not compared with the last export`. On `deploy/compose.yaml` with a made-up shop all 3 products kept out were in the bundle served, the status was 0, and the last 25 lines did not name a list
+  - Now a round without `--for-sale` stops if one of the three files of orders in `--last` is gone, or if any of the three files is there that only a list leaves: the checksum, `Shop.left-out.json` and `Shop.categories.json`. Before, a directory that lacked the checksum alone went through too. With a list the round goes on as before, with the note
+  - A round without an export goes by `Shop.left-out.json`. If that one is gone and another file of a list is there, it stops and asks for a list. With all files gone it stopped before, since `Shop.exported` is among them
+  - A round that has no list and goes on, as with `--last ''`, says so in its last lines
+  - What it cannot see: a directory with the three files of orders and none of the three of a list looks like that of a shop without one
+  - What it costs: a shop that has no list and has deleted files of its last round needs `--last ''` once
+  - Test: `test_a_forgotten_list_after_files_that_are_gone`, `test_a_line_without_the_list_after_the_last_files_are_gone` and the end of `test_a_round_from_events_with_a_new_list` failed before the change
 
 ## D432 On a product's page a customer of whose purchases nothing is read sees what a visitor sees there
 - Date: 2026-12-31

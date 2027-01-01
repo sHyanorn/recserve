@@ -38,6 +38,7 @@ All notable changes to this project are listed here, in the form of [Keep a Chan
 
 ### Fixed
 
+- **A round whose line forgot `--for-sale`** stops now also if files of the last round are gone. 0.6.1 went on then, recommended what the list before had left out, and said nothing of the list in its last lines. If every item is for sale, add `--last ''` to that one run (D431).
 - **A gateway that was killed** answers again after 2.9 seconds, where it took 4.3, with 752,174 order lines and Valkey ([record](https://github.com/sHyanorn/recserve/blob/main/bench-results/outages/start.txt), D324).
 - **`compare-bundles` names a winner by luck less often** in small shops. Where two lists were equally good it named one in up to 9.5% of the files with 8 customers and 7.1% of those with 20. Now it is about 5% at most for each sentence, and the better list is named nearly as often as before ([simulated](https://github.com/sHyanorn/recserve/blob/main/bench-results/compare-bundles/verdicts.md), D390). That holds for the weeks of one file: lists trade places over the year, so [ask again on the orders from before it](https://github.com/sHyanorn/recserve/blob/main/tools/bundle/README.md#which-bundle-to-serve) before you decide. The ratio of two bundles has no interval any more.
 - **An export without seconds** counts purchases twice if your shop also sends them as they happen, and the weekly round did not say so if one of them was of a whole minute. It does now ([what to do](https://github.com/sHyanorn/recserve/blob/main/docs/RUNNING.md#when-purchases-count-twice), D336).

@@ -466,6 +466,14 @@ def exported(data, category):
     return f"{data}/{category}.exported"
 
 
+OF_A_LIST = left_out, list_sum, categories_file  # what a split leaves for a list alone
+
+
+def had_list(data, category):
+    """Whether the split into data had a list for sale, as far as its files tell."""
+    return any(os.path.exists(path(data, category)) for path in OF_A_LIST)
+
+
 def write(paths, files, away, left, listed, summed, shown, shown_in, names, named):
     """Writes the rows of each file, at left the dict away, what the build reads of the rows not for sale and the list, at summed the SHA-256 listed, both if
     there is a list, at shown_in the items shown in each category, if it has them, and at named the names, a dict by item, if there are any; if one fails, those
@@ -517,6 +525,8 @@ def rows_since(path, d, category, since, now, for_sale):
     if listed is None and os.path.exists(left := left_out(d, category)):
         with open(left) as f:
             listed = set(json.load(f)["listed"])
+    elif listed is None and had_list(d, category):
+        sys.exit(f"{left} is gone, so nobody knows which items the last list for sale had. Name a list with --for-sale FILE")
     with open(exported(d, category)) as f:
         made = int(f.read().split()[2])
     yield 1, COLUMNS
@@ -607,7 +617,8 @@ def rows_since(path, d, category, since, now, for_sale):
 
 
 def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None):
-    """Prints how many rows of the three files in d, from the time since on, are among this export's rows (time, user, item), those kept
+    """Ends the split if it has no list for sale and the last export had one, or may have had, since a file of it is gone (D431).
+    Prints how many rows of the three files in d, from the time since on, are among this export's rows (time, user, item), those kept
     and those of items not for sale, which are gone and which new. Under LEAST it ends the split, and says which of the three is written
     another way: the one without which more than half of the rows gone are among the new ones up to the last export's end. Orders that are
     missing leave no new row there, whatever their customers buy again. It ends too if a day of CUSTOMERS or more lost half of them, or days that
@@ -617,10 +628,14 @@ def compare_with_last(d, category, kept, unlisted, for_sale, since, listed=None)
     export has it within a minute, since one without seconds is common (D334). It returns the time of the last export's newest row, or None if there was
     nothing to compare."""
     paths = [f"{d}/{category}.{name}.csv.gz" for name in ("train", "valid", "test")]
-    if listed is None and os.path.exists(list_sum(d, category)):
-        sys.exit("the last export came with a list of the items for sale, and this one has none, so what that list left out would be recommended to everybody. Name the new "
-                 f"list with --for-sale FILE. If every item is for sale now, add --last '' to this one run ({d})")
-    if missing := [p for p in paths if not os.path.exists(p)]:
+    missing = [p for p in paths if not os.path.exists(p)]
+    if listed is None and (had_list(d, category) or missing):
+        sys.exit(("the last export came with a list of the items for sale, and this one has none, so what that list left out would be recommended to everybody"
+                  if had_list(d, category) else
+                  f"there is no {missing[0]}, so nobody knows whether the last export came with a list of the items for sale. This one has none, and what such a list left out "
+                  "would be recommended to everybody")
+                 + f". Name the new list with --for-sale FILE. If every item is for sale now, add --last '' to this one run ({d})")
+    if missing:
         print(f"note: not compared with the last export, since there is no {missing[0]}")
         return
     before, had_items, older = [], set(), []  # older: the times of the rows from before since
@@ -954,7 +969,7 @@ def main(argv):
               f"{', '.join(f'{word!r} ({n})' for word, n in words.most_common(3))}: leave out orders not paid yet, refunded, voided, expired, cancelled or "
               "failed and test orders in the shop's admin, with all their lines, and export and split again")
     if for_sale is None and a.since is None:
-        print("left out: no rows by item: without --for-sale, FOR_SALE of make split, every item in the file can be recommended")
+        print("note: there is no list of the items for sale, so every item in the file can be recommended, also one that you no longer sell. --for-sale, FOR_SALE of make split, names one")
     elif for_sale is not None:
         print(f"left out: {len(gone)} rows of {len(set(gone))} items that {a.for_sale} does not list")
     if shown is not None:
@@ -1059,7 +1074,7 @@ def main(argv):
     write(paths, files, away, left_out(a.data, a.category), listed, list_sum(a.data, a.category), shown, categories_file(a.data, a.category),
           {**names, **listed_names}, names_of(a.data, a.category))
     if a.since is not None:
-        for file in (left_out, list_sum, categories_file):
+        for file in OF_A_LIST:
             if for_sale is None and os.path.exists(path := file(a.last, a.category)):
                 shutil.copyfile(path, file(a.data, a.category))
         end = a.since

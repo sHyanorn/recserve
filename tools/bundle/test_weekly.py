@@ -8,6 +8,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import time
 
 import pytest
@@ -357,10 +358,29 @@ def test_items_that_the_list_brought_back_are_named_again_at_the_end(tmp_path):
                                   "note: 3 users are here under two IDs or more that differ in capital letters alone", "note: 12 rows were taken as purchases, though 'Status' has 'refunded' (12)",
                                   "warning: orders.csv has no order with a customer on 2026-12-20, where the shop usually has 70",
                                   "606 rows of the last export are gone: 6 of 2026-06-17, 6 of 2026-08-22, 5 of 2025-10-09, 589 of other days",
+                                  "note: there is no list of the items for sale, so every item in the file can be recommended",
                                   "note: not compared with the last export, since day1 has no row from 2026-09-20 on"])
 def test_other_notes_of_the_split_are_named_again_at_the_end(tmp_path, note):
     r, _ = weekly(tmp_path, "orders.csv", NOTE=note)
     assert r.returncode == 0 and r.stdout.count(note) == 2 and r.stdout.splitlines()[-1] == note
+
+
+@pytest.mark.parametrize("options, status, says", [
+    ((), 1, "nobody knows whether the last export came with a list of the items for sale"), (("--for-sale", "for-sale.csv"), 0, "note: not compared with the last export, since there is no day1/Shop.train.csv.gz"),
+    (("--last", ""), 0, "note: there is no list of the items for sale, so every item in the file can be recommended")], ids=["nothing", "the list", "no last export"])
+def test_a_line_without_the_list_after_the_last_files_are_gone(tmp_path, options, status, says):
+    """An owner deletes the files of the last round to make room, but not its bundle, and forgets --for-sale: with split.py itself in the image the old bundle stays, and the last lines say what
+    is missing (D431). With the list the round goes on, and with --last '' it says that there is none."""
+    (tmp_path / "orders.csv").write_text("customer_id,item_id,timestamp\n" + "".join(f"c{n % 40},i{n * 7 % 30},{T + DAY - (900 - n) * 3_600_000}\n" for n in range(900)))
+    (tmp_path / "for-sale.csv").write_text("item_id\n" + "".join(f"i{k}\n" for k in range(29)))
+    at, tools = placed(tmp_path), SCRIPT.parents[1] / "tools/bundle"
+    (tmp_path / "bin/docker").write_text(f"""#!/bin/bash
+case "$*" in *" split "*-h) ;; *" split "*) while [ "$1" != split ]; do shift; done; exec {sys.executable} {tools}/split.py "${{@:2}}" ;; esac
+""" + DOCKER.removeprefix("#!/bin/bash\n"))
+    r = subprocess.run([SCRIPT, "orders.csv", *options], **at, capture_output=True, text=True)
+    assert r.returncode == status and ("BUNDLE=day1/bundle/old" in (tmp_path / ".env").read_text()) == bool(status), r.stderr
+    last = (r.stdout + r.stderr).splitlines()[-25:]
+    assert any(says in line for line in last) and (not status or "--for-sale FILE" in "".join(last) and (tmp_path / "served").read_text() == "old")
 
 
 def test_a_count_that_asks_for_nothing_stays_out_of_the_last_lines(tmp_path):
