@@ -2094,6 +2094,7 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 
 ## D186 `weekly.sh` waits for the disk before `.env` names a bundle
 - Date: 2026-12-24
+- Amended by D479: `.env` is replaced at once, and the second `sync` is that of its directory
 - Decision: Adds to D157. `weekly.sh` calls `sync` before it writes `.env`, and once more for `.env` itself
 - Rationale: Linux writes files up to half a minute later. A power cut 2 s after a build left no bundle, and one after 10 and 20 s left its files with 0 bytes, while `.env` could name it already: the gateway then does not start
 - Tests: `test_a_power_cut_costs_no_bundle_that_env_names` has the order. On an ext4 file system cut 2 s after the build the bundle was gone, and after 10 and 20 s its ten files were empty; cut right after the two calls, every file and `.env` were whole
@@ -5625,3 +5626,21 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - What it costs: once the column is read, its returns are missing from the next export, which the round counts as rows gone. If they are over a tenth, or half of a day's customers, it stops and asks for `--last ''` once (D154, D174)
 - Tests: `test_returns_in_a_column_that_is_not_read` with the columns of a Shopify export, a WooCommerce export, Magento's `sales_order_item` and a plain one with `discount` and `tax`. It fails if 0 is enough, if the half or the whole numbers are not asked for, if nothing is said, and if `weekly.sh` does not know the words. `test_quantities_of_0_or_below` has the new name
 - Alternatives: to leave such rows out by a guess (a stock count would take purchases away); every column with 0 or less (it speaks at each of the four exports); more names, as the word in each language (the list never ends, and a miss stays silent)
+
+## D478 What `weekly.sh` says after a signal, of orders that are gone, and of quotes in `.env`
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D437 in the words of its note
+- Decision:
+  1. A signal while the new gateway loads ends the round with the sentence on the bundle served, as at every other step. The errors of `curl` are dropped in a function of its own. Before, the redirection stood around `long`, and bash runs a trap with the redirections of the command that it interrupts
+  2. If an export ends before the bundle served and was made after it, the note gives both causes: the orders count as cancelled, or the list for sale no longer has their items. It named the first alone, and advised to export again
+  3. `BUNDLE`, `PRELOAD`, `TAG`, `IMAGE_PREFIX` and `RETENTION` are read from `.env` without one pair of quotes around the value and without a `\r` at its end. `docker compose` takes both, and `weekly.sh` said that the directory was not there and advised to go back a week
+- Limits: no more of compose's rules, as a comment behind a value, `export` before a name or a variable in a value
+- Tests: `test_a_signal_while_the_new_gateway_loads`, `test_an_export_without_the_newest_orders`, `test_an_env_with_quotes`. Each fails without its part
+
+## D479 `weekly.sh` replaces `.env` at once
+- Date: 2027-01-01
+- State: in for 0.7.0. Amends D186
+- Problem, found by reading: `.env` was emptied and then written, and `.env.before` was written just before without a `sync`. A power cut in between could leave both empty
+- Decision: the new lines go into `.env.new`, a copy of `.env` with its owner and mode. `sync` writes it, `.env.before` and the bundle to the disk, `mv` puts it in the place of `.env`, and `sync .` writes that down. A full disk now leaves the old `.env` as well
+- Tests: `test_a_power_cut_costs_no_bundle_that_env_names` keeps a second link to the old file, which must still have its lines after the round, and looks at the mode and at what each `sync` finds. It fails if `.env` is written in place, without the first `sync` and without the copy. No power was cut for it
+- Limits: somebody who may write `.env` and does not own it becomes its owner, as `cp -p` cannot give a file away. An `.env` that is a link becomes a file, as it did with the `mv` of the way back
