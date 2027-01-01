@@ -11,6 +11,7 @@ import random
 import re
 import runpy
 import sys
+import time
 
 import build  # first: it limits BLAS to one thread before numpy loads
 import split
@@ -736,6 +737,18 @@ def test_blanks_around_ids(tmp_path, capsys, clock):
     export(tmp_path / "e2.csv")
     split.main([str(tmp_path / "e2.csv"), str(tmp_path / "d2")])
     assert "blanks around" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("form, said", [("%Y-%m-%d", True), ("%Y-%m-%d 00:00:00", True), ("%d.%m.%Y", True), ("%Y-%m-%d %H:00", False)])
+def test_times_of_a_day_alone(tmp_path, capsys, clock, form, said):
+    """Customer u0 buys i0 in the morning and in the evening of a day. Without the hours the two are one row, and a line says so."""
+    when = lambda ts: time.strftime(form, time.gmtime(ts / 1000))
+    noon = NOW - 60 * HOUR  # NOW is midnight
+    export(tmp_path / "e.csv", when=when, extra=[("u0", "i0", when(noon + h * HOUR)) for h in (-4, 7)])
+    split.main([str(tmp_path / "e.csv"), str(tmp_path / "d"), *(["--time-format", form] if "." in form else [])])
+    out = capsys.readouterr().out
+    assert (f"note: no time in {tmp_path / 'e.csv'} has an hour, so two orders of one customer for the same item on one day count as one. Export the orders with the time of day, as " in out) is said
+    assert sum(map(len, splits(tmp_path / "d"))) == 302 - said
 
 
 @pytest.mark.parametrize("user", ["", " ", "NULL", "null", "NaN", "None", "NA", r"\N"])

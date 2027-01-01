@@ -5882,3 +5882,11 @@ Format: ID, date, decision, rationale, alternatives. Append new decisions at the
 - Problem: if the three files of the orders were deleted and `Shop.exported` was not, `bash weekly.sh` ended in a Python error
 - Decision: the split names the first file that is gone and says to run one round with a new export. It looks before it reads the list for sale, since a new list alone would not help
 - Test: `test_a_round_from_events_with_a_new_list` takes the files away one after the other
+
+## D493 The split says if the times of the orders are days alone
+- Date: 2027-01-01
+- State: in for 0.8.0
+- An event is its customer, item and time (D094). So two orders of one customer for the same item on a day are one row if the file has no hours, and the output counted one of them among the repeated rows alone
+- Decision: a note if no row that is kept has a time other than midnight, as written. It says what happens and to export the time of day. docs/SHOPS.md says the same at the setting of the time
+- It is silent in all 554 splits that the tests of split.py, shopify.py, build.py, mail.py and retention.py made before this had one of its own, whose times have hours
+- Test: `test_times_of_a_day_alone`, with a date, a date at 00:00:00, a date in another format and one with hours

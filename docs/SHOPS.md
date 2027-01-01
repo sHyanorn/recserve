@@ -73,7 +73,7 @@ docker run --rm -v "$PWD:/data" ghcr.io/shyanorn/recserve-bundle:0.7.0 split day
 **The orders:** install the free plugin [Advanced Order Export For WooCommerce](https://wordpress.org/plugins/woo-order-export-lite/), and open WooCommerce, Export Orders. These settings are those of its version 4.1.5:
 
 1. `Date range`: the last two or three years.
-2. `Format`: `CSV`. For `Time` choose `custom` and write `H:i:s`, so that the file has the seconds.
+2. `Format`: `CSV`. For `Time` choose `custom` and write `H:i:s`, so that the file has the seconds. With the date alone, two orders of one customer for the same product on one day count as one.
 3. `Filter by order`, `Order statuses`: take out `Pending payment` and `On hold`, which [nobody has paid yet](https://woocommerce.com/document/managing-orders/order-statuses/). Who need not pay could order just to see what others bought. Once paid they are `Processing`, and the next export has them. `Processing` and `Completed` stay: the orders of a status that you take out are in no list, and a round without an export does not bring them. If your shop took `On hold` before, its first round without them says that rows are gone, and if they are over a tenth it wants [`--last ''`](#each-week) once.
 4. `Filter by product`: tick `Skip fully refunded items`.
 5. `Misc settings`: tick `Custom PHP code to modify output` and paste these two lines. The first puts [an ID](#the-customers-id) in the place of each address. The second leaves out an order with cash on delivery until you have marked it as `Completed`, since it is `Processing` before anybody has paid. Mark it once you have the money, or the sale is missing from your lists:

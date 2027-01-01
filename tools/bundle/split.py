@@ -279,14 +279,14 @@ def categories_of(cell):
 
 
 def read_time(text, last, fmt=None, zone=datetime.UTC):
-    """The time text gives in ms, the form it is in and its day of the month as written, 0 for an epoch time, or None if
-    it cannot be read or is not between FIRST and last: a time in the strptime format fmt if one is given, else an
+    """The time text gives in ms, the form it is in and the date and time as written, or None if it
+    cannot be read or is not between FIRST and last: a time in the strptime format fmt if one is given, else an
     epoch time or ISO 8601. A time without a zone is taken in zone, and its form says so."""
     text = text.strip()
     if fmt is None and re.fullmatch("[0-9]+", text):
         for form, unit in ((SECONDS, 1000), (MILLISECONDS, 1)):
             if FIRST <= int(text) * unit <= last:
-                return int(text) * unit, form, 0
+                return int(text) * unit, form, EPOCH + datetime.timedelta(milliseconds=int(text) * unit)
         return None
     try:
         if fmt is None:
@@ -299,7 +299,7 @@ def read_time(text, last, fmt=None, zone=datetime.UTC):
         ts = (t - EPOCH) // datetime.timedelta(milliseconds=1)
     except (ValueError, OverflowError):
         return None
-    return (ts, form, t.day) if FIRST <= ts <= last else None
+    return (ts, form, t) if FIRST <= ts <= last else None
 
 
 def readings(text):
@@ -890,6 +890,7 @@ def main(argv):
     title = next((i for i in others if plain(head[i]) in TITLES), None)
     pieces = {i: (0, False) for i in others} if quantity is None else {}  # the columns not read that hold whole numbers alone: the rows of 0 or less, and whether one is less
     total = no_user = returned = repeats = blanks = last_day = 0
+    hours = False  # whether a time has more than its day
     returns = set()  # the rows returned, as those of kept
     unread = []  # the lines kept whose quantity is no number, each with what it holds
     gone, form, kept, unlisted = [], None, set(), set()  # unlisted: the rows of items not for sale
@@ -940,8 +941,8 @@ def main(argv):
                 refuse(f"{found}: {either}; name the format with --time-format, TIME_FORMAT of make split")
             refuse(f"{found}; want ISO 8601, as 2025-03-02T08:26:00Z, epoch seconds or milliseconds, or a format named with "
                    "--time-format, TIME_FORMAT of make split, between 1990 and a day from now")
-        ts, this, day = got
-        last_day = max(last_day, day)
+        ts, this, written = got
+        last_day, hours = max(last_day, written.day), hours or written.time() != datetime.time()
         if a.timezone is not None and a.since is None and TAKEN not in this:
             refuse(f"the time {when!r} is {this}, which gives its own zone; leave out --timezone")
         if form not in (None, this):
@@ -1067,6 +1068,8 @@ def main(argv):
         largest = sorted(have, key=lambda name: (-have[name], name))[:3]
         print(f"categories: {len(have)} in {a.for_sale}" + (f", as {', '.join(f'{name!r} ({have[name]} items)' for name in largest)}" if have else ""))
     print(f"left out: {repeats} rows that repeat another row's user, item and time")
+    if not hours:
+        print(f"note: no time in {a.csv} has an hour, so two orders of one customer for the same item on one day count as one. Export the orders with the time of day, as {iso(times[0])[:10]} 14:30:00")
     users = {u for _, u, _ in rows}
     print(f"kept: {len(rows)} rows of {len(users)} users and {items} items, "
           f"{iso(times[0])} to {iso(times[-1])} UTC")
