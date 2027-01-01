@@ -1,6 +1,6 @@
 # List a's order of own items, placed by the shop's own line, beside 0.6.0's way
 
-`small_lists.py placed` at dc7b3fa, by the rule of docs/DECISIONS.md, D355. Right items of ten with `own` "auto", bought before + new, where fewer than 50 customers who teach bought an item again. 0.6.0's way for own items and the placed one stand beside the same ranker, which has the weights of small shops below 10 requests. Of own items with one score the one bought latest comes first in both. 95% intervals over 10,000 draws of a cell's shops.
+`small_lists.py placed` at b6da2b0, by the rule of docs/DECISIONS.md, D355. Right items of ten with `own` "auto", bought before + new, where fewer than 50 customers who teach bought an item again. 0.6.0's way for own items and the placed one stand beside the same ranker, which has the weights of small shops below 10 requests. Of own items with one score the one bought latest comes first in both. 95% intervals over 10,000 draws of a cell's shops.
 
 **The placed way does not go in.**
 

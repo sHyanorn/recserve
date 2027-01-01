@@ -1,6 +1,6 @@
 # Where the 14 days begin: each way and each rule against the gateway of 0.7.0
 
-`between.py rules` at e9907f5, then `table --of rules` (docs/DECISIONS.md, D463 and D464). The change in right products of the bundles that `lose.md` names, with 95% intervals over 10,000 draws of the customers. The earlier half of the bundles chooses the way, the later half judges it by the line of D463, and all together come after.
+`between.py rules` at b310af5, then `table --of rules` (docs/DECISIONS.md, D463 and D464). The change in right products of the bundles that `lose.md` names, with 95% intervals over 10,000 draws of the customers. The earlier half of the bundles chooses the way, the later half judges it by the line of D463, and all together come after.
 
 # By the earlier half of the bundles: which way
 

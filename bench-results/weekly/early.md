@@ -2,7 +2,7 @@
 
 Counted on 2026-12-31 for D391 by [early.py](early.py), whose head says how to run it. An export is made at 04:17 of each day from the 15th on, for seven shops whose rounds fall on the seven weekdays. The real shops are UCI Online Retail II, a wholesaler, and the electronics and the cosmetics shop of [shops.py](../../tools/bundle/shops.py), whole and with customers drawn until so many orders a week are left. The reviews are the last three years of Video_Games in Amazon Reviews 2023, taken as orders. The made-up shops have so many orders a day for two years, and those that grow come to 9. All of the real orders have been read before, for other questions.
 
-The first four rules and the line were committed before the first count (c653c11), and the fifth after it and before its own (cbb0c4d), since a second reader had found what it mends. The reviews were added after the first count, since only UCI had exports that go back a year. A break is the days between an export's newest order and the time of its file.
+The first four rules and the line were committed before the first count (355994f), and the fifth after it and before its own (ccf47dc), since a second reader had found what it mends. The reviews were added after the first count, since only UCI had exports that go back a year. A break is the days between an export's newest order and the time of its file.
 
 1. The shop usually has 10 orders or more in the break
 2. It is longer than any the shop had before, in the export

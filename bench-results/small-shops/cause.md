@@ -1,6 +1,6 @@
 # Where small shops lose to a simple list
 
-`small_lists.py why` at 9c8ea9d: the small shops of 0.6.0's judged run ([confirm.md](../candidate-060/confirm.md)), cut again from the same files by the same program, and 0.6.0's lists for their own customers. The counts are those of the run. No list but 0.6.0's and the two simple ones is counted.
+`small_lists.py why` at 31579f5: the small shops of 0.6.0's judged run ([confirm.md](../candidate-060/confirm.md)), cut again from the same files by the same program, and 0.6.0's lists for their own customers. The counts are those of the run. No list but 0.6.0's and the two simple ones is counted.
 
 ## New items, without `own`
 

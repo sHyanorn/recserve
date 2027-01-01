@@ -1,6 +1,6 @@
 # The most memory of a gateway at its start
 
-Taken on 2026-12-27 for D335 with [memory.py](memory.py), or the script that it was made from, on one 4-vCPU cloud VM with 16 GB. The gateways are that of 10229d5, before D324, that of 8831a6c, which put the files in a queue without a useful bound, and the one with D335. Valkey has the files already, as after a kill. UCI and X5 have their dates moved to today. The made-up shop is that of [experiments/big-swap/gen.py](../../experiments/big-swap/gen.py) with 300,000 items, and in the last three lines each customer is their SHA-256, as the plugin for WooCommerce sends it. Three turns of the first two shops, two of the third, and two to four of the last.
+Taken on 2026-12-27 for D335 with [memory.py](memory.py), or the script that it was made from, on one 4-vCPU cloud VM with 16 GB. The gateways are that of 0a44dac, before D324, that of c6e7abc, which put the files in a queue without a useful bound, and the one with D335. Valkey has the files already, as after a kill. UCI and X5 have their dates moved to today. The made-up shop is that of [experiments/big-swap/gen.py](../../experiments/big-swap/gen.py) with 300,000 items, and in the last three lines each customer is their SHA-256, as the plugin for WooCommerce sends it. Three turns of the first two shops, two of the third, and two to four of the last.
 
 | shop | gateway | files read, s | serves after, s | most memory, GiB |
 |---|---|---:|---:|---:|

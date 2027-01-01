@@ -1,6 +1,6 @@
 # How often compare-bundles gives a wrong word, and a right one
 
-Counted on 2026-12-31 for D390 by [verdicts.py](verdicts.py), whose head says how to run it. The line was committed before (9011791). The customers are drawn from [pairs.json](pairs.json), the right items that customers of UCI Online Retail II, a wholesaler, and of a cosmetics shop had from two lists each, whole and cut to 100 orders a week ([pairs.py](pairs.py)). It holds 12 kinds of file: these four shops, and for each a bundle against the best sellers, against a second bundle, and with `"own":"auto"` against the simple list. All of these orders had been read before, for other questions.
+Counted on 2026-12-31 for D390 by [verdicts.py](verdicts.py), whose head says how to run it. The line was committed before (91e379e). The customers are drawn from [pairs.json](pairs.json), the right items that customers of UCI Online Retail II, a wholesaler, and of a cosmetics shop had from two lists each, whole and cut to 100 orders a week ([pairs.py](pairs.py)). It holds 12 kinds of file: these four shops, and for each a bundle against the best sellers, against a second bundle, and with `"own":"auto"` against the simple list. All of these orders had been read before, for other questions.
 
 ## Wrong words
 

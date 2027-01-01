@@ -1,6 +1,6 @@
 # In which shops own items may stand first
 
-`small_lists.py bound` at c66bd81, by the rule of docs/DECISIONS.md, D353. **These shops are made:** cut from `uci`, `electronics` and `cosmetics`, whose customers lost what they bought again until 0% to 5% of those who teach ever buy an item again, and from three categories of Amazon, where nobody has an item twice. Right items of ten with `own` "auto", own items first in list a's order over today's way for own items, both beside the ranker with the weights of small shops. 95% intervals over 10,000 draws of a cell's shops.
+`small_lists.py bound` at 8a3a479, by the rule of docs/DECISIONS.md, D353. **These shops are made:** cut from `uci`, `electronics` and `cosmetics`, whose customers lost what they bought again until 0% to 5% of those who teach ever buy an item again, and from three categories of Amazon, where nobody has an item twice. Right items of ten with `own` "auto", own items first in list a's order over today's way for own items, both beside the ranker with the weights of small shops. 95% intervals over 10,000 draws of a cell's shops.
 
 **With every bound some cell loses for certain.** An upper end that leaves out 0.09% of the draws decides, for 114 changes.
 
